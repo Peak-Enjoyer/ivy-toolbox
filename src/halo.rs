@@ -24,10 +24,6 @@ pub fn color(c: [u8; 3]) -> Vec<u8> {
     vec![0x56, c[0], c[1], c[2], 0x00, 0xF0, 0xAA]
 }
 
-/// One of the controller's own effects, all colors in turn, to see whether they travel along
-/// the strip. It played this and said so when asked; it goes back with the next color.
-pub const MOVE: [u8; 4] = [0xBB, 0x25, 0x08, 0x44];
-
 /// "What are you showing?" The answer comes as a notification.
 pub const ASK: [u8; 3] = [0xEF, 0x01, 0x77];
 
@@ -527,7 +523,6 @@ impl Halo {
         let mut cfg = sh.cfg.lock().unwrap().clone();
         let mut link: Option<ble::Link> = None;
         let (mut out, mut play, mut repair) = (Sender::default(), Play::default(), Repair::default());
-        let mut moving: Option<Instant> = None;
         let (mut tries, mut retry) = (0usize, Instant::now());
         let (start, mut last, mut checked) = (Instant::now(), Instant::now(), Instant::now());
         loop {
@@ -610,20 +605,6 @@ impl Halo {
             }
             let test = sh.halo_test.lock().unwrap().filter(|t| t.1 > Instant::now()).map(|t| t.0);
             let away = sh.away.load(Relaxed);
-            if sh.halo_move.swap(false, Relaxed) && !quit && !away {
-                if let Some(l) = &link {
-                    if l.write(&power(true), true) && l.write(&MOVE, true) {
-                        moving = Some(Instant::now() + Duration::from_secs(20));
-                    }
-                }
-            }
-            if let Some(end) = moving {
-                if link.is_some() && !quit && !away && Instant::now() < end {
-                    continue;
-                }
-                // Everything is said again, also "off".
-                (moving, out) = (None, Sender::default());
-            }
             let lit = !quit && !away && (h.on || test.is_some());
             let work = lit && (link.is_some() || viewed);
             sh.halo_needs.store(if work { needs(&h.look) } else { 0 }, Relaxed);

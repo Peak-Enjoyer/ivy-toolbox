@@ -100,9 +100,9 @@ user saw it do the right thing (2026-12-31):
 
 The answer comes on `FFD4`: `66 E3 23 41 20 01 RR GG BB 00 03 99`. Byte 3 is `23` for on, byte 4 is `41` for one fixed color.
 One built-in effect, `BB 25 08 44`, was played for 20 seconds: the strip took it and reported mode `25`, speed `08`. The user
-has not watched it yet. "Play the moving test" on the page plays it again; the other effects are not sent.
-No brightness command is known, so the color is scaled. The status holds one color for the whole strip, and the dead
-spots come in groups of three LEDs: both point to a strip that is not addressable. Still to be checked with a moving effect.
+saw the whole strip change color together. The program does not use the built-in effects.
+No brightness command is known, so the color is scaled. **The strip is not addressable:** it changes color as a whole
+(seen by the user), and its status holds one color. Single LEDs cannot be switched off.
 
 - `src/ble.rs` finds the controller and carries the bytes, `src/halo.rs` decides what to show and when to send it. All in one
   thread of its own ("halo"), so slow Bluetooth never holds up the window or the other lights.

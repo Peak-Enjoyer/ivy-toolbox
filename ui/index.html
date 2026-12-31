@@ -1414,12 +1414,10 @@ function drawDamage() {
   };
   const box = $("#hdamage"); box.open = hDamageOpen;
   box.replaceChildren(el("summary", {}, "Repair the strip"),
-    el("p", { className: "hint" }, "As far as known, the strip gets one color for all of its LEDs, so single LEDs cannot be switched off. But a damaged LED only shows a wrong color when its dead part is mixed with another one. Shown alone, it is right or dark."),
+    el("p", { className: "hint" }, "The strip gets one color for all of its LEDs, so single LEDs cannot be switched off. But a damaged LED only shows a wrong color when its dead part is mixed with another one. Shown alone, it is right or dark."),
     el("p", { className: "hint" }, "Show each color and look along the whole strip. Red, green or blue with dark spots: set it to Alone. The last four are mixes, to see what is wrong without repair mode."),
     el("div", { className: "mark" }, ...Object.keys(HTEST).map(row)),
     ...(hTesting ? [button("Stop the test", () => { stop(); drawDamage(); }, "btn main")] : []),
-    el("p", { className: "hint", style: "margin-top:16px" }, "Can single LEDs be reached at all? Watch the strip for 20 seconds: does all of it change color together, or do colors travel along it?"),
-    button("Play the moving test", () => { hTesting = ""; send("halo_move"); drawDamage(); const b = [...$("#hdamage").querySelectorAll(".btn")].pop(); b.disabled = true; b.textContent = "Playing, look at the strip…"; setTimeout(() => drawDamage(), 20000); }),
     ...(d.parts.every(p => p === "out") ? [el("p", { className: "hint" }, "All three are on Never, so each is shown alone.")] : []));
 }
 function drawHaloSide() {

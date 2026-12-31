@@ -948,10 +948,6 @@ impl App {
                 }
                 sys::halo_key(&v);
             }
-            "halo_move" => {
-                *sh.halo_test.lock().unwrap() = None;
-                sh.halo_move.store(true, Relaxed);
-            }
             "halo_find" => self.halo.poke.store(true, Relaxed),
             // One of the test colors, for as long as it takes to look at the whole strip.
             "halo_test" => *sh.halo_test.lock().unwrap() = ivy::color::from_hex(&text("v")).map(|c| (c, Instant::now() + Duration::from_secs(120))),
