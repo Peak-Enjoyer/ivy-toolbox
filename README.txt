@@ -60,6 +60,8 @@ HOW TO USE IT
   and puts everything back when pressed again.
   Sync Presets: click a card; "Back to how it was" undoes it. "Screen
   Ambience" also shows the screen's colors on the cooler.
+  The cooler follows the Look chosen in IVY Glow (for example "Carries on from
+  the right side"); IVY Frost can give it a Look of its own.
   SignalRGB and IVY Glow cannot drive the PC's lights at the same time.
 
 

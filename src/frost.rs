@@ -55,10 +55,12 @@ pub struct FrostCfg {
     pub favs: Vec<String>,
     /// minutes, 0 = off
     pub shuffle: f32,
+    /// how the live screen is shown, as IVY Glow's looks; empty = the same as IVY Glow
+    pub screen_look: String,
 }
 impl Default for FrostCfg {
     fn default() -> Self {
-        FrostCfg { on: true, item: "ivy:ivy".into(), looks: HashMap::new(), mount: 0, brightness: 100.0, hue: 0.0, sat: 100.0, overlay: Default::default(), favs: vec![], shuffle: 0.0 }
+        FrostCfg { on: true, item: "ivy:ivy".into(), looks: HashMap::new(), mount: 0, brightness: 100.0, hue: 0.0, sat: 100.0, overlay: Default::default(), favs: vec![], shuffle: 0.0, screen_look: String::new() }
     }
 }
 
@@ -105,31 +107,38 @@ pub const GROUPS: &[(char, &str)] = &[('a', "Tech"), ('b', "Dials"), ('c', "Neon
 
 /// Not a file: the colors of what is on the main monitor, live.
 pub const SCREEN_ITEM: &str = "screen:ambience";
-/// The screen is boiled down to this many colors each way for the cooler.
-const GRID: usize = 20;
+/// The screen is boiled down to this many colors each way for the cooler. Few is enough:
+/// every one of them is already a wide, soft look at the screen.
+const GRID: usize = 12;
 
-/// Where those colors look on a screen of this shape: the whole picture, squeezed into a square.
-pub fn screen_places(aspect: f32) -> Vec<((f32, f32), f32)> {
-    (0..GRID * GRID).map(|k| ((((k % GRID) as f32 + 0.5) / GRID as f32 * aspect, ((k / GRID) as f32 + 0.5) / GRID as f32), 0.07)).collect()
+/// Where those colors look on a screen of this shape. The same looks as IVY Glow's: the
+/// whole picture, one color, or carrying on from the left or right edge like a gradient.
+pub fn screen_places(look: &str, spread: f32, aspect: f32) -> Vec<((f32, f32), f32)> {
+    let mid = |k: usize| (k as f32 + 0.5) / GRID as f32;
+    (0..GRID * GRID).map(|k| crate::glow::screen_place(look, spread, aspect, (mid(k % GRID), mid(k / GRID)))).collect()
 }
 
-/// The few colors blown up to the cooler's size, with no edges between them.
+/// The few colors spread over the cooler as one soft wash. A cubic curve through four
+/// neighbors, so no square, edge or bright spot of the small picture shows.
 pub fn blow_up(grid: &[C]) -> Img {
     let n = SIDE;
     let mut px = vec![0u8; n * n * 3];
     if grid.len() == GRID * GRID {
-        // Between which two colors each pixel falls, and how far, eased so no square shows.
-        let at: Vec<(usize, usize, f32)> = (0..n)
+        // For every pixel of a line: the four colors around it and their shares.
+        let at: Vec<([usize; 4], [f32; 4])> = (0..n)
             .map(|i| {
                 let p = ((i as f32 + 0.5) / n as f32 * GRID as f32 - 0.5).clamp(0.0, GRID as f32 - 1.0);
-                let t = p.fract();
-                (p as usize, (p as usize + 1).min(GRID - 1), t * t * (3.0 - 2.0 * t))
+                let (k, t) = (p as usize, p.fract());
+                let shares = [(1.0 - t).powi(3), 3.0 * t.powi(3) - 6.0 * t * t + 4.0, -3.0 * t.powi(3) + 3.0 * t * t + 3.0 * t + 1.0, t.powi(3)];
+                (std::array::from_fn(|j| (k + j).saturating_sub(1).min(GRID - 1)), shares.map(|s| s / 6.0))
             })
             .collect();
-        for (y, &(y0, y1, ky)) in at.iter().enumerate() {
-            for (x, &(x0, x1, kx)) in at.iter().enumerate() {
-                let row = |r: usize| grid[r * GRID + x0] * (1.0 - kx) + grid[r * GRID + x1] * kx;
-                let c = (row(y0) * (1.0 - ky) + row(y1) * ky).clamp();
+        let mix = |c: [C; 4], s: &[f32; 4]| c[0] * s[0] + c[1] * s[1] + c[2] * s[2] + c[3] * s[3];
+        // Sideways first, then downwards.
+        let wide: Vec<C> = (0..GRID).flat_map(|r| at.iter().map(move |(i, s)| (r, i, s))).map(|(r, i, s)| mix(i.map(|i| grid[r * GRID + i]), s)).collect();
+        for (y, (rows, s)) in at.iter().enumerate() {
+            for x in 0..n {
+                let c = mix(rows.map(|r| wide[r * n + x]), s).clamp();
                 px[(y * n + x) * 3..][..3].copy_from_slice(&c.bytes());
             }
         }
@@ -584,7 +593,9 @@ pub fn run(sh: Arc<Shared>) {
 
         if live {
             let grid = sh.frost_screen.lock().unwrap().clone();
-            if grid != lit_grid || fresh {
+            // Only when there is something to see, not for the last tiny steps of a fade.
+            let moved = grid.len() != lit_grid.len() || grid.iter().zip(&lit_grid).any(|(a, b)| (a.0 - b.0).abs().max((a.1 - b.1).abs()).max((a.2 - b.2).abs()) > 0.002);
+            if moved || fresh {
                 img = blow_up(&grid);
                 lit_grid = grid;
                 new = true;
@@ -672,7 +683,14 @@ mod tests {
         assert!(img.w == SIDE && at(5) == [255, 0, 0] && at(SIDE - 6) == [0, 0, 255]);
         let mid = at(SIDE / 2);
         assert!(mid[0] > 40 && mid[2] > 40);
-        assert_eq!(screen_places(16.0 / 9.0).len(), GRID * GRID);
+        // No blocks and no edges: each pixel is close to the one beside it.
+        let mid_line = &img.px[SIDE / 2 * SIDE * 3..][..SIDE * 3];
+        assert!(mid_line.chunks(3).zip(mid_line.chunks(3).skip(1)).all(|(a, b)| a[0].abs_diff(b[0]) <= 8 && a[2].abs_diff(b[2]) <= 8));
+        // Carrying on from a side: from that edge into the picture, softer further out.
+        let (a, right) = (16.0 / 9.0, screen_places("right", 0.6, 16.0 / 9.0));
+        let (near, far) = (right[0], right[GRID - 1]);
+        assert!(right.len() == GRID * GRID && right.iter().all(|p| p.0 .0 > a / 2.0) && far.1 > near.1);
+        assert!(screen_places("left", 0.6, a).iter().all(|p| p.0 .0 < a / 2.0));
     }
     fn flat(v: u8) -> Img {
         Img { w: 32, h: 32, px: vec![v; 32 * 32 * 3] }

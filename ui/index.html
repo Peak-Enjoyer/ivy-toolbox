@@ -523,6 +523,8 @@ function drawKnobs() {
   const chips = (list, now, on) => el("div", { className: "chips" }, ...list.map(([k, n, t]) => el("button", { "aria-pressed": k === now, title: t || "", onclick: () => on(k) }, n)));
   const color = (label, key) => { const i = el("input", { type: "color", value: o[key], "aria-label": label }); i.oninput = () => { o[key] = i.value; frostSave(); }; return el("label", {}, el("div", { className: "sw" }, i), label); };
   if (knob === "pic") {
+    if (f.item.startsWith("screen:")) kids.push(field("Look", [["", "Same as IVY Glow"], ...SCREEN_LOOKS], f.screen_look, v => { f.screen_look = v; frostSave(); }),
+      el("p", { className: "hint" }, "Softness, color boost and calm are the ones of IVY Glow's screen ambience."));
     const save = () => { frostSave(); };
     if (!e.still && !f.item.startsWith("screen:")) kids.push(el("h3", { style: "margin-top:4px" }, "Where the loop starts over"), chips([["auto", "Automatic", "Blends only if there would be a jump"], ["blend", "Blend", "The end melts into the beginning"], ["back", "There and back", "Forwards, then backwards"], ["plain", "Hard cut", "Exactly as in the file"]], l.ends, k => { l.ends = k; save(); drawKnobs(); }),
       slider("Speed", 25, 300, Math.round(l.speed * 100), pc, v => { l.speed = v / 100; save(); }));
@@ -637,11 +639,13 @@ function drawPcSide() {
   box.scrollTop = y;
 }
 // How the PC shows the screen. The sliders start where the side monitors have theirs.
+// Also the cooler's choices, while it shows the screen.
+const SCREEN_LOOKS = [["picture", "Soft picture of the screen"], ["one", "One color of the whole screen"], ["left", "Carries on from the left side"], ["right", "Carries on from the right side"]];
 function screenKnobs() {
   const a = G().ambience, pc = v => Math.round(v) + "%";
   const own = (key, label) => slider(label, 0, 100, Math.round(a[key] ?? S.cfg.side[key]), pc, v => { a[key] = v; saveGlow(); });
-  const looks = [["picture", "Soft picture of the screen"], ["one", "One color of the whole screen"], ["left", "Carries on from the left side"], ["right", "Carries on from the right side"]];
-  return [field("Look", looks, a.look, v => { a.look = v; saveGlow(); drawPcSide(); }), ...(a.look === "one" ? [] : [own("spread", "Softness")]), own("vivid", "Color boost"), own("smooth", "Calm")];
+
+  return [field("Look", SCREEN_LOOKS, a.look, v => { a.look = v; saveGlow(); drawPcSide(); }), ...(a.look === "one" ? [] : [own("spread", "Softness")]), own("vivid", "Color boost"), own("smooth", "Calm")];
 }
 function allKnobs() {
   const c = G(), st = PC(), follow = followsStrip(), m = everyMode(), kids = [];

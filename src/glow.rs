@@ -302,26 +302,28 @@ fn playing<'a>(c: &'a Config, p: &'a Part) -> &'a str {
     }
 }
 
-/// Every LED's place on the screen, in heights of the screen (0..aspect, 0..1), and how blurred.
+/// Where a place in front of the PC (x and y, 0..1) looks on the screen, in heights of the
+/// screen (x 0..aspect, y 0..1), and how blurred. `look` as in `Ambience`, `spread` 0..1.
+pub fn screen_place(look: &str, spread: f32, aspect: f32, (x, y): (f32, f32)) -> ((f32, f32), f32) {
+    match look {
+        "one" => ((aspect / 2.0, 0.5), 50.0),
+        // Like a side monitor on that side: from the edge a little way into the picture,
+        // softer the further the place is from the screen.
+        side @ ("left" | "right") => {
+            let out = if side == "left" { 1.0 - x } else { x } * 0.5;
+            let blur = 0.09 + 0.10 * spread + 0.22 * out;
+            let inwards = blur * 0.8;
+            ((if side == "left" { inwards } else { aspect - inwards }, y), blur)
+        }
+        _ => ((x * aspect, y), 0.05 + 0.28 * spread),
+    }
+}
+
+/// Every LED's place on the screen.
 fn looks(c: &Config, aspect: f32) -> Vec<((f32, f32), f32)> {
     let a = &c.glow.ambience;
     let spread = a.spread.unwrap_or(c.side.spread) / 100.0;
-    let at = |(x, y): (f32, f32)| {
-        let x = if c.glow.flip { 1.0 - x } else { x };
-        match a.look.as_str() {
-            "one" => ((aspect / 2.0, 0.5), 50.0),
-            // Like a side monitor on that side: from the edge a little way into the picture,
-            // softer the further the LED is from the screen.
-            side @ ("left" | "right") => {
-                let out = if side == "left" { 1.0 - x } else { x } * 0.5;
-                let blur = 0.09 + 0.10 * spread + 0.22 * out;
-                let inwards = blur * 0.8;
-                ((if side == "left" { inwards } else { aspect - inwards }, y), blur)
-            }
-            _ => ((x * aspect, y), 0.05 + 0.28 * spread),
-        }
-    };
-    c.glow.parts.iter().flat_map(|p| spots(p).into_iter().map(at)).collect()
+    c.glow.parts.iter().flat_map(|p| spots(p).into_iter().map(|(x, y)| screen_place(&a.look, spread, aspect, (if c.glow.flip { 1.0 - x } else { x }, y)))).collect()
 }
 
 /// Settings of an effect as the PC plays it: its own, else those IVY Light uses.

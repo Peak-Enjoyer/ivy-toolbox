@@ -130,6 +130,7 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
     // how bright the lights have been lately, to tell a sudden flash from that
     let mut usual: Option<C> = None;
     let mut cooler = side::Ambient::default();
+    let mut cooler_look = (String::new(), 0.0f32);
 
     while !sh.quit.load(Relaxed) {
         next += tick;
@@ -203,10 +204,16 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
         if needs & SCREEN != 0 {
             inp.screen = cap.latest.lock().unwrap().clone();
         }
-        // The screen's colors for the cooler, taken the same way as for the PC.
+        // The screen's colors for the cooler, taken the same way as for the PC. Its own look, or IVY Glow's.
         if cooler_live {
             let a = &cfg.glow.ambience;
-            cooler.step(&inp.screen, lay.aspect, || frost::screen_places(lay.aspect), a.vivid.unwrap_or(cfg.side.vivid), a.smooth.unwrap_or(cfg.side.smooth), dt);
+            let look = if cfg.frost.screen_look.is_empty() { a.look.as_str() } else { cfg.frost.screen_look.as_str() };
+            let spread = a.spread.unwrap_or(cfg.side.spread) / 100.0;
+            if cooler_look.0 != look || cooler_look.1 != spread {
+                cooler_look = (look.to_string(), spread);
+                cooler.forget();
+            }
+            cooler.step(&inp.screen, lay.aspect, || frost::screen_places(look, spread, lay.aspect), a.vivid.unwrap_or(cfg.side.vivid), a.smooth.unwrap_or(cfg.side.smooth), dt);
             sh.frost_screen.lock().unwrap().clone_from(&cooler.soft);
         }
         inp.clicks.clear();
