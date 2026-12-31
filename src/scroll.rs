@@ -1,4 +1,7 @@
-//! IVY Volume: the mouse wheel over the taskbar turns the volume, 2 steps a notch.
+//! IVY Volume: the mouse wheel at the bottom edge of any monitor turns the volume, 2 steps
+//! a notch. The place counts, not the window there, so it also works where Windows shows no
+//! taskbar and while something full screen covers it. A game that keeps the pointer to itself
+//! never lets it reach the edge: there it is Alt and the wheel.
 //! Over the brightness icon next to the clock it changes the brightness instead.
 //!
 //! One thread holds a low-level mouse hook. The hook only looks and notes; the work
@@ -7,11 +10,13 @@ use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Mutex;
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL};
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -20,22 +25,32 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub struct VolumeCfg {
     pub on: bool,
     pub ctrl_mute: bool,
+    /// The bottom edge of every monitor counts, not only a taskbar.
+    pub edges: bool,
+    /// Alt and the wheel while a game keeps the pointer to itself.
+    pub alt: bool,
 }
 impl Default for VolumeCfg {
     fn default() -> Self {
-        VolumeCfg { on: true, ctrl_mute: true }
+        VolumeCfg { on: true, ctrl_mute: true, edges: true, alt: true }
     }
 }
 
 pub fn apply(c: &VolumeCfg) {
     VOLUME.store(c.on, Relaxed);
     CTRL_MUTE.store(c.ctrl_mute, Relaxed);
+    EDGES.store(c.edges, Relaxed);
+    ALT.store(c.alt, Relaxed);
 }
 
 /// Scrolling on the taskbar changes the volume.
 pub static VOLUME: AtomicBool = AtomicBool::new(true);
 /// With Ctrl held, down mutes and up unmutes.
 pub static CTRL_MUTE: AtomicBool = AtomicBool::new(true);
+pub static EDGES: AtomicBool = AtomicBool::new(true);
+pub static ALT: AtomicBool = AtomicBool::new(true);
+/// As high as the Windows 11 taskbar, before scaling.
+const EDGE: i32 = 48;
 /// Where the brightness icon is, while the pointer is on it.
 static ICON: Mutex<Option<RECT>> = Mutex::new(None);
 
@@ -75,15 +90,63 @@ unsafe fn class_at(p: POINT) -> String {
     String::from_utf16_lossy(&name[..n])
 }
 
+fn in_edge(p: POINT, screen: RECT, dpi: u32) -> bool {
+    p.y >= screen.bottom - EDGE * dpi as i32 / 96
+}
+
+unsafe fn screen_of(m: HMONITOR) -> Option<RECT> {
+    let mut i = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    GetMonitorInfoW(m, &mut i).as_bool().then_some(i.rcMonitor)
+}
+
+/// Is the pointer at the bottom of the monitor it is on?
+unsafe fn at_edge(p: POINT) -> bool {
+    let m = MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST);
+    let (mut x, mut y) = (96, 96);
+    let _ = GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut x, &mut y);
+    screen_of(m).is_some_and(|r| in_edge(p, r, y))
+}
+
+unsafe fn pointer_hidden() -> bool {
+    let mut c = CURSORINFO { cbSize: std::mem::size_of::<CURSORINFO>() as u32, ..Default::default() };
+    GetCursorInfo(&mut c).is_ok() && c.flags.0 == 0
+}
+
+/// Is the pointer locked into a part of the desktop?
+unsafe fn pointer_caged() -> bool {
+    let mut r = RECT::default();
+    GetClipCursor(&mut r).is_ok() && (r.right - r.left < GetSystemMetrics(SM_CXVIRTUALSCREEN) || r.bottom - r.top < GetSystemMetrics(SM_CYVIRTUALSCREEN))
+}
+
+/// Does the window in front fill its monitor?
+unsafe fn full_screen() -> bool {
+    let w = GetForegroundWindow();
+    let mut r = RECT::default();
+    GetWindowRect(w, &mut r).is_ok()
+        && screen_of(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST)).is_some_and(|s| r.left <= s.left && r.top <= s.top && r.right >= s.right && r.bottom >= s.bottom)
+}
+
+/// Does this turn of the wheel, away from a taskbar, belong to the volume?
+unsafe fn for_volume(p: POINT) -> bool {
+    let hidden = pointer_hidden();
+    // A hidden pointer in a cage is a game being played: its wheel picks weapons, wherever
+    // the unseen pointer happens to be.
+    if EDGES.load(Relaxed) && at_edge(p) && !(hidden && pointer_caged()) {
+        return true;
+    }
+    ALT.load(Relaxed) && hidden && GetAsyncKeyState(VK_MENU.0 as i32) < 0 && (pointer_caged() || full_screen())
+}
+
 unsafe extern "system" fn hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 && wp.0 as u32 == WM_MOUSEWHEEL {
         let m = &*(lp.0 as *const MSLLHOOKSTRUCT);
         let delta = (m.mouseData >> 16) as u16 as i16 as i32;
         let class = class_at(m.pt);
         let (bar, flyout) = (is_taskbar(&class), is_flyout(&class));
-        if bar || flyout {
-            let on_icon = ICON.try_lock().ok().and_then(|r| *r).is_some_and(|r| m.pt.x >= r.left && m.pt.x < r.right && m.pt.y >= r.top && m.pt.y < r.bottom);
-            let what = if on_icon { Some(TURN_BRIGHT) } else if bar && VOLUME.load(Relaxed) { Some(TURN_VOLUME) } else { None };
+        let volume = VOLUME.load(Relaxed) && !flyout && (bar || for_volume(m.pt));
+        if bar || flyout || volume {
+            let on_icon = (bar || flyout) && ICON.try_lock().ok().and_then(|r| *r).is_some_and(|r| m.pt.x >= r.left && m.pt.x < r.right && m.pt.y >= r.top && m.pt.y < r.bottom);
+            let what = if on_icon { Some(TURN_BRIGHT) } else if volume { Some(TURN_VOLUME) } else { None };
             if let Some(what) = what {
                 let _ = PostThreadMessageW(GetCurrentThreadId(), what, WPARAM(0), LPARAM(delta as isize));
                 // Nobody else gets this turn of the wheel.
@@ -120,7 +183,8 @@ pub fn start(bright: impl Fn(i32) + Send + 'static) {
             let listen = || SetWindowsHookExW(WH_MOUSE_LL, Some(hook), Some(inst.into()), 0);
             let mut ear = listen().ok();
             // Windows drops a listener without a word if the PC was too busy to let it answer.
-            SetTimer(None, 0, 60_000, None);
+            // Games do that often, so listen anew every few seconds.
+            SetTimer(None, 0, 10_000, None);
             let (mut volume, mut light) = (0, 0);
             let mut m = MSG::default();
             while GetMessageW(&mut m, None, 0, 0).as_bool() {
@@ -173,6 +237,19 @@ mod tests {
         assert_eq!(notches(&mut r, -240), -2);
         assert_eq!((notches(&mut r, 40), notches(&mut r, 40), notches(&mut r, 40)), (0, 0, 1));
         assert_eq!((notches(&mut r, 100), notches(&mut r, -100), notches(&mut r, -20)), (0, 0, -1));
+    }
+    #[test]
+    fn finds_the_bottom_edge() {
+        // Left of the main monitor and hanging lower; below it, at 125 %.
+        let (left, below) = (RECT { left: -1080, top: 101, right: 0, bottom: 2021 }, RECT { left: 1077, top: 1440, right: 2997, bottom: 2520 });
+        let at = |x, y| POINT { x, y };
+        assert!(in_edge(at(-500, 2020), left, 96) && in_edge(at(-500, 1973), left, 96) && !in_edge(at(-500, 1972), left, 96));
+        assert!(in_edge(at(2000, 2460), below, 120) && !in_edge(at(2000, 2459), below, 120));
+    }
+    #[test]
+    fn old_settings_get_the_new_switches() {
+        let c: VolumeCfg = serde_json::from_str(r#"{"on":true,"ctrl_mute":false}"#).unwrap();
+        assert!(c.on && !c.ctrl_mute && c.edges && c.alt);
     }
     #[test]
     fn knows_the_taskbar() {

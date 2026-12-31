@@ -68,8 +68,11 @@ as "where in the settings file" to value (`/side/style`), applied when it runs a
 - `src/bright.rs`: one brightness for every monitor. DDC/CI (VCP code `0x10`) where the monitor answers,
   otherwise a black layered window that clicks go through, moved on a thread of its own so it glides. Here the
   portable 1920 x 1080 screen (`RTK0039`) does not answer. A monitor that answered once never gets a layer.
-- `src/scroll.rs`: a low-level mouse hook. Wheel over a taskbar: volume keys (Windows shows its own bar). Wheel
-  over the program's tray icon: brightness. The icon's place comes from the tray events.
+- `src/scroll.rs`: a low-level mouse hook. Wheel over a taskbar or in the bottom 48 pixels (scaled) of any
+  monitor: volume keys (Windows shows its own bar). It goes by place, not by window, so full-screen programs do
+  not matter. Pointer hidden and clipped means a game is being played: its wheel is left alone, except with Alt.
+  Wheel over the program's tray icon: brightness. The icon's place comes from the tray events.
+  Windows does not call the hook while a program with administrator rights is in front.
 - Alt+X is a third kind of window in `src/side.rs`: the glow over the main monitor, hidden from screen capture
   so it does not mirror itself.
 - Testing with simulated input: move and turn the wheel in one `mouse_event` call, or a hand on the mouse moves

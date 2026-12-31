@@ -1,7 +1,7 @@
 IVY TOOLBOX
 ===========
 
-Version 3.3.1
+Version 3.4.0
 
 
 WHAT IT IS
@@ -17,10 +17,19 @@ One program for the lights and screens of the PC, with six apps in it:
                   card, mainboard, memory), in place of SignalRGB
   IVY Bright      one brightness for all monitors, in place of a brightness
                   app such as Brightness Control
-  IVY Volume      the mouse wheel over the taskbar turns the volume, in
-                  place of Volume Scroller
+  IVY Volume      the mouse wheel at the bottom of any monitor turns the
+                  volume, in place of Volume Scroller
 
 The Sync Presets tab sets the strip, the PC and the cooler screen together.
+
+
+NEW IN 3.4
+----------
+
+  - IVY Volume works at the bottom edge of every monitor, also where
+    Windows shows no taskbar, and over full-screen games and videos.
+  - In a game that hides the pointer and keeps it to itself, hold Alt and
+    scroll. Both have a switch in IVY Volume.
 
 
 NEW IN 3.3.1
@@ -138,8 +147,11 @@ HOW TO USE IT
   screens". A monitor that ignores brightness commands is darkened by a
   layer; the Start menu can stay bright above it.
 
-  IVY Volume: point at the taskbar and turn the wheel. Hold Ctrl and scroll
-  down to mute, up to unmute.
+  IVY Volume: point at the bottom edge of any monitor (as high as the
+  taskbar) and turn the wheel. Hold Ctrl and scroll down to mute, up to
+  unmute. While you play a game that hides the pointer, hold Alt and
+  scroll. It cannot work while a program that runs as administrator is in
+  front: Windows keeps the wheel from other programs then.
 
   IVY Glow: click a part in the picture to change just that one. If a color
   looks wrong, change "Color order" at the bottom. For the memory lights,

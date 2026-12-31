@@ -337,7 +337,7 @@ body.set #left, body.set #side { display: none; }
   <button class="tile" data-go="screen"><span class="see"><span class="big" id="homelevel"></span></span>
     <span class="words"><h2>IVY Bright</h2><p>One brightness for all your monitors.</p><span class="state" id="hs5"><i class="dot"></i><span></span></span></span></button>
   <button class="tile" data-go="volume"><span class="see"><svg width="76" height="76" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.500h3.5L12 5.500v13l-4.500-4H4z"/><path d="M15.500 9a4 4 0 0 1 0 6M18 6.500a7.5 7.5 0 0 1 0 11"/></svg></span>
-    <span class="words"><h2>IVY Volume</h2><p>Scroll on the taskbar to turn the sound up and down.</p><span class="state" id="hs6"><i class="dot"></i><span></span></span></span></button>
+    <span class="words"><h2>IVY Volume</h2><p>Scroll at the bottom of any monitor to turn the sound up and down.</p><span class="state" id="hs6"><i class="dot"></i><span></span></span></span></button>
 </section>
 <section id="pscreen" class="tool" aria-label="IVY Bright"></section>
 <section id="pvolume" class="tool" aria-label="IVY Volume"></section>
@@ -490,8 +490,10 @@ function drawVolume() {
   const c = S.cfg.volume, save = () => send("volume", { v: c });
   $("#pvolume").replaceChildren(el("div", { className: "box" },
     el("h2", {}, "IVY Volume"),
-    el("p", { className: "hint" }, "Point at the taskbar and turn the mouse wheel: up is louder, down is quieter, 2 at a time."),
-    flip("Scroll on the taskbar for volume", c.on, v => { c.on = v; save(); }),
+    el("p", { className: "hint" }, "Point at the taskbar, or at the bottom edge of any monitor, and turn the mouse wheel: up is louder, down is quieter, 2 at a time."),
+    flip("Scroll for volume", c.on, v => { c.on = v; save(); }),
+    flip("Bottom edge of every monitor", c.edges, v => { c.edges = v; save(); }, "Also where there is no taskbar, and over full-screen games and videos."),
+    flip("Alt + scroll in games", c.alt, v => { c.alt = v; save(); }, "For games that hide the pointer and keep it to themselves: hold Alt and scroll."),
     flip("Ctrl + scroll mutes", c.ctrl_mute, v => { c.ctrl_mute = v; save(); }, "Hold Ctrl and scroll down to mute, up to unmute.")));
 }
 for (const b of document.querySelectorAll("[data-go]")) b.addEventListener("click", () => go(b.dataset.go));
