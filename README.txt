@@ -34,6 +34,9 @@ NEW IN 3.5
   - Repair mode for a strip with damaged LEDs.
   - IVY Halo stands on its own: sync presets and Alt+C leave the room
     lights as they are.
+  - The brightness of the side monitors stays as you set it, whatever sync
+    preset runs and whenever you switch them on or off. Before, each preset
+    brought its own.
   - A sync preset can set the brightness of the monitors, too (IVY Bright).
     It is off until you switch it on in the preset's settings.
 
@@ -164,6 +167,9 @@ HOW TO USE IT
 
   While a sync preset with an effect of its own runs, Alt+W and Alt+X glow
   in that effect's colors instead of the screen's.
+
+  Side Monitors: how bright they glow is one slider for everything. It is
+  in Side Monitors and in the settings of every sync preset.
 
   Spin: choose it in IVY Glow or as a sync preset. If more or less than one
   light turns in a fan, move "lights in one turn" in IVY Glow until it is

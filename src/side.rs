@@ -32,6 +32,7 @@ pub struct SideCfg {
     pub style: String,
     /// monitors to leave alone
     pub skip: Vec<String>,
+    /// 0..100; the user's own choice, which no preset or shortcut changes
     pub brightness: f32,
     pub vivid: f32,
     pub smooth: f32,
@@ -39,6 +40,7 @@ pub struct SideCfg {
     /// shortcut that turns it on and off
     pub key: String,
 }
+
 impl Default for SideCfg {
     fn default() -> Self {
         SideCfg { when: "auto".into(), style: "flow".into(), skip: vec![], brightness: 70.0, vivid: 40.0, smooth: 45.0, spread: 60.0, key: "Alt+W".into() }

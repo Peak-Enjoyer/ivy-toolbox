@@ -207,6 +207,7 @@ fn main() {
                     app.push();
                 }
                 "side:off" | "side:auto" | "side:on" => app.side_when(&id[5..]),
+
                 "screens_off" => bright::turn_off(),
                 "volume" => {
                     app.sh.change(|c| c.volume.on = !c.volume.on);
@@ -436,6 +437,7 @@ impl App {
         for (k, text) in [("off", "Off"), ("auto", "While a game is full screen"), ("on", "Always on")] {
             let _ = sides.append(&CheckMenuItem::with_id(format!("side:{k}"), text, true, c.side.when == k, None));
         }
+
         let cool = CheckMenuItem::with_id("frost", "Water cooling screen", true, c.frost.on, None);
         let room = CheckMenuItem::with_id("halo", "Room lights (IVY Halo)", true, c.halo.on, None);
         let volume = CheckMenuItem::with_id("volume", "Scroll on taskbar for volume", true, c.volume.on, None);
@@ -455,6 +457,7 @@ impl App {
         let ic = tray_icon::Icon::from_rgba(picture(32, true), 32, 32).unwrap();
         self.tray = TrayIconBuilder::new().with_menu(Box::new(menu)).with_menu_on_left_click(false).with_tooltip(tray_words(level)).with_icon(ic).build().ok();
     }
+
 
     /// The brightness changed, from the menu, the wheel or the slider.
     fn lit(&mut self, v: u32) {
@@ -1040,6 +1043,12 @@ impl App {
             "close_trcc" => {
                 for n in ["TRCC.exe", "USBLCDNEW.exe", "USBLCD.exe"] {
                     sys::end_processes(n);
+                }
+            }
+            // How bright the side monitors glow, whatever runs.
+            "side_level" => {
+                if let Some(v) = m["v"].as_f64() {
+                    sh.change(|c| c.side.brightness = (v as f32).clamp(0.0, 100.0));
                 }
             }
             "side_when" => {

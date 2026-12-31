@@ -73,7 +73,8 @@ fn snapshot(c: &Config) -> Look {
 fn put(c: &mut Config, l: &Look) {
     (c.mode, c.on, c.brightness, c.modes, c.paint) = (l.mode.clone(), l.on, l.brightness, l.modes.clone(), l.paint.clone());
     let key = std::mem::take(&mut c.side.key);
-    c.side = SideCfg { key, ..l.side.clone() };
+    // How bright they are is one choice for everything.
+    c.side = SideCfg { key, brightness: c.side.brightness, ..l.side.clone() };
     let (mount, favs) = (c.frost.mount, std::mem::take(&mut c.frost.favs));
     c.frost = FrostCfg { mount, favs, ..l.frost.clone() };
     let mut glow = l.glow.clone();

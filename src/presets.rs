@@ -109,7 +109,7 @@ pub fn screen_style(c: &Config) -> String {
 /// What a preset may bring along: how things look, nothing about the hardware.
 pub fn allowed(key: &str) -> bool {
     const KEYS: &[&str] = &[
-        "/brightness", "/side_on", "/side/style", "/side/brightness", "/side/vivid", "/side/smooth", "/side/spread",
+        "/brightness", "/side_on", "/side/style", "/side/vivid", "/side/smooth", "/side/spread",
         "/frost/on", "/frost/item", "/frost/brightness", "/frost/screen_look",
         "/glow/on", "/glow/bright", "/glow/flip", "/glow/ambience/look", "/glow/ambience/spread", "/glow/ambience/vivid", "/glow/ambience/smooth",
         "/glow/load/look", "/glow/load/all", "/glow/load/shows", "/glow/gauge/vals", "/glow/gauge/colors",
@@ -390,6 +390,56 @@ mod tests {
         edit(&sh, "fire", "/brightness", json!(30));
         stop(&sh);
         assert_eq!(settings(&sh), start);
+    }
+
+    #[test]
+    fn the_side_monitors_keep_their_level_whatever_runs() {
+        let sh = Shared::default();
+        // As older settings had it.
+        sh.change(|c| {
+            for p in PRESETS {
+                c.sync.tweaks.entry(p.id.into()).or_default().insert("/side/brightness".into(), json!(100));
+            }
+        });
+        for level in [0.0, 37.0, 50.0, 100.0] {
+            sh.change(|c| c.side.brightness = level);
+            let same = |what: &str| assert_eq!(sh.cfg.lock().unwrap().side.brightness, level, "{what}");
+            for p in PRESETS {
+                apply(&sh, p.id);
+                same(p.id);
+                edit(&sh, p.id, "/side/brightness", json!(100));
+                edit(&sh, p.id, "/side_on", json!(true));
+                same("its settings");
+                crate::side::toggle(&sh);
+                same("Alt+W");
+                crate::side::toggle(&sh);
+                crate::glow::toggle_ambience(&sh);
+                same("Alt+C");
+                crate::glow::toggle_ambience(&sh);
+                same("Alt+C again");
+            }
+            reset(&sh, "fire");
+            stop(&sh);
+            same("back to how it was");
+            crate::glow::toggle_ambience(&sh);
+            crate::glow::toggle_ambience(&sh);
+            same("Alt+C alone");
+        }
+        // Personal places: changed in one, it holds in the others and after leaving them.
+        crate::mine::load(&sh, 0);
+        crate::mine::load(&sh, 1);
+        sh.change(|c| c.side.brightness = 20.0);
+        crate::mine::load(&sh, 0);
+        assert_eq!(sh.cfg.lock().unwrap().side.brightness, 20.0);
+        apply(&sh, "fire");
+        stop(&sh);
+        let c = sh.cfg.lock().unwrap().clone();
+        assert_eq!(c.side.brightness, 20.0);
+        // And after a restart.
+        let again: Config = serde_json::from_str::<Config>(&serde_json::to_string(&c).unwrap()).unwrap().tidy();
+        assert_eq!(again.side.brightness, 20.0);
+        assert!(again.sync.tweaks.values().all(|t| !t.contains_key("/side/brightness")));
+
     }
 
     #[test]

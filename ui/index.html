@@ -1215,7 +1215,7 @@ function drawPreset(p) {
   if (p.id === "load") all.push(field("Everything shows", [...READINGS, ["", "Each part its own"]], g.load.all, v => { set("/glow/load/all", v); g.load.all = v; drawSync(); }),
     field("Cooler screen", [["screen:load", "Numbers and bars"], ["screen:heat", "Color, like the PC"]], f.item, v => { set("/frost/item", v); drawSync(); }));
   if (p.mode === "sync") all.push(field("Look on the PC and cooler", SCREEN_LOOKS, a.look, v => { set("/glow/ambience/look", v); set("/frost/screen_look", ""); drawSync(); }));
-  all.push(slider("Brightness", 1, 100, Math.round(c.brightness), pc, v => ["/brightness", "/glow/bright", "/frost/brightness", "/side/brightness"].forEach(k => set(k, v))));
+  all.push(slider("Brightness", 1, 100, Math.round(c.brightness), pc, v => ["/brightness", "/glow/bright", "/frost/brightness"].forEach(k => set(k, v))));
   if (p.id === "load") {
     const list = loadColors();
     all.push(el("div", { className: "sides" }, swatch(list, 2, "Cool / idle"), swatch(list, 3, "Warm"), swatch(list, 4, "Hot / busy")));
@@ -1254,7 +1254,7 @@ function drawPreset(p) {
   if (along) {
     // Beside a light effect the monitors do what the strip does, unless told otherwise.
     const style = own["/side/style"] ?? (p.mode === "sync" ? "flow" : "strip");
-    side.push(pick("Colors", "/side/style", [["flow", "Flow out of the screen"], ["strip", "Same as the light strip"], ["picture", "Blurred picture"], ["one", "One color"]], style), s("Brightness", "/side/brightness", sd.brightness));
+    side.push(pick("Colors", "/side/style", [["flow", "Flow out of the screen"], ["strip", "Same as the light strip"], ["picture", "Blurred picture"], ["one", "One color"]], style), sideLevel());
     if (style !== "strip") side.push(s("Vividness", "/side/vivid", sd.vivid));
     side.push(s("Smoothness", "/side/smooth", sd.smooth));
     if (sd.style !== "one") side.push(s(sd.style === "picture" ? "Blur" : "How far it spreads", "/side/spread", sd.spread));
@@ -1442,6 +1442,9 @@ function drawHalo() { if (!S) return; $("#hnote").dataset.key = "-"; drawPicker(
 $("#hdamage").addEventListener("toggle", () => { hDamageOpen = $("#hdamage").open; if (!hDamageOpen && hTesting) { hTesting = ""; send("halo_test", { v: "" }); drawDamage(); } });
 
 /* ---- the other monitors */
+// How bright they glow: one choice that no preset or shortcut changes.
+const sideLevel = () => el("div", {}, slider("Brightness", 0, 100, Math.round(S.cfg.side.brightness), v => Math.round(v) + "%", v => { S.cfg.side.brightness = v; send("side_level", { v }); }),
+  el("p", { className: "hint", style: "margin-top:2px" }, "Stays like this with every sync preset, Alt+C and " + S.cfg.side.key + "."));
 const side = o => { Object.assign(S.cfg.side, o); send("set", { key: "side", v: S.cfg.side }); };
 let maps = {};
 function mainMonitor() { return S.displays.find(d => d.name === S.cfg.display) || S.displays.find(d => d.primary) || S.displays[0]; }
@@ -1472,11 +1475,11 @@ function drawDeskSide() {
   const one = (key, list, on) => el("div", { className: "pickone", role: "radiogroup" }, ...list.map(([k, name, about]) => {
     const b = el("button", { role: "radio", "aria-checked": c[key] === k, onclick: () => { c[key] = k; on(k); drawSide(); drawDesk(); } }, name); b.append(el("small", {}, about)); return b; }));
   const s = (label, key) => slider(label, 0, 100, Math.round(c[key]), pc, v => side({ [key]: v }));
-  const kids = [el("div", { className: "head" }, el("h2", {}, "When"), button("Reset", () => { side({ style: "flow", skip: [], brightness: 70, vivid: 40, smooth: 45, spread: 60 }); drawSide(); drawDesk(); }, "quiet")),
+  const kids = [el("div", { className: "head" }, el("h2", {}, "When"), button("Reset", () => { side({ style: "flow", skip: [], vivid: 40, smooth: 45, spread: 60 }); drawSide(); drawDesk(); }, "quiet")),
     one("when", [["off", "Off", "Nothing happens."], ["auto", "With full-screen games", "Comes and goes by itself. Videos count too."], ["on", "Always", "Covers the other monitors until you turn it off."]], v => send("side_when", { v })),
     el("h2", {}, "Colors"),
     one("style", [["flow", "Flow out of the game", "Each side continues what is next to it."], ["strip", "Same as the light strip", "Follows any light mode, even Aurora or Fire."], ["picture", "Blurred picture", "A soft copy of the whole main screen."], ["one", "One color", "The average of the main screen."]], v => side({ style: v })),
-    s("Brightness", "brightness")];
+    sideLevel()];
   if (c.style !== "strip") kids.push(s("Vividness", "vivid"));
   kids.push(s("Smoothness", "smooth"));
   if (c.style !== "one") kids.push(s(c.style === "picture" ? "Blur" : "How far it spreads", "spread"));
