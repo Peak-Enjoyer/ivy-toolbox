@@ -14,6 +14,7 @@ pub struct Stats {
     pub cpu_mhz: Option<f32>,
     pub gpu: Option<f32>,
     pub gpu_temp: Option<f32>,
+    pub vram_temp: Option<f32>,
     pub gpu_mhz: Option<f32>,
     pub vram: Option<f32>,
     pub vram_gb: Option<f32>,
@@ -132,6 +133,7 @@ impl Stats {
             "cpu_mhz" => self.cpu_mhz,
             "gpu" => self.gpu,
             "gpu_temp" => self.gpu_temp,
+            "vram_temp" => self.vram_temp,
             "gpu_mhz" => self.gpu_mhz,
             "vram" => self.vram,
             "vram_gb" => self.vram_gb,
@@ -145,6 +147,7 @@ impl Stats {
         let v = self.get(what).unwrap_or(0.0);
         (match what {
             "cpu_temp" | "gpu_temp" => (v - 25.0) / 70.0,
+            "vram_temp" => (v - 30.0) / 80.0,
             "cpu_mhz" => v / 5700.0,
             "gpu_mhz" => v / 3200.0,
             "mem_gb" => v / 64.0,
@@ -158,7 +161,7 @@ impl Stats {
 pub fn words(i: &Item, s: &Stats, n: &Now) -> String {
     let num = |unit: &str| s.get(&i.what).map(|v| format!("{}{}", if unit.trim() == "GB" { format!("{v:.1}") } else { format!("{v:.0}") }, if i.unit { unit } else { "" })).unwrap_or_else(|| "--".into());
     match i.what.as_str() {
-        "cpu_temp" | "gpu_temp" => num("°"),
+        "cpu_temp" | "gpu_temp" | "vram_temp" => num("°"),
         "cpu" | "gpu" | "mem" | "vram" => num("%"),
         "cpu_mhz" | "gpu_mhz" => num(" MHz"),
         "mem_gb" | "vram_gb" => num(" GB"),
@@ -492,7 +495,7 @@ mod tests {
     }
     #[test]
     fn every_layout_stays_on_the_screen() {
-        let s = Stats { cpu: Some(100.0), cpu_temp: Some(100.0), cpu_mhz: Some(5225.0), gpu: Some(100.0), gpu_temp: Some(100.0), gpu_mhz: Some(3100.0), vram: Some(100.0), vram_gb: Some(15.9), mem: Some(100.0), mem_gb: Some(63.9) };
+        let s = Stats { cpu: Some(100.0), cpu_temp: Some(100.0), cpu_mhz: Some(5225.0), gpu: Some(100.0), gpu_temp: Some(100.0), vram_temp: Some(100.0), gpu_mhz: Some(3100.0), vram: Some(100.0), vram_gb: Some(15.9), mem: Some(100.0), mem_gb: Some(63.9) };
         for (id, _) in PRESETS {
             let mut p = Painter::default();
             let o = OverlayCfg { items: preset(id), shadow: false, ..Default::default() };

@@ -79,8 +79,9 @@ HOW TO USE IT
   settings for all four apps; they are remembered for that preset only.
   "Back to how it was" undoes a preset.
 
-  PC Load & Heat on the PC: every part stays lit, in one color for how hard
-  it works. You choose what each part shows.
+  "Edit" opens with "Everything at once": one set of controls for all four
+  apps. PC Load & Heat there has one choice, such as CPU or video memory
+  temperature, and the strip, every PC part and the cooler all show it.
 
   If lights flicker: Settings, Smoothness. If the strip still flashes white:
   Settings, "Save USB power".

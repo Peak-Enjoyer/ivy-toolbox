@@ -4,7 +4,7 @@
 use crate::config::Config;
 use crate::engine::Shared;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering::Relaxed;
 
@@ -31,7 +31,7 @@ macro_rules! presets {
 
 pub const PRESETS: &[Preset] = presets![
     "screen", "Screen Ambience", "sync", crate::frost::SCREEN_ITEM, false, true, "The colors of your screen on the strip, the PC, the cooler and the side monitors.";
-    "load", "PC Load & Heat", "load", crate::frost::LOAD_ITEM, false, false, "Processor and graphics card: gauges on the strip, bars and numbers on the cooler, and each PC part lit for how hard it works.";
+    "load", "PC Load & Heat", "load", crate::frost::LOAD_ITEM, false, false, "One reading, such as processor temperature, on the strip, the PC and the cooler at once.";
     "storm", "Thunderstorm", "storm", "ivy:ripples", true, false, "Dark clouds, and lightning that hits the strip, the PC and the cooler at once.";
     "rain", "Rainy Night", "rain", "ivy:ripples", false, false, "Drops running down, and rings on water on the cooler.";
     "fire", "Fireplace", "fire", "ivy:fire", false, false, "Warm flames everywhere.";
@@ -88,9 +88,29 @@ pub fn allowed(key: &str) -> bool {
         "/brightness", "/side_on", "/side/style", "/side/brightness", "/side/vivid", "/side/smooth", "/side/spread",
         "/frost/on", "/frost/item", "/frost/brightness", "/frost/screen_look",
         "/glow/on", "/glow/bright", "/glow/flip", "/glow/ambience/look", "/glow/ambience/spread", "/glow/ambience/vivid", "/glow/ambience/smooth",
-        "/glow/load/look", "/glow/load/shows", "/glow/gauge/vals", "/glow/gauge/colors",
+        "/glow/load/look", "/glow/load/all", "/glow/load/shows", "/glow/gauge/vals", "/glow/gauge/colors",
     ];
     KEYS.contains(&key) || key.strip_prefix("/modes/").is_some_and(|m| crate::modes::def(m).is_some())
+}
+
+/// The number of a reading among the gauges of "PC Load & Heat" on the strip.
+fn gauge_of(reading: &str) -> Option<u8> {
+    ["cpu", "cpu_temp", "", "gpu", "gpu_temp", "", "mem", "vram", "vram_temp"].iter().position(|r| !r.is_empty() && *r == reading).map(|k| k as u8)
+}
+
+/// PC Load & Heat as a sync preset: one reading on both sides of the strip, on every PC
+/// part and on the cooler, all in the strip's colors and temperature limits.
+fn one_reading(c: &Config, own: &mut Tweaks) {
+    own.entry("/glow/gauge/vals".into()).or_insert_with(|| json!({}));
+    own.entry("/glow/gauge/colors".into()).or_insert_with(|| json!([]));
+    let all = own.get("/glow/load/all").and_then(Value::as_str).unwrap_or(&c.glow.load.all);
+    let Some(k) = gauge_of(all) else { return };
+    let mut fx = own.get("/modes/load").cloned().unwrap_or_else(|| serde_json::to_value(c.modes.get("load").cloned().unwrap_or_default()).unwrap_or_default());
+    for side in ["left", "right"] {
+        fx["vals"][side] = json!(k);
+    }
+    fx["vals"]["heat"] = json!(1);
+    own.insert("/modes/load".into(), fx);
 }
 
 /// Writes one setting by its place and hands back what was there.
@@ -148,7 +168,11 @@ pub fn apply(sh: &Shared, id: &str) {
         c.frost.on = true;
         c.frost.item = p.cooler.into();
         let mut glow_along = p.side.then_some(true);
-        for (key, v) in c.sync.tweaks.get(p.id).cloned().unwrap_or_default() {
+        let mut own = c.sync.tweaks.get(p.id).cloned().unwrap_or_default();
+        if p.id == "load" {
+            one_reading(c, &mut own);
+        }
+        for (key, v) in own {
             if key == "/side_on" {
                 glow_along = v.as_bool();
                 continue;
@@ -174,6 +198,20 @@ pub fn apply(sh: &Shared, id: &str) {
 pub fn edit(sh: &Shared, id: &str, key: &str, v: Value) {
     let Some(p) = PRESETS.iter().find(|p| p.id == id) else { return };
     if !allowed(key) {
+        return;
+    }
+    // Another reading for everything changes the strip too: the whole preset is put on again.
+    if key == "/glow/load/all" {
+        let running = {
+            let mut c = sh.cfg.lock().unwrap();
+            c.sync.tweaks.entry(p.id.into()).or_default().insert(key.into(), v);
+            active(&c).is_some_and(|r| r.id == p.id)
+        };
+        if running {
+            apply(sh, id);
+        } else {
+            sh.change(|_| {});
+        }
         return;
     }
     sh.change(|c| {
@@ -272,7 +310,7 @@ mod tests {
 
     #[test]
     fn a_preset_brings_its_own_settings_and_takes_them_back() {
-        use serde_json::json;
+        
         let sh = Shared::default();
         sh.change(|c| c.brightness = 80.0);
         let settings = |sh: &Shared| {
@@ -309,5 +347,22 @@ mod tests {
         edit(&sh, "fire", "/brightness", json!(30));
         stop(&sh);
         assert_eq!(settings(&sh), start);
+    }
+
+    #[test]
+    fn load_and_heat_shows_one_reading_everywhere() {
+        let sh = Shared::default();
+        let start = serde_json::to_value(&sh.cfg.lock().unwrap().modes).unwrap();
+        apply(&sh, "load");
+        let strip = || {
+            let c = sh.cfg.lock().unwrap();
+            let v = &c.modes["load"].vals;
+            (v["left"], v["right"], v["heat"], c.glow.load.all.clone())
+        };
+        assert_eq!(strip(), (1.0, 1.0, 1.0, "cpu_temp".into()));
+        edit(&sh, "load", "/glow/load/all", json!("vram_temp"));
+        assert_eq!(strip(), (8.0, 8.0, 1.0, "vram_temp".into()));
+        stop(&sh);
+        assert_eq!(serde_json::to_value(&sh.cfg.lock().unwrap().modes).unwrap(), start);
     }
 }

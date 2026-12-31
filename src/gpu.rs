@@ -22,6 +22,7 @@ struct Log {
 
 // Numbers of the sensors in AMD's list.
 const EDGE: usize = 8;
+const MEMORY_HEAT: usize = 9;
 const BUSY: usize = 19;
 const CLOCK: usize = 1;
 
@@ -143,10 +144,13 @@ impl Gpu {
     pub fn read(&self) -> Option<Card> {
         let l = self.sensors(self.card)?;
         let temp = l.sensors[EDGE][1] as f32;
+        let memory = l.sensors[MEMORY_HEAT][1] as f32;
+        let memory = (l.sensors[MEMORY_HEAT][0] != 0 && (1.0..150.0).contains(&memory)).then_some(memory);
         let vram = self.vram.as_ref().and_then(|v| v.used());
         (l.sensors[EDGE][0] != 0 && (1.0..130.0).contains(&temp)).then_some(Card {
             busy: (l.sensors[BUSY][1] as f32 / 100.0).clamp(0.0, 1.0),
             temp,
+            vram_temp: memory,
             mhz: l.sensors[CLOCK][1] as f32,
             vram: vram.map(|(used, size)| (used / size).clamp(0.0, 1.0) as f32),
             gb: vram.map(|(used, _)| (used / 1073741824.0) as f32),

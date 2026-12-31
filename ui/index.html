@@ -269,6 +269,9 @@ body[data-view=sync] :is(#stage, #work) { display: none; }
 .app h3 { font-size: 15px; }
 .app .shot { display: block; width: 110px; height: 110px; border-radius: 12px; object-fit: cover; margin: 8px 0; }
 .app select { max-width: 100%; }
+.app.all { max-width: 520px; margin-bottom: 18px; border-color: #6a6d74; }
+#sync .more summary { cursor: pointer; margin-bottom: 14px; color: var(--faint); }
+#sync .more summary:hover { color: var(--text); }
 
 /* ---- settings */
 #settings { display: none; grid-column: 1 / -1; overflow-y: auto; padding: 18px 24px 32px; }
@@ -357,18 +360,18 @@ let S = null, tab = null, brush = "#ff7a2f", pts = [], stepX = 8, stepY = 8, fra
 
 const SIDE = "Side Monitors";
 const HOW_MANY = { solid: [1, 1], candle: [1, 1], cinema: [1, 1], heart: [1, 1], drift: [2, 2] }; // fewest and most colors, otherwise 1 to 8
-const UNIT = { "temp.green": " °C", "temp.red": " °C", "load.cgreen": " °C", "load.cred": " °C", "load.ggreen": " °C", "load.gred": " °C", "timer.minutes": " min" };
-const PAIRS = { "temp.green": "red", "temp.red": "green", "load.cgreen": "cred", "load.cred": "cgreen", "load.ggreen": "gred", "load.gred": "ggreen" };
+const UNIT = { "temp.green": " °C", "temp.red": " °C", "load.cgreen": " °C", "load.cred": " °C", "load.ggreen": " °C", "load.gred": " °C", "load.mgreen": " °C", "load.mred": " °C", "timer.minutes": " min" };
+const PAIRS = { "temp.green": "red", "temp.red": "green", "load.cgreen": "cred", "load.cred": "cgreen", "load.ggreen": "gred", "load.gred": "ggreen", "load.mgreen": "mred", "load.mred": "mgreen" };
 let push = 0;
 // The gauges: 0 CPU usage, 1 its temperature, 2 both, 3 to 5 the same for the GPU, 6 memory, 7 VRAM.
 const gauge = k => val(mode("load"), mode("load").params.find(p => p.key === k));
-const shown = (m, p) => m.id !== "load" || !/^[cg](green|red)$/.test(p.key) || [gauge("left"), gauge("right")].some(x => (p.key[0] === "c" ? [1, 2] : [4, 5]).includes(x));
+const shown = (m, p) => m.id !== "load" || !/^[cgm](green|red)$/.test(p.key) || [gauge("left"), gauge("right")].some(x => ({ c: [1, 2], g: [4, 5], m: [8] })[p.key[0]].includes(x));
 function drawDeg() {
   const d = $("#deg"), s = S.strip || {}, deg = t => t == null ? "…" : Math.round(t) + " °C", pc = v => v == null ? "…" : Math.round(v) + "%";
   if (!d) return;
   if (S.cfg.mode === "temp") { d.textContent = s.temp == null ? "Reading the temperature…" : "Your CPU is at " + deg(s.temp); return; }
   const say = k => { const [cpu, mem] = s.load || [], g = s.gpu, gp = g ? g.busy * 100 : null, gt = g ? g.temp : null;
-    return ["CPU " + pc(cpu), "CPU " + deg(s.temp), `CPU ${pc(cpu)}, ${deg(s.temp)}`, "GPU " + pc(gp), "GPU " + deg(gt), `GPU ${pc(gp)}, ${deg(gt)}`, "Memory " + pc(mem), g && g.gb != null ? `VRAM ${g.gb.toFixed(1)} GB, ${pc(g.vram * 100)}` : "VRAM …"][gauge(k)]; };
+    return ["CPU " + pc(cpu), "CPU " + deg(s.temp), `CPU ${pc(cpu)}, ${deg(s.temp)}`, "GPU " + pc(gp), "GPU " + deg(gt), `GPU ${pc(gp)}, ${deg(gt)}`, "Memory " + pc(mem), g && g.gb != null ? `VRAM ${g.gb.toFixed(1)} GB, ${pc(g.vram * 100)}` : "VRAM …", "VRAM " + deg(g ? g.vram_temp : null)][gauge(k)]; };
   d.replaceChildren(el("span", {}, el("small", {}, "Left"), say("left")), el("span", {}, el("small", {}, "Right"), say("right")));
 }
 const mode = id => S.modes.find(m => m.id === id);
@@ -600,7 +603,7 @@ const G = () => S.cfg.glow;
 const PC = () => (S.strip && S.strip.pc) || {};
 const OUTPUTS = [["header1", "Fan header 1", 60], ["header2", "Fan header 2", 60], ["board", "Motherboard lights", 8], ["ram1", "RAM stick 1", 16], ["ram2", "RAM stick 2", 16]];
 const KINDS = [["fan", "Fan"], ["pump", "Cooler pump"], ["strip", "Light strip"], ["gpu", "Graphics card"], ["board", "Motherboard"], ["ram", "RAM stick"]];
-const SHOWS = [["", "The effect"], ["cpu_temp", "CPU temperature"], ["cpu", "CPU usage"], ["gpu_temp", "GPU temperature"], ["gpu", "GPU usage"], ["mem", "Memory in use"], ["vram", "Video memory in use"]];
+const SHOWS = [["", "The effect"], ["cpu_temp", "CPU temperature"], ["cpu", "CPU usage"], ["gpu_temp", "GPU temperature"], ["gpu", "GPU usage"], ["mem", "Memory in use"], ["vram", "Video memory in use"], ["vram_temp", "Video memory temperature"]];
 let chosen = null, pcf = null, pcDrag = null;
 const saveGlow = push => send("glow", { v: G(), push: !!push });
 // The screen is the exception: the PC shows its ambience, never the strip's edge colors.
@@ -668,33 +671,37 @@ function putCfg(key, value) {
   o[path.at(-1)] = value;
 }
 // PC Load & Heat on the PC lights: the same controls in IVY Glow and in the sync preset.
-const READINGS = [["cpu_temp", "CPU temperature"], ["cpu", "CPU usage"], ["gpu_temp", "Graphics card temperature"], ["gpu", "Graphics card usage"], ["mem", "Memory in use"], ["vram", "Video memory in use"]];
+const READINGS = [["cpu_temp", "CPU temperature"], ["cpu", "CPU usage"], ["gpu_temp", "Graphics card temperature"], ["gpu", "Graphics card usage"], ["mem", "Memory in use"], ["vram", "Video memory in use"], ["vram_temp", "Video memory temperature"]];
 const suits = p => p.kind === "gpu" || p.kind === "pump" ? "gpu_temp" : p.kind === "board" ? "cpu" : p.kind === "ram" ? "mem" : "cpu_temp";
-function loadKnobs(put, redraw) {
+// The preset has the reading, the colors and the limits at its top, so it leaves them out here.
+function loadKnobs(put, redraw, inPreset) {
   const g = S.cfg.glow, load = g.load;
   const kids = [field("Show it on the PC as", [["parts", "One color per part"], ["strip", "Gauges, like the strip"]], load.look, v => { put("/glow/load/look", v); redraw(); })];
   if (load.look === "strip") return kids;
-  kids.push(el("p", { className: "hint" }, "Every part stays lit: the first color when cool or idle, the last when hot or busy. Choose what each one shows."));
+  if (!inPreset) kids.push(field("Every part shows", [...READINGS, ["", "Each part its own"]], load.all, v => { put("/glow/load/all", v); redraw(); }),
+    el("p", { className: "hint" }, "The first color means cool or idle, the last hot or busy."));
   // Parts on the same wires can only show the same, so they share one choice.
   const groups = [], pcState = (S.strip || {}).pc || {};
   for (const p of g.parts.filter(p => p.on && !p.shows && (pcState.pawnio || !p.channel.startsWith("ram")))) {
     const with_ = groups.find(l => l.some(o => o.channel === p.channel && o.first < p.first + p.count && p.first < o.first + o.count));
     with_ ? with_.push(p) : groups.push([p]);
   }
-  for (const list of groups) {
+  if (!load.all) for (const list of groups) {
     const p = list[0];
     kids.push(field(list.map(x => x.name).join(" + "), READINGS, load.shows[p.id] || suits(p), v => { put("/glow/load/shows", { ...load.shows, [p.id]: v }); redraw(); }));
   }
+  if (inPreset) return kids;
   const scale = [...S.gauge.colors];
   kids.push(el("div", { className: "sides" }, ...["Cool / idle", "Warm", "Hot / busy"].map((n, i) => {
     const inp = el("input", { type: "color", value: scale[i], "aria-label": n });
     inp.oninput = () => { scale[i] = inp.value; S.gauge.colors = [...scale]; put("/glow/gauge/colors", [...scale]); };
     return el("label", {}, el("div", { className: "sw" }, inp), n);
   })));
-  const uses = what => groups.some(l => (load.shows[l[0].id] || suits(l[0])) === what);
+  const uses = what => load.all ? load.all === what : groups.some(l => (load.shows[l[0].id] || suits(l[0])) === what);
   const point = (key, label, lo, hi) => slider(label, lo, hi, S.gauge.vals[key], v => v + " °C", v => { S.gauge.vals[key] = v; put("/glow/gauge/vals", { ...g.gauge.vals, [key]: v }); });
   if (uses("cpu_temp")) kids.push(point("cgreen", "CPU counts as cool at", 20, 95), point("cred", "CPU counts as hot at", 25, 100));
   if (uses("gpu_temp")) kids.push(point("ggreen", "Graphics card cool at", 20, 95), point("gred", "Graphics card hot at", 25, 110));
+  if (uses("vram_temp")) kids.push(point("mgreen", "Video memory cool at", 20, 100), point("mred", "Video memory hot at", 30, 115));
   return kids;
 }
 function allKnobs() {
@@ -949,8 +956,10 @@ function drawSync() {
 }
 // Settings are changed while the preset runs, so every change can be seen.
 function openPreset(p) { editing = p.id; if (!presetOn(p)) send("preset", { id: p.id }); $("#sync").scrollTop = 0; drawSync(); }
+let moreOpen = false; // the per-app settings are folded away until asked for
 function drawPreset(p) {
   const c = S.cfg, m = mode(p.mode), pc = v => Math.round(v) + "%";
+  const sd = c.side, f = c.frost, g = c.glow, a = g.ambience;
   const own = ((c.sync.tweaks ||= {})[p.id] ||= {});
   // Changes one setting here and in the program, named by where it sits in the settings.
   const set = (key, value) => {
@@ -963,39 +972,66 @@ function drawPreset(p) {
   const sw = (label, key, now, small) => flip(label, now, v => { set(key, v); drawSync(); }, small);
   const part = (title, ...kids) => el("section", { className: "app" }, el("h3", {}, title), ...kids);
   const hint = text => el("p", { className: "hint" }, text);
-
-  // ---- IVY Light: brightness, and the effect with its settings and colors
-  const fx = () => { const f = (c.modes[m.id] ||= { vals: {}, colors: [] }); return f; };
+  const fx = () => (c.modes[m.id] ||= { vals: {}, colors: [] });
   const saveFx = () => set("/modes/" + m.id, fx());
+  const put = (key, x) => { fx().vals[key] = x; saveFx(); };
+  // PC Load & Heat keeps five colors: left, right, cool, warm, hot.
+  const loadColors = () => { const now = colors(m); return now.length === 5 ? [...now] : [...now.slice(0, 2), ...m.colors.slice(2)]; };
+  const swatch = (list, i, name) => {
+    const inp = el("input", { type: "color", value: list[i], "aria-label": name });
+    inp.oninput = () => { list[i] = inp.value; fx().colors = [...list]; saveFx(); };
+    return el("label", {}, el("div", { className: "sw" }, inp), name);
+  };
+  const oneReading = p.id === "load" && g.load.all !== "";
+
+  // ---- Side Monitors: on or off, wanted at the top as well
+  const along = own["/side_on"] ?? p.side;
+  const sideSwitch = label => flip(label, along, v => {
+    set("/side_on", v);
+    // Beside a light effect, the monitors do what the strip does unless told otherwise.
+    if (v && p.mode !== "sync" && own["/side/style"] == null) set("/side/style", "strip");
+    drawSync();
+  });
+
+  // ---- everything at once
+  const all = [];
+  if (p.id === "load") all.push(field("Everything shows", [...READINGS, ["", "Each part its own"]], g.load.all, v => { set("/glow/load/all", v); g.load.all = v; drawSync(); }));
+  if (p.mode === "sync") all.push(field("Look on the PC and cooler", SCREEN_LOOKS, a.look, v => { set("/glow/ambience/look", v); set("/frost/screen_look", ""); drawSync(); }));
+  all.push(slider("Brightness", 1, 100, Math.round(c.brightness), pc, v => ["/brightness", "/glow/bright", "/frost/brightness", "/side/brightness"].forEach(k => set(k, v))));
+  if (p.id === "load") {
+    const list = loadColors();
+    all.push(el("div", { className: "sides" }, swatch(list, 2, "Cool / idle"), swatch(list, 3, "Warm"), swatch(list, 4, "Hot / busy")));
+    const limits = { cpu_temp: ["cgreen", "cred"], gpu_temp: ["ggreen", "gred"], vram_temp: ["mgreen", "mred"] }[g.load.all];
+    if (limits) limits.forEach((key, i) => { const q = m.params.find(x => x.key === key); all.push(slider(i ? "Counts as hot at" : "Counts as cool at", q.min, q.max, val(m, q), v => v + " °C", v => put(key, v))); });
+  } else if (p.mode === "sync") {
+    all.push(slider("Color boost", 0, 100, Math.round(a.vivid ?? sd.vivid), pc, v => { set("/glow/ambience/vivid", v); set("/side/vivid", v); put("vivid", v); }),
+      slider("Calm", 0, 100, Math.round(a.smooth ?? sd.smooth), pc, v => { set("/glow/ambience/smooth", v); set("/side/smooth", v); put("smooth", v); }));
+  } else {
+    const speed = m.params.find(q => q.key === "speed");
+    if (speed) all.push(slider("Speed", 0, 100, val(m, speed), pc, v => put("speed", v)));
+    if (m.colors.length) { const [min, max] = HOW_MANY[m.id] || [1, 8]; all.push(colorEditor([...colors(m)], min, max, list => { fx().colors = [...list]; saveFx(); })); }
+  }
+  all.push(sideSwitch("Side monitors glow too"));
+
+  // ---- IVY Light
   const light = [s("Brightness", "/brightness", c.brightness, 1)];
   if (m.id === "load") {
-    const names = ["Left color", "Right color", "Cool", "Warm", "Hot"], now = colors(m);
-    const list = now.length === 5 ? [...now] : [...now.slice(0, 2), ...m.colors.slice(2)];
-    light.push(el("div", { className: "sides" }, ...names.map((n, i) => {
-      const inp = el("input", { type: "color", value: list[i], "aria-label": n });
-      inp.oninput = () => { list[i] = inp.value; fx().colors = [...list]; saveFx(); };
-      return el("label", {}, el("div", { className: "sw" }, inp), n);
-    })));
+    if (oneReading) light.push(hint("What it shows and its colors are set at the top."));
+    else { const list = loadColors(); light.push(el("div", { className: "sides" }, ...["Left color", "Right color", "Cool", "Warm", "Hot"].map((n, i) => swatch(list, i, n)))); }
   } else if (m.colors.length) {
     const [min, max] = HOW_MANY[m.id] || [1, 8];
     light.push(colorEditor([...colors(m)], min, max, list => { fx().colors = [...list]; saveFx(); }));
   }
   for (const q of m.params) {
-    if (!shown(m, q)) continue;
-    const v = val(m, q), put = x => { fx().vals[q.key] = x; saveFx(); };
-    if (q.kind === "choice") light.push(field(q.label, q.list.map((t, i) => [i, t]), v, x => { put(+x); drawSync(); }));
-    else if (q.kind === "toggle") light.push(flip(q.label, v > .5, x => { put(x ? 1 : 0); drawSync(); }));
-    else light.push(slider(q.label, q.min, q.max, v, x => q.kind === "range" ? x + (UNIT[m.id + "." + q.key] || "") : x + "%", put));
+    if (!shown(m, q) || oneReading && /^(left|right|heat|[cgm](green|red))$/.test(q.key)) continue;
+    const v = val(m, q);
+    if (q.kind === "choice") light.push(field(q.label, q.list.map((t, i) => [i, t]), v, x => { put(q.key, +x); drawSync(); }));
+    else if (q.kind === "toggle") light.push(flip(q.label, v > .5, x => { put(q.key, x ? 1 : 0); drawSync(); }));
+    else light.push(slider(q.label, q.min, q.max, v, x => q.kind === "range" ? x + (UNIT[m.id + "." + q.key] || "") : x + "%", x => put(q.key, x)));
   }
 
   // ---- Side Monitors
-  const along = own["/side_on"] ?? p.side, sd = c.side;
-  const side = [flip("Glow with this preset", along, v => {
-    set("/side_on", v);
-    // Beside a light effect, the monitors do what the strip does unless told otherwise.
-    if (v && p.mode !== "sync" && own["/side/style"] == null) set("/side/style", "strip");
-    drawSync();
-  })];
+  const side = [sideSwitch("Glow with this preset")];
   if (along) {
     side.push(pick("Colors", "/side/style", [["flow", "Flow out of the screen"], ["strip", "Same as the light strip"], ["picture", "Blurred picture"], ["one", "One color"]], sd.style), s("Brightness", "/side/brightness", sd.brightness));
     if (sd.style !== "strip") side.push(s("Vividness", "/side/vivid", sd.vivid));
@@ -1005,17 +1041,16 @@ function drawPreset(p) {
   }
 
   // ---- IVY Frost: what the cooler screen shows
-  const f = c.frost, groups = [...new Set(S.library.map(e => e.group))];
+  const groups = [...new Set(S.library.map(e => e.group))];
   const frost = [sw("Show on the cooler", "/frost/on", f.on)];
   if (f.on) {
-    const shows = el("select", {}, ...groups.map(g => el("optgroup", { label: g }, ...S.library.filter(e => e.group === g).map(e => el("option", { value: e.id, selected: e.id === f.item }, e.name)))));
+    const shows = el("select", {}, ...groups.map(n => el("optgroup", { label: n }, ...S.library.filter(e => e.group === n).map(e => el("option", { value: e.id, selected: e.id === f.item }, e.name)))));
     shows.onchange = () => { set("/frost/item", shows.value); drawSync(); };
     frost.push(el("img", { className: "shot", src: url("thumb", f.item), alt: "" }), el("label", { className: "field" }, "Shows", shows), s("Brightness", "/frost/brightness", f.brightness, 5));
     if (f.item === "screen:ambience") frost.push(pick("Look", "/frost/screen_look", [["", "Same as IVY Glow"], ...SCREEN_LOOKS], f.screen_look));
   }
 
   // ---- IVY Glow: the lights in the PC
-  const g = c.glow, a = g.ambience;
   const glow = [sw("PC lights on", "/glow/on", g.on)];
   if (g.on) {
     glow.push(s("Brightness", "/glow/bright", g.bright, 1), sw("Swap left and right", "/glow/flip", g.flip));
@@ -1023,17 +1058,20 @@ function drawPreset(p) {
       glow.push(pick("Look", "/glow/ambience/look", SCREEN_LOOKS, a.look));
       if (a.look !== "one") glow.push(s("Softness", "/glow/ambience/spread", a.spread ?? sd.spread));
       glow.push(s("Color boost", "/glow/ambience/vivid", a.vivid ?? sd.vivid), s("Calm", "/glow/ambience/smooth", a.smooth ?? sd.smooth));
-    } else if (p.mode !== "load") glow.push(hint("Your PC shows the same effect as the strip. Its colors and speed are under IVY Light."));
-    if (p.mode === "load") glow.push(...loadKnobs(set, () => drawSync()));
+    } else if (p.id === "load") glow.push(...loadKnobs(set, () => drawSync(), true));
+    else glow.push(hint("Your PC shows the same effect as the strip. Its colors and speed are under IVY Light."));
   }
 
+  const more = el("details", { className: "more", open: moreOpen }, el("summary", {}, "Settings for each app"),
+    el("div", { className: "editor" }, part("IVY Light", ...light), part("Side Monitors", ...side), part("IVY Frost", ...frost), part("IVY Glow", ...glow)));
+  more.ontoggle = () => moreOpen = more.open;
   $("#sync").replaceChildren(
     el("div", { className: "head" }, el("div", {}, el("button", { className: "back", onclick: () => { editing = null; drawSync(); } }, "← All presets"), el("h2", {}, p.name),
         el("p", {}, "These settings belong to this preset and show at once.")),
       el("div", { className: "tools" }, ...(presetOn(p) ? [] : [button("Run it", () => send("preset", { id: p.id }))]),
         button("Reset to default", () => { delete c.sync.tweaks[p.id]; send("preset_reset", { id: p.id }); }),
         ...(c.sync.before ? [button("Back to how it was", () => { editing = null; send("preset_off"); })] : []))),
-    el("div", { className: "editor" }, part("IVY Light", ...light), part("Side Monitors", ...side), part("IVY Frost", ...frost), part("IVY Glow", ...glow)));
+    el("section", { className: "app all" }, el("h3", {}, "Everything at once"), ...all), more);
 }
 
 /* ---- the other monitors */

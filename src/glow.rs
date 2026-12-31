@@ -28,7 +28,7 @@ pub const ASPECT: f32 = 1.6;
 /// Outputs a part can hang on, and how many LEDs each one has at most.
 pub const CHANNELS: [(&str, usize); 5] = [("header1", fusion::HEADER_LEDS), ("header2", fusion::HEADER_LEDS), ("board", fusion::ZONES), ("ram1", crate::ram::MAX), ("ram2", crate::ram::MAX)];
 /// What a part can show instead of an effect.
-pub const SHOWS: [&str; 7] = ["", "cpu_temp", "cpu", "gpu_temp", "gpu", "mem", "vram"];
+pub const SHOWS: [&str; 8] = ["", "cpu_temp", "cpu", "gpu_temp", "gpu", "mem", "vram", "vram_temp"];
 const KINDS: [&str; 6] = ["fan", "pump", "strip", "gpu", "board", "ram"];
 
 /// One thing with lights in the PC.
@@ -84,14 +84,21 @@ pub struct Gauge {
 }
 
 /// How "PC Load & Heat" shows on the PC.
-#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LoadLook {
-    /// "parts": every part one steady color for its own reading. "strip": the strip's
+    /// "parts": every part one steady color for a reading. "strip": the strip's
     /// gauges, spread over the picture.
     pub look: String,
-    /// what a part shows, by its id; empty = what suits its kind
+    /// the one reading every part shows; empty = each part its own
+    pub all: String,
+    /// with `all` empty: what a part shows, by its id; else what suits its kind
     pub shows: BTreeMap<String, String>,
+}
+impl Default for LoadLook {
+    fn default() -> Self {
+        LoadLook { look: "parts".into(), all: "cpu_temp".into(), shows: Default::default() }
+    }
 }
 
 /// What a part is best at showing.
@@ -106,6 +113,9 @@ fn suits(p: &Part) -> &'static str {
 
 /// The reading a part shows while the PC plays "PC Load & Heat" one color per part.
 fn load_reading<'a>(c: &'a Config, p: &Part) -> &'a str {
+    if !c.glow.load.all.is_empty() {
+        return &c.glow.load.all;
+    }
     c.glow.load.shows.get(&p.id).map(String::as_str).unwrap_or_else(|| suits(p))
 }
 
@@ -190,7 +200,7 @@ impl Default for GlowCfg {
     fn default() -> Self {
         // The colors of the SignalRGB effect this takes over from ("Pastel Dream").
         let dream = ModeCfg { vals: HashMap::new(), colors: vec!["#f200ff".into(), "#5200ff".into(), "#0d80f2".into()] };
-        GlowCfg { on: true, bright: 100.0, together: false, mode: "aurora".into(), modes: HashMap::from([("aurora".to_string(), dream)]), flip: false, ambience: Ambience::default(), parts: default_parts(), order: ["GRB".into(), "GRB".into()], gauge: Gauge::default(), load: LoadLook { look: "parts".into(), ..Default::default() }, key: "Alt+C".into(), before: None, their_start: None }
+        GlowCfg { on: true, bright: 100.0, together: false, mode: "aurora".into(), modes: HashMap::from([("aurora".to_string(), dream)]), flip: false, ambience: Ambience::default(), parts: default_parts(), order: ["GRB".into(), "GRB".into()], gauge: Gauge::default(), load: LoadLook::default(), key: "Alt+C".into(), before: None, their_start: None }
     }
 }
 
@@ -208,6 +218,9 @@ impl GlowCfg {
         }
         if self.load.look != "strip" {
             self.load.look = "parts".into();
+        }
+        if !SHOWS.contains(&self.load.all.as_str()) {
+            self.load.all = "cpu_temp".into();
         }
         self.load.shows.retain(|_, v| !v.is_empty() && SHOWS.contains(&v.as_str()));
         self.parts.truncate(32);
@@ -444,7 +457,7 @@ impl Glow {
                 n |= match shows {
                     "cpu_temp" => modes::HEAT,
                     "cpu" | "mem" => modes::LOAD,
-                    "gpu_temp" | "gpu" | "vram" => modes::GPU,
+                    "gpu_temp" | "gpu" | "vram" | "vram_temp" => modes::GPU,
                     _ => 0,
                 };
             }
@@ -556,6 +569,7 @@ impl Glow {
             "gpu" => inp.gpu.map(|g| g.busy),
             "mem" => Some(inp.mem),
             "vram" => inp.gpu.and_then(|g| g.vram),
+            "vram_temp" => inp.gpu.and_then(|g| g.vram_temp).map(|t| share(t, "mgreen", "mred")),
             _ => None,
         };
         let Some(now) = now else {
@@ -783,8 +797,9 @@ mod tests {
     fn load_and_heat_keeps_every_part_lit_in_its_own_color() {
         let mut c = Config::default();
         (c.mode, c.glow.together) = ("load".into(), true);
+        c.glow.load.all.clear();
         let (lay, _) = crate::engine::layout(&c);
-        let card = crate::modes::Card { busy: 0.0, temp: 30.0, mhz: 0.0, vram: None, gb: None };
+        let card = crate::modes::Card { busy: 0.0, temp: 30.0, mhz: 0.0, vram: None, gb: None, vram_temp: None };
         let inp = Inputs { temp: Some(90.0), gpu: Some(card), ..Default::default() };
         let mut g = Glow::default();
         g.tune(&c);
@@ -798,6 +813,15 @@ mod tests {
         assert!(of(&g, "fans").iter().all(|a| a.0 > 0.8 && a.1 < 0.3));
         assert!(of(&g, "gpu").iter().all(|a| a.1 > 0.7 && a.0 < 0.2));
         assert!(of(&g, "board").iter().all(|a| a.peak() > 0.5), "idle is not dark");
+        // One reading for everything: the cooler and the card follow the fans.
+        c.glow.load.all = "cpu_temp".into();
+        g.tune(&c);
+        for _ in 0..90 {
+            g.step(&c, &lay, &strip, &inp, 1.0 / 60.0, true, None);
+        }
+        for id in ["cooler", "gpu", "board"] {
+            assert!(of(&g, id).iter().all(|a| a.0 > 0.8 && a.1 < 0.3), "{id} is red like the fans");
+        }
     }
 
     #[test]

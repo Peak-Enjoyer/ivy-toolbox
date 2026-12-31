@@ -303,6 +303,7 @@ fn watch(sh: Arc<Shared>) {
                     cpu_mhz: clock.as_ref().and_then(|c| c.mhz()),
                     gpu: g.map(|g| g.busy * 100.0),
                     gpu_temp: g.map(|g| g.temp),
+                    vram_temp: g.and_then(|g| g.vram_temp),
                     gpu_mhz: g.map(|g| g.mhz).filter(|m| *m > 0.0),
                     vram: g.and_then(|g| g.vram).map(|v| v * 100.0),
                     vram_gb: g.and_then(|g| g.gb),
@@ -495,7 +496,7 @@ impl App {
             "presets": overlay::PRESETS.iter().map(|p| json!({ "id": p.0, "name": p.1, "items": overlay::preset(p.0) })).collect::<Vec<_>>(),
             "fonts": overlay::FONTS.iter().map(|f| json!([f.0, f.1])).collect::<Vec<_>>(), "cool": self.cool_state(),
             "spots": c.glow.parts.iter().map(glow::spots).collect::<Vec<_>>(), "rgb_auto": sys::run_entry(sys::SIGNALRGB).is_some(),
-            "gauge": { "vals": (["cgreen", "cred", "ggreen", "gred"].iter().map(|k| (k.to_string(), glow::gauge_point(&c, k))).collect::<std::collections::HashMap<_, _>>()),
+            "gauge": { "vals": (["cgreen", "cred", "ggreen", "gred", "mgreen", "mred"].iter().map(|k| (k.to_string(), glow::gauge_point(&c, k))).collect::<std::collections::HashMap<_, _>>()),
                 "colors": glow::gauge_scale(&c).iter().map(|c| c.hex()).collect::<Vec<_>>() } });
         self.js("state", &v);
     }
@@ -721,7 +722,13 @@ impl App {
                     }
                 }
             }
-            "preset_set" => presets::edit(&sh, &text("id"), &text("key"), m["value"].clone()),
+            "preset_set" => {
+                presets::edit(&sh, &text("id"), &text("key"), m["value"].clone());
+                // One reading for everything changes the strip as well, which the page has to hear.
+                if text("key") == "/glow/load/all" {
+                    self.push();
+                }
+            }
             "preset" | "preset_off" | "preset_reset" => {
                 // A preset takes over from the ambience shortcut, which first puts things back.
                 if sh.cfg.lock().unwrap().glow.before.is_some() {

@@ -216,18 +216,23 @@ pub fn load_overlay(c: &Config) -> OverlayCfg {
     let shows = |key: &str| m.vals.get(key).copied().or_else(|| def.params.iter().find(|p| p.key == key).map(|p| p.def)).unwrap_or(0.0) as usize;
     let color = |i: usize| m.colors.get(i).cloned().unwrap_or_else(|| def.colors[i].into());
     let mut items = vec![];
-    for (key, x, ink) in [("left", 102.0, "cpu"), ("right", 218.0, "gpu")] {
+    // Both sides showing the same make one big readout in the middle.
+    let one = shows("left") == shows("right");
+    let sides: &[(&str, f32, &str)] = if one { &[("left", 160.0, "text")] } else { &[("left", 102.0, "cpu"), ("right", 218.0, "gpu")] };
+    for &(key, x, ink) in sides {
+        let size = if one { 1.6 } else { 1.0 };
         let (label, big, small) = match shows(key) {
             1 => ("CPU", "cpu_temp", "cpu"),
             0 | 2 => ("CPU", "cpu", "cpu_temp"),
             3 | 5 => ("GPU", "gpu", "gpu_temp"),
             4 => ("GPU", "gpu_temp", "gpu"),
             7 => ("VRAM", "vram", "vram_gb"),
+            8 => ("VRAM", "vram_temp", "vram"),
             _ => ("MEM", "mem", "mem_gb"),
         };
-        items.push(Item { text: label.into(), x, y: 100.0, size: 27.0, color: ink.into(), ..Default::default() });
-        items.push(Item { what: big.into(), x, y: 154.0, size: 46.0, ..Default::default() });
-        items.push(Item { what: small.into(), x, y: 208.0, size: 28.0, bold: false, ..Default::default() });
+        items.push(Item { text: label.into(), x, y: 90.0, size: 27.0 * size, color: ink.into(), ..Default::default() });
+        items.push(Item { what: big.into(), x, y: 162.0, size: 46.0 * size, ..Default::default() });
+        items.push(Item { what: small.into(), x, y: 232.0, size: 28.0 * size, bold: false, ..Default::default() });
     }
     OverlayCfg { on: true, items, frame: String::new(), cpu: color(0), gpu: color(1), dim: 0.0, preset: "load".into(), ..c.frost.overlay.clone() }
 }

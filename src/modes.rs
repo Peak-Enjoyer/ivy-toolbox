@@ -53,7 +53,7 @@ const fn c(key: &'static str, label: &'static str, list: &'static [&'static str]
 }
 
 /// What one side of the PC mode can show.
-pub const GAUGES: &[&str] = &["CPU usage", "CPU temperature", "CPU usage, colored by heat", "GPU usage", "GPU temperature", "GPU usage, colored by heat", "Memory in use", "VRAM in use"];
+pub const GAUGES: &[&str] = &["CPU usage", "CPU temperature", "CPU usage, colored by heat", "GPU usage", "GPU temperature", "GPU usage, colored by heat", "Memory in use", "VRAM in use", "VRAM temperature"];
 
 macro_rules! modes {
     ($( $id:literal, $name:literal, $group:literal, $needs:expr, $about:literal, [$($p:expr),*], [$($c:literal),*]; )*) => {
@@ -152,6 +152,7 @@ pub static MODES: &[ModeDef] = modes![
     "load", "PC Load & Heat", "Useful", LOAD, "A gauge on each side for your processor or graphics card. You choose what they show.",
         [c("left", "Left side", GAUGES, 0.0), c("right", "Right side", GAUGES, 3.0), t("heat", "Green to red instead", false), t("fill", "Fill up like a gauge", true),
          r("cgreen", "CPU counts as cool at", 20, 95, 45.0), r("cred", "CPU counts as hot at", 25, 100, 75.0), r("ggreen", "GPU counts as cool at", 20, 95, 50.0), r("gred", "GPU counts as hot at", 25, 110, 80.0),
+         r("mgreen", "VRAM counts as cool at", 20, 100, 60.0), r("mred", "VRAM counts as hot at", 30, 115, 90.0),
          s("base", "Background glow", 10.0)], ["#2f6bff", "#ff7a1f", "#00e0a0", "#ffc400", "#ff1f3d"];
     "temp", "CPU Temperature", "Useful", HEAT, "Cool is green, hot is red. You choose where each one starts.",
         [r("green", "Green up to", 20, 95, 40.0), r("red", "Red from", 25, 100, 60.0), t("fill", "Fill up like a thermometer", false)], ["#00e05a", "#ffc800", "#ff1a1a"];
@@ -194,7 +195,7 @@ pub fn needs(d: &ModeDef, vals: &HashMap<String, f32>) -> u8 {
         for p in d.params.iter().filter(|p| p.key == "left" || p.key == "right") {
             n |= match vals.get(p.key).copied().unwrap_or(p.def) as usize {
                 1 | 2 => HEAT,
-                3..=5 | 7 => GPU,
+                3..=5 | 7 | 8 => GPU,
                 _ => 0,
             };
         }
@@ -215,6 +216,8 @@ pub struct Card {
     /// share in use, 0..1
     pub busy: f32,
     pub temp: f32,
+    /// of the video memory, if the card tells
+    pub vram_temp: Option<f32>,
     /// clock in megahertz, 0 if unknown
     pub mhz: f32,
     /// memory in use, as a share and in gigabytes, if known
@@ -1589,6 +1592,7 @@ pub fn make(id: &str, seed: u64) -> Box<dyn Fx> {
                         4 => heat(gpu_hot),
                         5 => gpu.zip(gpu_hot),
                         7 => c.gpu.and_then(|g| g.vram).map(|v| (v, v)),
+                        8 => heat(c.gpu.and_then(|g| g.vram_temp).map(|t| share(t, "mgreen", "mred"))),
                         _ => Some((c.mem, c.mem)),
                     };
                     let k0 = if known[k] { follow(c.dt, 0.5) } else { 1.0 };

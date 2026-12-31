@@ -121,7 +121,7 @@ pub fn demo_inputs(t: f64, paint: &[C]) -> Inputs {
         cpu: noise(t * 0.5, 1.0),
         mem: 0.45 + 0.2 * noise(t * 0.3, 2.0),
         temp: Some(50.0 + 14.0 * (t * 0.7).sin() as f32),
-        gpu: Some(Card { mhz: 2500.0, busy: noise(t * 0.45, 7.0), temp: 60.0 + 18.0 * (t * 0.5).sin() as f32, vram: Some(0.4 + 0.3 * noise(t * 0.2, 5.0)), gb: Some(6.0) }),
+        gpu: Some(Card { mhz: 2500.0, busy: noise(t * 0.45, 7.0), temp: 60.0 + 18.0 * (t * 0.5).sin() as f32, vram_temp: Some(70.0 + 15.0 * (t * 0.4).sin() as f32), vram: Some(0.4 + 0.3 * noise(t * 0.2, 5.0)), gb: Some(6.0) }),
         paint: paint.to_vec(),
         calm: 0.0,
     }
@@ -209,7 +209,7 @@ mod tests {
             let vals = HashMap::from([("left".to_string(), left), ("right".to_string(), right), ("fill".to_string(), fill), ("base".to_string(), 0.0), ("heat".to_string(), 1.0 - fill)]);
             let mut p = Player::new(d, vals, &[], 1);
             for _ in 0..600 {
-                let gpu = gpu.map(|(busy, temp)| Card { busy, temp, mhz: 0.0, vram: Some(0.75), gb: Some(12.0) });
+                let gpu = gpu.map(|(busy, temp)| Card { busy, temp, mhz: 0.0, vram: Some(0.75), gb: Some(12.0), vram_temp: None });
                 p.step(&lay, &Inputs { cpu: 0.5, mem: 0.9, temp, gpu, ..Default::default() }, 1.0 / 60.0);
             }
             p.out
@@ -246,7 +246,7 @@ mod tests {
             let vals = HashMap::from([("right".to_string(), 7.0), ("fill".to_string(), fill)]);
             let mut p = Player::new(def("load").unwrap(), vals, &picked, 1);
             for _ in 0..600 {
-                p.step(&lay, &Inputs { cpu, gpu: Some(Card { busy: 0.0, mhz: 0.0, temp: 50.0, vram: Some(vram), gb: Some(1.0) }), ..Default::default() }, 1.0 / 60.0);
+                p.step(&lay, &Inputs { cpu, gpu: Some(Card { busy: 0.0, mhz: 0.0, temp: 50.0, vram: Some(vram), gb: Some(1.0), vram_temp: None }), ..Default::default() }, 1.0 / 60.0);
             }
             // Same hue everywhere on a side: only the brightness may differ.
             let hue = |c: &C| (hue_sat_val(*c).0 * 360.0).round();
