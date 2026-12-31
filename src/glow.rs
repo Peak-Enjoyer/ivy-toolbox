@@ -816,6 +816,12 @@ pub struct Output {
 const FRAME: Duration = Duration::from_millis(32);
 
 impl Output {
+    /// Takes everything and lights nothing.
+    #[cfg(test)]
+    pub fn none() -> Output {
+        Output { slot: Arc::new((Mutex::new(Slot { job: Job::Nothing, seq: 0, stop: false, reopen: false }), Condvar::new())), state: Default::default(), done: Default::default() }
+    }
+
     pub fn start() -> Output {
         let o = Output { slot: Arc::new((Mutex::new(Slot { job: Job::Nothing, seq: 0, stop: false, reopen: false }), Condvar::new())), state: Default::default(), done: Default::default() };
         let me = o.clone();

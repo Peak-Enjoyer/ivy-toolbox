@@ -40,6 +40,12 @@ pub struct Strip {
 }
 
 impl Strip {
+    /// Takes everything and lights nothing.
+    #[cfg(test)]
+    pub fn none() -> Strip {
+        Strip { slot: Arc::new((Mutex::new(Slot { job: Job::Nothing, seq: 0, stop: false, take_back: false }), Condvar::new())), state: Default::default(), done: Default::default() }
+    }
+
     pub fn start() -> Strip {
         let s = Strip {
             slot: Arc::new((Mutex::new(Slot { job: Job::Nothing, seq: 0, stop: false, take_back: false }), Condvar::new())),

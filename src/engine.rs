@@ -155,7 +155,8 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
     let mut next = Instant::now();
     let mut glow = glow::Glow::default();
     glow.tune(&cfg);
-    let mut ram = ram::Link::open();
+    // A test must not reach the real sticks.
+    let mut ram = if cfg!(test) { None } else { ram::Link::open() };
     // how bright the lights have been lately, to tell a sudden flash from that
     let mut usual: Option<C> = None;
     let mut cooler = side::Ambient::default();
@@ -491,4 +492,49 @@ impl Default for MouseEye {
 
 fn make_look(c: &Config) -> Look {
     Look { brightness: c.brightness / 100.0, gamma: 1.0 + c.depth / 100.0 * 2.0, cal: c.cal, limit: c.limit, wire: output::wire(&c.wire) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The whole way with the real engine and no hardware: heat goes up, and the color for the
+    /// mouse goes from green to red, taken from the strip and from the PC. Then the screen.
+    #[test]
+    fn the_mouse_gets_the_color_that_shines() {
+        let one = |ask: u8| {
+            let sh = Arc::new(Shared::default());
+            presets::apply(&sh, "load");
+            sh.change(|c| {
+                c.sync.tweaks.clear();
+                for side in ["left", "right"] {
+                    c.modes.entry("load".into()).or_default().vals.insert(side.into(), 1.0);
+                }
+                c.glow.load.all = "cpu_temp".into();
+            });
+            let (cap, ears) = (Capture { want: Default::default(), display: Default::default(), latest: Default::default(), error: Default::default() }, Listener { want: Default::default(), latest: Default::default() });
+            *cap.latest.lock().unwrap() = demo_inputs(3.0, &[]).screen;
+            *sh.temp.lock().unwrap() = Some(40.0);
+            sh.gear_ask.store(ask, Relaxed);
+            let t = { let sh = sh.clone(); std::thread::spawn(move || run(sh, Strip::none(), glow::Output::none(), cap, ears)) };
+            let until = |what: &str, ok: &dyn Fn(C) -> bool| {
+                let start = Instant::now();
+                while !sh.gear_live.lock().unwrap().is_some_and(ok) {
+                    assert!(start.elapsed() < Duration::from_secs(15), "{ask} {what}: {:?}", *sh.gear_live.lock().unwrap());
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            };
+            until("cool is green", &|c| c.1 > 0.95 && c.0 < 0.3);
+            *sh.temp.lock().unwrap() = Some(99.0);
+            until("hot is red", &|c| c.0 > 0.95 && c.1 < 0.3);
+            *sh.temp.lock().unwrap() = Some(40.0);
+            until("and green again", &|c| c.1 > 0.95 && c.0 < 0.3);
+            presets::apply(&sh, "screen");
+            *sh.gear_live.lock().unwrap() = None;
+            until("the screen has a color", &|_| true);
+            sh.quit.store(true, Relaxed);
+            t.join().unwrap();
+        };
+        std::thread::scope(|s| { s.spawn(|| one(1)); s.spawn(|| one(2)); });
+    }
 }
