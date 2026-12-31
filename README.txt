@@ -1,7 +1,7 @@
 IVY TOOLBOX
 ===========
 
-Version 3.6.2
+Version 4.0.0
 
 
 WHAT IT IS
@@ -24,7 +24,29 @@ One program for the lights, screens and mouse of the PC, with eight apps in it:
   IVY Gear        your mouse (IVY Mouse): buttons, DPI, macros, profiles and
                   light, in place of the program that came with it
 
-The Sync Presets tab sets the strip, the PC and the cooler screen together.
+Sync Presets sets the strip, the PC and the cooler screen together.
+
+
+NEW IN 4.0
+----------
+
+  - A new window. All apps are in a menu on the left, sorted into Lights,
+    Screens, and Sound and devices. The home page shows your presets, every
+    brightness and a live picture of each app with its switch.
+  - 34 themes, each for night and for day: thirteen in the colors of ponies
+    (Trixie, Twilight Sparkle, Pinkie Pie, Rainbow Dash, Fluttershy and
+    more), eight pastel ones, ten classic ones, Purple Spin after the
+    preset, Ivy & Butterflies after the loop on the cooler, and Clay. Or
+    pick the colors yourself.
+  - Drawings move in the background: stars, balloons, butterflies, ivy,
+    rainbows. They stand still when you use another program, and you can
+    switch them off.
+  - Zoom: Ctrl and + or -, Ctrl and the mouse wheel, or the buttons at the
+    bottom of the menu. From 50 to 250 percent; Ctrl+0 goes back to 100.
+  - The menu, the panel on the right and the big pictures can be pulled to
+    the size you like. The window remembers its size too, and also works
+    when it is small.
+  - Search with Ctrl+K: apps, light modes, presets, settings and themes.
 
 
 NEW IN 3.6.2
@@ -196,7 +218,21 @@ the program.
 HOW TO USE IT
 -------------
 
-  Pick an app on the home screen, or a tab at the top.
+  Pick an app on the home page or in the menu on the left. Its switch and
+  its brightness are at the top, everything else about it on the right.
+
+  Ctrl+K  searches everything: apps, light modes, presets, settings, themes.
+  Ctrl+B  makes the menu small or wide.
+  Alt+Left goes back to the page before.
+
+  Themes (at the bottom of the menu): click one to put it on. "Day or
+  night" gives every theme a light and a dark side. There you also find the
+  sizes, the movement in the background and a theme with your own colors.
+
+  Bigger or smaller: Ctrl and + or -, or Ctrl and the mouse wheel. To give
+  one part more room, pull the line between two parts with the mouse; a
+  double-click on it brings its usual size back. In a small window the panel
+  on the right opens with the button at the top right.
 
   Alt+W   switches the side monitors on and off (you can change the key).
   Alt+C   puts the screen's colors on the strip, the PC, the cooler and
@@ -231,10 +267,10 @@ HOW TO USE IT
   looks wrong, change "Color order" at the bottom. For the memory lights,
   install PawnIO, then press "Allow" under "RAM lights".
 
-  IVY Halo: it finds the strip by itself; the label at the top left says how
+  IVY Halo: it finds the strip by itself; the line under its name says how
   it stands. Pick a color on the wheel or click a look. "+ Save this look"
-  keeps your own. On the right are brightness, effect, the shortcut and what
-  happens when the PC starts and shuts down (at first: room lights off).
+  keeps your own. On the right are the effect, the shortcut and what happens
+  when the PC starts and shuts down (at first: room lights off).
 
   The strip listens to one device at a time. The IVY Halo app for Android
   takes it over with its switch "Control the strip from this phone" and
@@ -308,8 +344,8 @@ HOW TO USE IT
   "Cooler: Color" there turns the cooler screen into one green-to-red color
   like the lights in the PC.
 
-  If lights flicker: Settings, Smoothness. If the strip still flashes white:
-  Settings, "Save USB power".
+  If lights flicker: Settings, Light strip, Smoothness. If the strip still
+  flashes white: "Save USB power" in the same place.
 
 
 UPDATE

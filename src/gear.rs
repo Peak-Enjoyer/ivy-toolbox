@@ -1735,17 +1735,24 @@ mod tests {
     #[ignore]
     fn sample() {
         let Some(to) = std::env::var_os("IVY_SAMPLE") else { return };
-        let mut c = cfg();
-        c.mine.tidy();
+        // The settings of this copy, so the pictures show what the user sees.
+        let mut c = std::fs::read("app/data/config.json").ok().and_then(|b| serde_json::from_slice::<Config>(&b).ok()).unwrap_or_else(cfg).tidy();
         let mine = crate::mine::summary(&c);
+        c.mine = Default::default();
         c.gear.mouse = std::env::var_os("IVY_NEW").is_none();
-        let b = &mut c.gear.profiles[0].buttons;
+        let p = c.gear.profile;
+        let b = &mut c.gear.profiles[p].buttons;
         b[3].press = Action::with("macro", "a");
         b[4] = Button { press: Action::of("play"), double: Action::of("next"), hold: Action::with("preset", "fire") };
-        let modes: Vec<Value> = crate::modes::MODES.iter().map(|m| json!({ "id": m.id, "name": m.name, "group": m.group, "about": m.about, "needs": m.needs, "params": [], "colors": m.colors })).collect();
         let m = MacroDef { id: "a".into(), name: "Reload and run".into(), steps: vec![MacroStep { what: "KeyR".into(), down: true, wait: 40 }, MacroStep { what: "KeyR".into(), down: false, wait: 200 }], ..Default::default() };
-        let v = json!({ "cfg": c, "gear": about(), "macros": [m], "mouse": State { found: true, battery: Some(85), ..Default::default() }, "presets_sync": crate::presets::PRESETS, "mine": mine, "modes": modes, "view": "mouse",
-            "displays": [{ "name": "a", "primary": true, "x": 0, "y": 0, "w": 3440, "h": 1440 }], "screens": [], "strip": { "pc": {} }, "library": [], "frames": [], "presets": [], "fonts": [], "cool": {}, "spots": [], "rings": [], "halo": crate::halo::about(), "room": {}, "aspect": 2.4, "gauge": { "vals": {}, "colors": [] } });
+        let library: Vec<Value> = crate::loops::LOOPS.iter().map(|l| json!({ "id": format!("ivy:{}", l.id), "name": l.name, "group": if l.id.starts_with("claude") { "Claude" } else { "IVY Loops" }, "still": false })).collect();
+        let v = json!({ "gear": about(), "macros": [m], "mouse": State { found: true, battery: Some(85), ..Default::default() }, "presets_sync": crate::presets::PRESETS, "mine": mine, "modes": crate::modes::about(), "view": "home",
+            "displays": [{ "name": "a", "primary": true, "x": 0, "y": 0, "w": 3440, "h": 1440, "label": "1: 3440 × 1440, main" }, { "name": "b", "primary": false, "x": -1440, "y": -500, "w": 1440, "h": 2560, "label": "2: 1440 × 2560" }, { "name": "c", "primary": false, "x": 3440, "y": 0, "w": 2560, "h": 1440, "label": "3: 2560 × 1440" }],
+            "screens": [{ "name": "Main monitor", "real": true }, { "name": "Second monitor", "real": true }, { "name": "Third monitor", "real": false }], "auto": true, "theirs": false, "rgb_auto": false,
+            "strip": { "connected": true, "lamps": 71, "waited": true, "heat": true, "temp": 47, "gpu": { "busy": 0.31, "temp": 52, "vram": 0.4, "gb": 9.6, "vram_temp": 60 }, "load": [18, 42], "key_ok": true, "main_key_ok": true, "side": true, "pc": { "board": true, "ram_helper": true, "pawnio": true, "key_ok": true, "ram": { "leds": [10, 10] } } },
+            "library": library, "frames": [], "presets": crate::overlay::PRESETS.iter().map(|p| json!({ "id": p.0, "name": p.1, "items": crate::overlay::preset(p.0) })).collect::<Vec<_>>(), "fonts": crate::overlay::FONTS.iter().map(|f| json!([f.0, f.1])).collect::<Vec<_>>(),
+            "cool": { "on": true, "heat": true }, "spots": c.glow.parts.iter().map(crate::glow::spots).collect::<Vec<_>>(), "rings": c.glow.parts.iter().map(crate::glow::circle).collect::<Vec<_>>(), "halo": crate::halo::about(), "room": { "link": "on", "lit": true, "now": "#9742ff", "key_ok": true }, "aspect": 2.39,
+            "gauge": { "vals": (["cgreen", "cred", "ggreen", "gred", "mgreen", "mred"].iter().map(|k| (k.to_string(), crate::glow::gauge_point(&c, k))).collect::<std::collections::HashMap<_, _>>()), "colors": crate::glow::gauge_scale(&c).iter().map(|c| c.hex()).collect::<Vec<_>>() }, "cfg": c });
         std::fs::write(to, v.to_string()).unwrap();
     }
 

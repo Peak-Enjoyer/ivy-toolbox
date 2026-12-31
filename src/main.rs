@@ -3,11 +3,11 @@
 //! (IVY Light, Side Monitors, IVY Frost, IVY Glow).
 use ivy::config::{self, Config};
 use ivy::engine::{self, Shared};
-use ivy::modes::{self, Kind, MODES};
+use ivy::modes::{self, MODES};
 use ivy::{bright, gear, glow, gpu, halo, heat, presets, ram, scroll, side};
 use ivy::strip::Strip;
 use ivy::sys::{self, News};
-use ivy::{audio, capture, frost, icon, media, mine, overlay};
+use ivy::{audio, capture, frost, icon, media, mine, overlay, page};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex};
@@ -16,9 +16,11 @@ use tao::dpi::LogicalSize;
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::window::{Icon, Theme, Window, WindowBuilder};
+#[cfg(windows)]
+use tao::platform::windows::WindowExtWindows;
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-use wry::{WebContext, WebView, WebViewBuilder};
+use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
 
 enum Ev {
     Page(String),
@@ -49,6 +51,7 @@ struct App {
     grids: side::Grids,
     side_at: Instant,
     pc_at: Instant,
+    dots_at: Instant,
     /// the colors of the PC the page got last
     pc_said: String,
     view: String,
@@ -177,7 +180,7 @@ fn main() {
         _ => {}
     }));
 
-    let mut app = App { sh, strip, pc, halo: room, gear, gear_said: Value::Null, cap_error, grids, side_at: Instant::now(), pc_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), room_said: Value::Null, cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ticks: vec![], ready: false, said: String::new(), started: Instant::now() };
+    let mut app = App { sh, strip, pc, halo: room, gear, gear_said: Value::Null, cap_error, grids, side_at: Instant::now(), pc_at: Instant::now(), dots_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), room_said: Value::Null, cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ticks: vec![], ready: false, said: String::new(), started: Instant::now() };
     ev.run(move |e, target, flow| {
         match e {
             Event::NewEvents(StartCause::Init) => {
@@ -200,6 +203,7 @@ fn main() {
                 }
             }
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => app.close(),
+            Event::WindowEvent { event: WindowEvent::Resized(_), .. } => app.sized(),
             Event::UserEvent(Ev::Bright(v)) => app.lit(v),
             Event::UserEvent(Ev::Page(s)) => app.page(&s),
             Event::UserEvent(Ev::Act(a)) => app.act(&a),
@@ -364,7 +368,8 @@ fn watch(sh: Arc<Shared>) {
             let mut card: Option<Option<gpu::Gpu>> = None;
             let clock = sys::Clock::open();
             let mut sticks = ram::Client::default();
-            let (mut saved, mut seen) = (sh.rev.load(Relaxed), 0);
+            let revs = |sh: &Shared| (sh.rev.load(Relaxed), sh.look_rev.load(Relaxed));
+            let (mut saved, mut seen) = (revs(&sh), (0, 0));
             loop {
                 sh.other_app.store(!sys::find_processes("SyncLight.exe").is_empty(), Relaxed);
                 sh.signalrgb.store(!sys::find_processes("SignalRgb.exe").is_empty(), Relaxed);
@@ -396,7 +401,7 @@ fn watch(sh: Arc<Shared>) {
                     mem: Some(mem * 100.0),
                     mem_gb: Some(sys::memory_gb()),
                 };
-                let rev = sh.rev.load(Relaxed);
+                let rev = revs(&sh);
                 // Saved once the sliders have been still for a second.
                 if rev != saved && rev == seen {
                     let c = sh.cfg.lock().unwrap().clone();
@@ -516,12 +521,16 @@ impl App {
             w.set_focus();
             return;
         }
+        let ui = self.sh.cfg.lock().unwrap().ui.clone();
+        // In the colors of the theme from the first moment on.
+        let [r, g, b] = config::rgb(&ui.back).unwrap_or([20, 21, 23]);
         let win = WindowBuilder::new()
             .with_title(NAME)
-            .with_inner_size(LogicalSize::new(1220.0, 840.0))
-            .with_min_inner_size(LogicalSize::new(760.0, 600.0))
-            .with_theme(Some(Theme::Dark))
-            .with_background_color((20, 21, 23, 255))
+            .with_inner_size(LogicalSize::new(ui.w, ui.h))
+            .with_min_inner_size(LogicalSize::new(560.0, 440.0))
+            .with_maximized(ui.max)
+            .with_theme(Some(if ui.day { Theme::Light } else { Theme::Dark }))
+            .with_background_color((r, g, b, 255))
             .with_window_icon(Icon::from_rgba(picture(64, true), 64, 64).ok())
             .build(target);
         let Ok(win) = win else { return };
@@ -537,8 +546,11 @@ impl App {
                 }
                 true
             })
-            .with_background_color((20, 21, 23, 255))
-            .with_html(include_str!("../ui/index.html"))
+            .with_background_color((r, g, b, 255))
+            // F5 would empty the page, and Ctrl and plus belongs to our own zoom.
+            .with_browser_accelerator_keys(false)
+            .with_initialization_script(page::look(&ui, env!("CARGO_PKG_VERSION")))
+            .with_html(page::html())
             .with_ipc_handler(move |r| {
                 let _ = p.send_event(Ev::Page(r.into_body()));
             })
@@ -546,8 +558,27 @@ impl App {
         self.ready = false;
         self.said.clear();
         self.page_view = view.ok();
+        if let Some(v) = self.page_view.as_ref().filter(|_| (ui.zoom - 1.0).abs() > 0.001) {
+            let _ = v.zoom(ui.zoom as f64);
+        }
+        sys::frame_color(win.hwnd() as isize, &ui.bar, ui.day);
         self.win = Some(win);
         self.sh.window_open.store(true, Relaxed);
+    }
+
+    /// The window opens again as big as it was.
+    fn sized(&mut self) {
+        let Some(w) = self.win.as_ref().filter(|w| !w.is_minimized()) else { return };
+        let (max, size) = (w.is_maximized(), w.inner_size().to_logical::<f64>(w.scale_factor()));
+        if size.width < 100.0 {
+            return;
+        }
+        self.sh.look(|u| {
+            u.max = max;
+            if !max {
+                (u.w, u.h) = (size.width.round(), size.height.round());
+            }
+        });
     }
 
     /// Closing the window frees the browser part; the lights go on from the tray.
@@ -602,26 +633,6 @@ impl App {
         if !self.ready {
             return;
         }
-        let list: Vec<Value> = MODES
-            .iter()
-            .map(|m| {
-                let params: Vec<Value> = m
-                    .params
-                    .iter()
-                    .map(|p| {
-                        let (kind, lo, hi) = match p.kind {
-                            Kind::Slider => ("slider", 0, 100),
-                            Kind::Toggle => ("toggle", 0, 1),
-                            Kind::Range(a, b) => ("range", a, b),
-                            Kind::Choice(l) => ("choice", 0, l.len() as u16 - 1),
-                        };
-                        let list = if let Kind::Choice(l) = p.kind { l } else { &[] };
-                        json!({ "list": list, "key": p.key, "label": p.label, "kind": kind, "min": lo, "max": hi, "def": p.def })
-                    })
-                    .collect();
-                json!({ "id": m.id, "name": m.name, "group": m.group, "about": m.about, "needs": m.needs, "params": params, "colors": m.colors })
-            })
-            .collect();
         let (lay, _) = engine::layout(&c);
         let shows: Vec<Value> = capture::displays()
             .iter()
@@ -634,7 +645,7 @@ impl App {
         let mine = mine::summary(&c);
         // The window needs the names and little pictures, not all that each place keeps.
         let c = Config { mine: Default::default(), ..c };
-        let v = json!({ "presets_sync": presets::PRESETS, "halo": halo::about(), "room": self.room_state(), "gear": gear::about(), "macros": self.gear.macros.lock().unwrap().list(), "mouse": *self.gear.state.lock().unwrap(), "screens": bright::monitors(), "mine": mine, "cfg": c, "modes": list, "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
+        let v = json!({ "presets_sync": presets::PRESETS, "halo": halo::about(), "room": self.room_state(), "gear": gear::about(), "macros": self.gear.macros.lock().unwrap().list(), "mouse": *self.gear.state.lock().unwrap(), "screens": bright::monitors(), "mine": mine, "cfg": c, "modes": modes::about(), "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
             "theirs": sys::run_entry(sys::THEIRS).is_some(), "strip": self.strip_state(), "view": self.view, "library": frost::library(), "frames": frost::frames(),
             "presets": overlay::PRESETS.iter().map(|p| json!({ "id": p.0, "name": p.1, "items": overlay::preset(p.0) })).collect::<Vec<_>>(),
             "fonts": overlay::FONTS.iter().map(|f| json!([f.0, f.1])).collect::<Vec<_>>(), "cool": self.cool_state(),
@@ -734,14 +745,19 @@ impl App {
             self.cool_said = c.to_string();
             self.js("coolState", &c);
         }
-        if self.view == "halo" || self.view == "home" {
+        // Other pages only show a dot for these two, so now and then is enough.
+        let now_and_then = self.dots_at.elapsed() > Duration::from_secs(2);
+        if now_and_then {
+            self.dots_at = Instant::now();
+        }
+        if self.view == "halo" || self.view == "home" || now_and_then {
             let r = self.room_state();
             if r != self.room_said {
                 self.js("room", &r);
                 self.room_said = r;
             }
         }
-        if self.view == "mouse" || self.view == "home" {
+        if self.view == "mouse" || self.view == "home" || now_and_then {
             let g = json!(*self.gear.state.lock().unwrap());
             if g != self.gear_said {
                 self.js("mouse", &g);
@@ -1172,6 +1188,23 @@ impl App {
                 sh.side_view.store(self.view == "side" || self.view == "home", Relaxed);
                 sh.frost_view.store(self.view == "frost" || self.view == "home", Relaxed);
                 self.cool_seen = 0;
+            }
+            // The look of the window. No light has to know.
+            "ui" => {
+                let v = &m["v"];
+                sh.look(|u| u.take(v));
+                let u = sh.cfg.lock().unwrap().ui.clone();
+                if let Some(w) = &self.win {
+                    w.set_theme(Some(if u.day { Theme::Light } else { Theme::Dark }));
+                    sys::frame_color(w.hwnd() as isize, &u.bar, u.day);
+                }
+            }
+            "zoom" => {
+                let z = (m["v"].as_f64().unwrap_or(1.0) as f32).clamp(config::ZOOM.0, config::ZOOM.1);
+                sh.look(|u| u.zoom = z);
+                if let Some(v) = &self.page_view {
+                    let _ = v.zoom(z as f64);
+                }
             }
             "frost" => {
                 if let Ok(mut f) = serde_json::from_value::<frost::FrostCfg>(m["v"].clone()) {

@@ -15,7 +15,7 @@ One program with these parts:
   files added to IVY Frost in `app/data/frost/`.
 - `app/media/ivy` holds our own loops, `app/media/trcc` everything from TRCC (artwork by Thermalright, for own use only).
 - `src/modes.rs` holds every light mode: the list at the top, the behavior below.
-- `ui/index.html` is the window.
+- `ui` is the window, see below. `src/page.rs` puts it together.
 
 - `src/side.rs` draws the glow on the other monitors ("Side Monitors").
 - `src/gpu.rs` reads the graphics card (AMD driver, and Windows' own counter for VRAM).
@@ -38,6 +38,23 @@ then, with the program closed, copy `target/release/ivy_light.exe` to `app/IVY T
 `app/IVY Glow Memory.exe`.
 `cargo test --lib` runs all modes at extreme settings. `cargo run --bin sheet -- out.bmp [mode ids]`
 draws every mode over time, `cargo run --bin probe -- info|screen|sound` checks the hardware.
+
+## The window
+
+One page out of four files, built into the program: `ui/index.html` (the frame), `ui/style.css`, `ui/themes.js`
+(colors and drawings) and `ui/app.js` (what it does).
+
+- The page sends `{cmd, ...}` to `App::page` in `src/main.rs` and gets answers through `window.ivy`.
+- `window.UI` (theme, day, zoom, sizes) is there before the page runs, so the window opens in the right colors.
+  It is `ui` in `config.json` (`UiCfg`). Changes go through `Shared::look`, which saves them without telling the
+  lights or the personal presets. Commands: `ui` (look) and `zoom`.
+- A theme is nine colors for night and nine for day: menu top and bottom, background top and bottom, panel, text,
+  first, second and third color. `palette()` works out the rest and moves colors until text can be read: at least
+  4.5 : 1 for text on buttons and in the menu, 7 : 1 for the main text. To add a theme, add a line to `THEMES`.
+- Pictures of lights stay on dark ground by day too (class `room`), or their colors could not be judged.
+- The background (`Deco`) is drawn thirty times a second from ready-made stamps, and only while the window is in
+  front. The drawings are our own; from the ponies come names and colors only.
+- The title bar takes the color of the theme through `DwmSetWindowAttribute` (`sys::frame_color`).
 
 ## Adding a mode
 

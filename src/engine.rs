@@ -19,6 +19,8 @@ pub struct Shared {
     pub cfg: Mutex<Config>,
     /// goes up with every change to `cfg`
     pub rev: AtomicU64,
+    /// goes up when only the look of the window changed
+    pub look_rev: AtomicU64,
     /// locked, asleep: lights out until it is over
     pub away: AtomicBool,
     /// SyncLight is running and would fight over the strip
@@ -110,6 +112,17 @@ pub struct Shared {
 }
 
 impl Shared {
+    /// Changes how the window looks. It is saved, but no light, preset or device takes notice.
+    pub fn look(&self, f: impl FnOnce(&mut crate::config::UiCfg)) {
+        let mut c = self.cfg.lock().unwrap();
+        let was = c.ui.clone();
+        f(&mut c.ui);
+        c.ui.tidy();
+        if c.ui != was {
+            self.look_rev.fetch_add(1, Relaxed);
+        }
+    }
+
     pub fn change(&self, f: impl FnOnce(&mut Config)) {
         {
             let mut c = self.cfg.lock().unwrap();

@@ -19,6 +19,8 @@ One Windows program for the lights, screens and mouse of the PC and the lights o
 
 **Sync Presets** set the light strip, the PC, the cooler screen and the side monitors together with one click. IVY Halo stands on its own.
 
+The window has 34 themes (ponies, pastels, classics), each for day and night, a zoom, parts you can pull to any size, and a search for everything.
+
 ## What you need
 
 - Windows 11
@@ -49,6 +51,9 @@ To update, copy the new files over the old ones and keep your `data` folder.
 | Alt+W | Side monitors on or off |
 | Alt+X | The glow over the main monitor on or off |
 | Alt+H | Room lights on or off |
+| Ctrl+K | Search, in the window |
+| Ctrl and +, - or the mouse wheel | Everything in the window bigger or smaller; Ctrl+0 for 100% |
+| Ctrl+B | Small or wide menu |
 
 ## Also in this project
 

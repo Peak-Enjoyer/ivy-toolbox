@@ -1,6 +1,6 @@
 [package]
 name = "ivy_light"
-version = "3.6.2"
+version = "4.0.0"
 edition = "2021"
 default-run = "ivy_light"
 
@@ -39,6 +39,7 @@ features = [
   "Foundation_Collections",
   "Storage_Streams",
   "Win32_Foundation",
+  "Win32_Graphics_Dwm",
   "Win32_Security",
   "Win32_Security_Authorization",
   "Win32_System_Memory",

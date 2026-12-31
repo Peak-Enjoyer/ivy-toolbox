@@ -174,6 +174,22 @@ pub static MODES: &[ModeDef] = modes![
         [r("which", "Animation", 1, 7, 1.0), s("sense", "Sensitivity", 50.0)], [];
 ];
 
+/// Every mode with its settings, for the window.
+pub fn about() -> Vec<serde_json::Value> {
+    use serde_json::json;
+    let param = |p: &P| {
+        let (kind, lo, hi) = match p.kind {
+            Kind::Slider => ("slider", 0, 100),
+            Kind::Toggle => ("toggle", 0, 1),
+            Kind::Range(a, b) => ("range", a, b),
+            Kind::Choice(l) => ("choice", 0, l.len() as u16 - 1),
+        };
+        let list = if let Kind::Choice(l) = p.kind { l } else { &[] };
+        json!({ "list": list, "key": p.key, "label": p.label, "kind": kind, "min": lo, "max": hi, "def": p.def })
+    };
+    MODES.iter().map(|m| json!({ "id": m.id, "name": m.name, "group": m.group, "about": m.about, "needs": m.needs, "params": m.params.iter().map(param).collect::<Vec<_>>(), "colors": m.colors })).collect()
+}
+
 pub fn def(id: &str) -> Option<&'static ModeDef> {
     MODES.iter().find(|m| m.id == id)
 }

@@ -10,6 +10,74 @@ pub struct ModeCfg {
     pub colors: Vec<String>,
 }
 
+/// Smallest and biggest size of everything in the window
+pub const ZOOM: (f32, f32) = (0.5, 2.5);
+
+/// How the window looks. It belongs to this PC, so no preset carries it.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UiCfg {
+    pub theme: String,
+    pub day: bool,
+    /// size of everything, 1 is 100 %
+    pub zoom: f32,
+    /// colors of the window before its page is there, and of its title bar
+    pub back: String,
+    pub bar: String,
+    pub w: f64,
+    pub h: f64,
+    pub max: bool,
+    /// what only the page needs: sizes of its parts, the user's own theme and the like
+    pub more: serde_json::Map<String, serde_json::Value>,
+}
+
+impl Default for UiCfg {
+    fn default() -> Self {
+        UiCfg { theme: "trixie".into(), day: false, zoom: 1.0, back: "#191237".into(), bar: "#4a3596".into(), w: 1280.0, h: 860.0, max: false, more: Default::default() }
+    }
+}
+
+impl UiCfg {
+    /// What the page sends when its look was changed.
+    pub fn take(&mut self, v: &serde_json::Value) {
+        for (to, key) in [(&mut self.theme, "theme"), (&mut self.back, "back"), (&mut self.bar, "bar")] {
+            if let Some(s) = v[key].as_str() {
+                *to = s.into();
+            }
+        }
+        self.day = v["day"].as_bool().unwrap_or(self.day);
+        if let Some(m) = v["more"].as_object() {
+            self.more = m.clone();
+        }
+    }
+
+    pub fn tidy(&mut self) {
+        let d = UiCfg::default();
+        let plain = |s: &str| !s.is_empty() && s.len() <= 24 && s.bytes().all(|b| b.is_ascii_alphanumeric());
+        if !plain(&self.theme) {
+            self.theme = d.theme;
+        }
+        if rgb(&self.back).is_none() || rgb(&self.bar).is_none() {
+            (self.back, self.bar) = (d.back, d.bar);
+        }
+        self.zoom = if self.zoom.is_finite() { self.zoom.clamp(ZOOM.0, ZOOM.1) } else { 1.0 };
+        for (v, usual, least) in [(&mut self.w, d.w, 560.0), (&mut self.h, d.h, 440.0)] {
+            *v = if v.is_finite() { v.clamp(least, 8000.0) } else { usual };
+        }
+        // A page gone wild must not fill the settings.
+        if serde_json::to_string(&self.more).map_or(0, |s| s.len()) > 20_000 {
+            self.more.clear();
+        }
+    }
+}
+
+/// "#rrggbb" as three numbers
+pub fn rgb(s: &str) -> Option<[u8; 3]> {
+    let h = s.strip_prefix('#').filter(|h| h.len() == 6 && h.is_ascii())?;
+    let n = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
+    Some([n(0)?, n(2)?, n(4)?])
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -52,6 +120,7 @@ pub struct Config {
     pub volume: crate::scroll::VolumeCfg,
     /// personal sync presets
     pub mine: crate::mine::MineCfg,
+    pub ui: UiCfg,
     /// shortcut that lays the side monitors' glow over the main monitor
     pub main_key: String,
     /// SyncLight's own start-with-Windows entry, kept so it can be put back
@@ -91,6 +160,7 @@ impl Default for Config {
             screen: Default::default(),
             volume: Default::default(),
             mine: Default::default(),
+            ui: Default::default(),
             main_key: "Alt+X".into(),
             old_start: None,
         }
@@ -167,6 +237,7 @@ impl Config {
     }
 
     pub fn tidy(mut self) -> Config {
+        self.ui.tidy();
         if crate::modes::def(&self.mode).is_none() {
             self.mode = "sync".into();
         }

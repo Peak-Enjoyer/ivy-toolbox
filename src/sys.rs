@@ -413,6 +413,21 @@ pub fn listen(h: Handler) {
         .unwrap();
 }
 
+/// The title bar in a color of the theme, with writing that can be read on it. Windows 10 has no such colors and keeps its own.
+pub fn frame_color(window: isize, color: &str, day: bool) {
+    use windows::Win32::Graphics::Dwm::*;
+    let Some([r, g, b]) = crate::config::rgb(color) else { return };
+    let bar = u32::from_le_bytes([r, g, b, 0]);
+    let light = 0.2126 * (r as f32 / 255.0).powf(2.2) + 0.7152 * (g as f32 / 255.0).powf(2.2) + 0.0722 * (b as f32 / 255.0).powf(2.2);
+    let ink: u32 = if light > 0.32 { 0x0020_1818 } else { 0x00ff_ffff };
+    let dark = i32::from(!day);
+    unsafe {
+        for (what, value) in [(DWMWA_CAPTION_COLOR, bar), (DWMWA_BORDER_COLOR, bar), (DWMWA_TEXT_COLOR, ink), (DWMWA_USE_IMMERSIVE_DARK_MODE, dark as u32)] {
+            let _ = DwmSetWindowAttribute(HWND(window as *mut _), what, &value as *const u32 as *const _, 4);
+        }
+    }
+}
+
 /// Ctrl+Alt+Shift with L, N, Up and Down.
 pub fn hotkeys(on: bool) {
     let w = WINDOW.load(Relaxed);
