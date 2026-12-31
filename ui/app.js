@@ -1821,8 +1821,20 @@ function drawMouse() {
 const bytes = s => { const b = new Uint8Array(s.length / 2); for (let i = 0; i < b.length; i++) b[i] = parseInt(s.substr(i * 2, 2), 16); return b; };
 // The menu's dots need not follow every little number.
 let dotsT = 0; const dots = () => { if (!dotsT) dotsT = setTimeout(() => { dotsT = 0; drawDots(); drawHead(); if (view === "home") drawHome(); }, 150); };
+// News is poured into what the page already has. A list or a color picker that is open right now keeps
+// belonging to it; put in its place, the news would leave every choice made there without effect.
+function pour(old, now) {
+  if (!old || !now || typeof old !== "object" || typeof now !== "object" || Array.isArray(old) !== Array.isArray(now)) return now;
+  if (Array.isArray(now)) { old.length = Math.min(old.length, now.length); now.forEach((x, i) => old[i] = i < old.length ? pour(old[i], x) : x); return old; }
+  for (const k in old) if (!(k in now)) delete old[k];
+  for (const k in now) old[k] = pour(old[k], now[k]);
+  return old;
+}
+// Nobody gets a list closed or a field emptied under their hands: the page is drawn anew when they are done.
+let late = false; const busyField = () => { const e = document.activeElement; return !!e && e.matches("#pages select, #pages input:not([type=range]):not([type=checkbox])"); };
+addEventListener("focusout", () => setTimeout(() => { if (late && !busyField()) { late = false; again(); } }, 60));
 window.ivy = {
-  state(s) { const first = !S; S = s; drawSaving(); if (first) return go(s.view || "home"); again(); },
+  state(s) { const first = !S; S = pour(S, s); drawSaving(); if (first) return go(s.view || "home"); if (busyField()) { late = true; return; } again(); },
   mouse(m) { if (!S) return; const was = S.mouse || {}; S.mouse = m; dots(); if (view === "mouse" && !mRec && (!GE().mouse && was.found !== m.found || mTab === "power" && was.battery !== m.battery)) drawMouse(); else { drawMouseState(); if (view === "mouse" && mTab === "light" && String(was.shows) !== String(m.shows)) drawTones(); } },
   keys(s) { kf = bytes(s); drawBoardGlow(); },
   board(b) { if (!S) return; const was = S.board || {}; S.board = b; dots(); if (view !== "keyboard" || mRec) return; if (was.found !== b.found && kTab === "light") drawKeyboard(); else drawKeyboardState(); },

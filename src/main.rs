@@ -168,10 +168,11 @@ fn main() {
                 News::Ending => {
                     let _ = sh.cfg.lock().unwrap().save();
                     sh.quit.store(true, Relaxed);
+                    // The keyboard first: it is quick, and stays behind with its light.
+                    sh.board.stop();
                     room.settle();
                     strip.stop();
                     pc.stop();
-                    sh.board.stop();
                 }
                 _ => {}
             }

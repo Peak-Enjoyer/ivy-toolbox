@@ -559,7 +559,7 @@ pub fn plan(p: &Profile, macros: &Macros) -> (Vec<Block>, [Option<usize>; 6]) {
 
 /// What the mouse is to show when it follows another light.
 #[derive(Clone, Debug, PartialEq)]
-enum Follow {
+pub enum Follow {
     /// nothing to follow: its own light
     Own,
     Off,
@@ -573,14 +573,14 @@ enum Follow {
 }
 
 /// The effects whose color cannot be known beforehand.
-fn is_live(d: &crate::modes::ModeDef) -> bool {
+pub fn is_live(d: &crate::modes::ModeDef) -> bool {
     use crate::modes::*;
     d.needs & (SCREEN | HEAT | GPU | LOAD) != 0 || ["sky", "day", "timer", "paint"].contains(&d.id)
 }
 
 /// Plays an effect for two minutes in no time and looks which color it shows most. That is
 /// closer to the real light than its list of colors: Galaxy has blue in it, but looks violet.
-fn typical(id: &str, set: &crate::config::ModeCfg) -> Follow {
+pub fn typical(id: &str, set: &crate::config::ModeCfg) -> Follow {
     use crate::{modes, player};
     static KNOWN: Mutex<Vec<(String, Follow)>> = Mutex::new(vec![]);
     let Some(d) = modes::def(id) else { return Follow::Own };

@@ -314,6 +314,6 @@ body.slim { --menu: 64px; } body.slim #menugrip { display: none; }
 .key.ent::before { inset: 0; clip-path: none; border-radius: 0; background: none; box-shadow: none; } .key.ent { z-index: 1; }
 .key.ent::after { content: ""; position: absolute; inset: 2.75% 3.7%; background: rgba(17,17,24,.66); clip-path: polygon(0 0, 100% 0, 100% 100%, 17% 100%, 17% 48.500%, 0 48.500%); border-radius: 9%; } .key.ent:hover::after { background: rgba(48,48,62,.7); } .key.ent[aria-pressed=true]::after { background: rgba(120,120,150,.7); } .key.ent :is(b, small) { z-index: 1; } .key.ent small { left: 24%; }
 .board.paint { touch-action: none; } .board.paint .key { cursor: crosshair; }
-.dab { width: 30px; height: 30px; align-self: center; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--text) 28%, transparent); padding: 0; }
+.dab { width: 30px; height: 30px; align-self: center; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--text) 28%, transparent); padding: 0; } .dab[aria-pressed=true] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--text); }
 .chips button.now { outline: 2px solid var(--ok); outline-offset: 1px; }
 #homekeys { width: 88%; height: auto; position: static; } #kbody .looks .preset .words { padding-top: 13px; }

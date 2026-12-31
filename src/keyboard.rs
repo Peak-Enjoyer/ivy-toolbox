@@ -42,10 +42,12 @@ pub struct Light {
     pub base: String,
     /// 0..100
     pub bright: f32,
+    /// Colors move. The keyboard blinks with every picture it gets, so this flickers.
+    pub moving: bool,
 }
 impl Default for Light {
     fn default() -> Self {
-        Light { on: true, show: "light".into(), effect: "rainbow".into(), sets: HashMap::new(), keys: BTreeMap::new(), base: "#7a2cff".into(), bright: 100.0 }
+        Light { on: true, show: "light".into(), effect: "rainbow".into(), sets: HashMap::new(), keys: BTreeMap::new(), base: "#7a2cff".into(), bright: 100.0, moving: false }
     }
 }
 impl Light {
@@ -233,7 +235,50 @@ pub struct Show {
     master: f32,
     seed: u64,
     t: f64,
+    /// everything a still picture depends on, whether that is new, and how old the picture is
+    stamp: String,
+    new: bool,
+    age: f32,
     pub out: Vec<C>,
+}
+
+/// While the keys stand still, colors that depend on the screen or the heat go along this
+/// often (seconds), and only if they changed clearly.
+const STILL: f32 = 10.0;
+
+/// The effect behind what the keys follow, with its settings; `None` = no effect.
+fn effect_of(c: &Config) -> Option<(&str, ModeCfg)> {
+    let l = &c.keyboard.light;
+    match l.show.as_str() {
+        "effect" => Some((&l.effect, settings(c, &l.effect))),
+        "light" => Some((&c.mode, c.modes.get(&c.mode).cloned().unwrap_or_default())),
+        "glow" => {
+            let id = glow::plays(c);
+            Some((id, if glow::follows_strip(c) { None } else { c.glow.modes.get(id) }.or_else(|| c.modes.get(id)).cloned().unwrap_or_default()))
+        }
+        _ => None,
+    }
+}
+
+/// A still picture of an effect: its colors from one side to the other, flames from below. `None`
+/// when they are not known beforehand.
+fn still(c: &Config) -> Option<Vec<C>> {
+    let (id, m) = effect_of(c)?;
+    let d = def(id)?;
+    if crate::gear::is_live(d) {
+        return None;
+    }
+    let upwards = matches!(id, "fire" | "bassfire");
+    let bright = |c: C| c * (1.0 / c.peak().max(0.01));
+    let list: Vec<C> = match crate::gear::typical(id, &m) {
+        crate::gear::Follow::Colors(p, one) => {
+            // Nearly black ones are the background of an effect, not a color of its own.
+            let p: Vec<C> = p.into_iter().filter(|c| c.peak() > 0.25).map(bright).collect();
+            if p.is_empty() { vec![bright(one)] } else { p }
+        }
+        _ => (0..7).map(|k| hsv(k as f32 / 7.0, 1.0, 1.0)).collect(),
+    };
+    Some(KEYS.iter().map(|k| { let (x, y) = spot(k); bright(ramp(&list, if upwards { y } else { x })) }).collect())
 }
 
 /// What stands behind a source: which effect, and its settings.
@@ -280,6 +325,11 @@ impl Show {
     pub fn tune(&mut self, c: &Config) {
         self.screen.forget();
         let l = &c.keyboard.light;
+        // Whatever changes the picture, but not how bright it is.
+        let look = Light { bright: 0.0, ..l.clone() };
+        let stamp = serde_json::to_string(&(&look, &effect_of(c), c.on, c.glow.on, &c.halo.look, c.halo.on)).unwrap_or_default();
+        self.new |= stamp != self.stamp;
+        self.stamp = stamp;
         // Colors of single keys being picked should show at once; another source melts in.
         let of = format!("{} {}", l.show, match l.show.as_str() { "effect" => &l.effect, "light" => &c.mode, "glow" => glow::plays(c), _ => "" });
         if of != self.of {
@@ -307,6 +357,9 @@ impl Show {
 
     /// What has to be measured or listened to.
     pub fn needs(&self, c: &Config) -> u8 {
+        if !c.keyboard.light.moving && effect_of(c).and_then(|(id, _)| def(id)).is_some_and(|d| !crate::gear::is_live(d)) {
+            return 0;
+        }
         match source(c) {
             From::Effect(id, m) => def(id).map_or(0, |d| modes::needs(d, &m.vals)),
             From::Screen => modes::SCREEN,
@@ -319,8 +372,58 @@ impl Show {
     #[allow(clippy::too_many_arguments)]
     pub fn step(&mut self, c: &Config, lay: &Layout, strip: &[C], pc: &[C], room: C, mouse: &[C], inp: &Inputs, dt: f32, lit: bool) {
         let l = &c.keyboard.light;
+        if !l.moving {
+            return self.stand(c, lay, strip, pc, room, mouse, inp, dt, lit);
+        }
         let goal = if lit && l.on { 1.0 } else { 0.0 };
         self.master = if self.master < goal { (self.master + dt / 0.4).min(goal) } else { (self.master - dt / 0.4).max(goal) };
+        let now = self.picture(c, lay, strip, pc, room, mouse, inp, dt);
+        self.fade = (self.fade + dt / 0.4).min(1.0);
+        let mut now = now;
+        if self.fade < 1.0 && self.old.len() == now.len() {
+            let k = ease(self.fade);
+            now.iter_mut().zip(&self.old).for_each(|(a, o)| *a = mix(*o, *a, k));
+        }
+        // Three pictures a second, softly blended: of all ways to move, the user liked this one best.
+        let k = follow(dt, 0.5);
+        if self.out.len() != now.len() {
+            self.out = vec![BLACK; now.len()];
+        }
+        self.out.iter_mut().zip(&now).for_each(|(a, b)| *a = *a * (1.0 - k) + b.clamp() * k);
+    }
+
+    /// The keys stand still: another picture only when something else is to be shown.
+    #[allow(clippy::too_many_arguments)]
+    fn stand(&mut self, c: &Config, lay: &Layout, strip: &[C], pc: &[C], room: C, mouse: &[C], inp: &Inputs, dt: f32, lit: bool) {
+        self.age += dt;
+        let on = lit && c.keyboard.light.on;
+        self.new |= on != (self.master > 0.0) || self.out.len() != KEYS.len();
+        self.master = if on { 1.0 } else { 0.0 };
+        let dark = matches!(source(c), From::Dark);
+        if let Some(p) = if dark { Some(vec![BLACK; KEYS.len()]) } else { still(c).filter(|_| self.new) } {
+            if self.new {
+                (self.out, self.new, self.age) = (p, false, 0.0);
+            }
+            return;
+        }
+        if effect_of(c).and_then(|(id, _)| def(id)).is_some_and(|d| !crate::gear::is_live(d)) {
+            return;
+        }
+        // What cannot be known beforehand is watched. Half a second is enough for it to arrive.
+        let now: Vec<C> = self.picture(c, lay, strip, pc, room, mouse, inp, dt).iter().map(|c| c.clamp()).collect();
+        let far = |by: f32| self.out.iter().zip(&now).any(|(a, b)| (a.0 - b.0).abs().max((a.1 - b.1).abs()).max((a.2 - b.2).abs()) > by);
+        let at_once = matches!(c.keyboard.light.show.as_str(), "keys" | "mouse");
+        if self.out.len() != now.len() || at_once && (self.new || far(0.02)) || self.new && self.age > 0.5 || far(0.2) && self.age > STILL {
+            (self.out, self.age) = (now, 0.0);
+            // The first look may have come before the colors did.
+            self.new = false;
+        }
+    }
+
+    /// The colors of this moment, as they are.
+    #[allow(clippy::too_many_arguments)]
+    fn picture(&mut self, c: &Config, lay: &Layout, strip: &[C], pc: &[C], room: C, mouse: &[C], inp: &Inputs, dt: f32) -> Vec<C> {
+        let l = &c.keyboard.light;
         self.t += dt as f64;
         let mut now = vec![BLACK; KEYS.len()];
         let fan = |picture: &[C], now: &mut [C]| {
@@ -366,18 +469,7 @@ impl Show {
                 _ => {}
             },
         }
-        self.fade = (self.fade + dt / 0.4).min(1.0);
-        if self.fade < 1.0 && self.old.len() == now.len() {
-            let k = ease(self.fade);
-            now.iter_mut().zip(&self.old).for_each(|(a, o)| *a = mix(*o, *a, k));
-        }
-        // The keyboard takes nine pictures a second. What happens in between is not lost but
-        // blended in, which looks smoother than single steps.
-        let k = follow(dt, 0.12);
-        if self.out.len() != now.len() {
-            self.out = vec![BLACK; now.len()];
-        }
-        self.out.iter_mut().zip(&now).for_each(|(a, b)| *a = *a * (1.0 - k) + b.clamp() * k);
+        now
     }
 
     /// How bright it is altogether, 0..1.
@@ -518,6 +610,7 @@ pub fn tend(sh: Arc<Shared>, state: Arc<Mutex<State>>, news: Arc<AtomicBool>) {
     /// what the notes about this keyboard ask for after every picture, and a little more
     const REST: Duration = Duration::from_millis(60);
     let (mut painted, mut sure) = (Instant::now(), true);
+    let mut waits: (Option<Vec<[u8; 3]>>, Instant) = (None, Instant::now());
     let mut dev: Option<Dev> = None;
     let mut searched: Option<Instant> = None;
     // the last report sent, and when; the picture it has
@@ -531,7 +624,8 @@ pub fn tend(sh: Arc<Shared>, state: Arc<Mutex<State>>, news: Arc<AtomicBool>) {
     loop {
         // It works through a picture after it has got it, reds first and from the left. Another
         // one during that time leaves it with pieces of both.
-        std::thread::sleep(REST.saturating_sub(painted.elapsed()));
+        let rest = if cfg.light.moving && cfg.light.show != "keys" { REST * 5 } else { REST };
+        std::thread::sleep(rest.saturating_sub(painted.elapsed()));
         let (frame, stop) = {
             let g = sh.board.0.lock().unwrap();
             let (g, _) = sh.board.1.wait_timeout_while(g, Duration::from_millis(250), |s| s.seq == seq && !s.stop).unwrap();
@@ -592,9 +686,14 @@ pub fn tend(sh: Arc<Shared>, state: Arc<Mutex<State>>, news: Arc<AtomicBool>) {
         let Some(d) = &dev else { continue };
         let mut ok = true;
         if live {
-            // The last picture goes out twice: it stays, so it has to be right.
-            if let Some(f) = frame.filter(|f| sent.as_ref() != Some(f) || !sure && painted.elapsed() > REST * 3) {
-                sure = sent.as_ref() == Some(&f);
+            // A still picture waits until nobody moves a slider any more, for every one makes the
+            // keyboard blink. After the mode was set it goes out once more: it stays, so it has to be right.
+            if frame != waits.0 {
+                waits = (frame.clone(), Instant::now());
+            }
+            let rested = cfg.light.moving || waits.1.elapsed() > Duration::from_millis(200);
+            if let Some(f) = frame.filter(|f| rested && (sent.as_ref() != Some(f) || !sure && painted.elapsed() > REST * 3)) {
+                sure |= sent.as_ref() == Some(&f);
                 ok = d.paint(&f);
                 (sent, painted) = (Some(f), Instant::now());
             }
@@ -678,7 +777,7 @@ mod tests {
         for d in modes::MODES.iter().filter(|d| !on_chip(d.id)) {
             for end in 0..2 {
                 let mut c = Config::default();
-                c.keyboard.light = Light { show: "effect".into(), effect: d.id.into(), ..Default::default() };
+                c.keyboard.light = Light { show: "effect".into(), effect: d.id.into(), moving: true, ..Default::default() };
                 let vals = d.params.iter().map(|p| (p.key.to_string(), match p.kind { modes::Kind::Slider => end as f32 * 100.0, modes::Kind::Toggle => end as f32, modes::Kind::Range(a, b) => if end == 0 { a as f32 } else { b as f32 }, modes::Kind::Choice(l) => if end == 0 { 0.0 } else { l.len() as f32 - 1.0 } })).collect();
                 c.keyboard.light.sets.insert(d.id.into(), ModeCfg { vals, colors: vec![] });
                 let mut show = Show::default();
@@ -695,7 +794,7 @@ mod tests {
     fn no_effect_stays_dark() {
         for d in modes::MODES.iter().filter(|d| !on_chip(d.id) && d.id != "paint" && d.needs & modes::AUDIO == 0) {
             let mut c = Config::default();
-            c.keyboard.light = Light { show: "effect".into(), effect: d.id.into(), ..Default::default() };
+            c.keyboard.light = Light { show: "effect".into(), effect: d.id.into(), moving: true, ..Default::default() };
             // The strip does something else, or is off.
             c.on = false;
             let (mut show, mut most) = (Show::default(), 0u8);
@@ -703,8 +802,59 @@ mod tests {
                 step(&c, &mut show, 30, &[]);
                 most = most.max(show.wire(&c).into_iter().flatten().max().unwrap_or(0));
             }
-            assert!(most > 40, "{}: {most}", d.id);
+            assert!(most > 25, "{}: {most}", d.id);
         }
+    }
+
+    /// Without moving colors the keyboard gets one picture for a preset and then peace.
+    #[test]
+    fn the_keys_stand_still() {
+        let count = |c: &Config, show: &mut Show, seconds: usize, strip: &[C]| {
+            let (mut n, mut last) = (0, show.wire(c));
+            for _ in 0..seconds * 10 {
+                step(c, show, 6, strip);
+                let now = show.wire(c);
+                n += (now != last) as usize;
+                last = now;
+            }
+            n
+        };
+        let mut c = Config::default();
+        c.mode = "lava".into();
+        c.modes.insert("lava".into(), ModeCfg { colors: ["#9742ff", "#cfa8ff", "#7300ff"].map(String::from).to_vec(), ..Default::default() });
+        let (strip, mut show) = (vec![C(0.5, 0.2, 1.0); 71], Show::default());
+        assert_eq!(count(&c, &mut show, 20, &strip), 1);
+        assert!(show.wire(&c).iter().all(|k| k[2] > 200 && k[2] > k[1]), "purple everywhere: {:?}", show.wire(&c)[0]);
+        // Another preset, brightness, off and on again: one picture each.
+        c.mode = "rainbow".into();
+        assert_eq!(count(&c, &mut show, 20, &strip), 1);
+        let full = show.wire(&c)[0].iter().max().copied();
+        c.keyboard.light.bright = 50.0;
+        assert_eq!(count(&c, &mut show, 5, &strip), 0);
+        assert!(show.wire(&c)[0].iter().max().copied() < full);
+        c.on = false;
+        assert_eq!(count(&c, &mut show, 5, &strip), 1);
+        assert!(show.wire(&c).iter().all(|k| *k == [0; 3]));
+        c.on = true;
+        assert_eq!(count(&c, &mut show, 5, &strip), 1);
+        // Something else in the settings is none of its business.
+        c.frost.brightness = 40.0;
+        assert_eq!(count(&c, &mut show, 5, &strip), 0);
+        // Music effects show their colors although nothing plays, and no effect is dark.
+        c.keyboard.light.bright = 100.0;
+        for d in modes::MODES.iter().filter(|d| !on_chip(d.id) && !crate::gear::is_live(d)) {
+            c.mode = d.id.into();
+            c.modes.clear();
+            count(&c, &mut show, 1, &strip);
+            assert!(show.wire(&c).iter().all(|k| k.iter().max() > Some(&60)), "{}", d.id);
+        }
+        // The heat: shown soon, then every ten seconds at most, however much the strip changes.
+        c.mode = "temp".into();
+        let mut n = 0;
+        for k in 0..60 {
+            n += count(&c, &mut show, 1, &vec![if k % 2 == 0 { C(1.0, 0.0, 0.0) } else { C(0.0, 1.0, 0.0) }; 71]);
+        }
+        assert!((4..=7).contains(&n), "{n}");
     }
 
     #[test]
@@ -712,32 +862,33 @@ mod tests {
         let red = vec![C(1.0, 0.0, 0.0); 71];
         let mut c = Config::default();
         c.mode = "solid".into();
+        c.keyboard.light.moving = true;
         let mut show = Show::default();
         let near = |a: C, b: [f32; 3]| (a.0 - b[0]).abs() < 0.03 && (a.1 - b[1]).abs() < 0.03 && (a.2 - b[2]).abs() < 0.03;
-        step(&c, &mut show, 60, &red);
+        step(&c, &mut show, 240, &red);
         assert!(show.out.iter().all(|c| near(*c, [1.0, 0.0, 0.0])));
         c.on = false;
-        step(&c, &mut show, 60, &red);
+        step(&c, &mut show, 240, &red);
         assert!(show.out.iter().all(|c| near(*c, [0.0, 0.0, 0.0])), "the strip is off, so are the keys");
         c.keyboard.light.show = "mouse".into();
-        step(&c, &mut show, 60, &red);
+        step(&c, &mut show, 240, &red);
         assert!(show.out.iter().all(|c| near(*c, [0.0, 0.0, 1.0])));
         c.keyboard.light = Light { show: "keys".into(), base: "#00ff00".into(), keys: BTreeMap::from([("KeyW".to_string(), "#ff0000".to_string())]), ..Default::default() };
-        step(&c, &mut show, 60, &red);
+        step(&c, &mut show, 240, &red);
         let w = KEYS.iter().position(|k| k.code == "KeyW").unwrap();
         assert!(near(show.out[w], [1.0, 0.0, 0.0]) && near(show.out[0], [0.0, 1.0, 0.0]));
         // Half as bright, and off.
         c.keyboard.light.bright = 50.0;
         assert!((126..=128).contains(&show.preview(&c)[1]));
         c.keyboard.light.on = false;
-        step(&c, &mut show, 60, &red);
+        step(&c, &mut show, 240, &red);
         assert!(show.wire(&c).iter().all(|k| *k == [0; 3]));
     }
 
     #[test]
     fn flames_rise_from_below_and_drops_fall() {
         let mut c = Config::default();
-        c.keyboard.light = Light { show: "effect".into(), effect: "fire".into(), ..Default::default() };
+        c.keyboard.light = Light { show: "effect".into(), effect: "fire".into(), moving: true, ..Default::default() };
         let mut show = Show::default();
         let (mut low, mut high) = (0.0, 0.0);
         for _ in 0..40 {
@@ -746,6 +897,50 @@ mod tests {
             high += show.out.iter().zip(KEYS).filter(|(_, k)| k.row == 0).map(|(c, _)| c.luma()).sum::<f32>() / 15.0;
         }
         assert!(low > high * 2.0, "{low} {high}");
+    }
+
+    /// Which way of sending flickers? Four versions, eight seconds each, over and over; the white number
+    /// key says which one runs. Until the file in IVY_STOP is there. The light is put back.
+    #[test]
+    #[ignore]
+    fn board_flicker() {
+        let b = Board::connect().expect("no keyboard");
+        let was = b.light().unwrap();
+        println!("before: {was:?}");
+        let mut c: Config = serde_json::from_slice(&std::fs::read("app/data/config.json").unwrap()).unwrap();
+        c.keyboard.light = Light { show: "effect".into(), effect: "lava".into(), moving: true, ..Default::default() };
+        c.modes.insert("lava".into(), ModeCfg { vals: HashMap::from([("size".to_string(), 56.0), ("speed".to_string(), 100.0)]), colors: ["#9742ff", "#cfa8ff", "#7300ff"].map(String::from).to_vec() });
+        let mut show = Show::default();
+        step(&c, &mut show, 60, &[]);
+        let still = vec![[90u8, 20, 255]; KEYS.len()];
+        b.paint(&still);
+        std::thread::sleep(Duration::from_millis(60));
+        b.set_light(Report { mode: board::OWN, bright: 5, ..was });
+        std::thread::sleep(Duration::from_millis(60));
+        let (start, stop) = (Instant::now(), std::env::var("IVY_STOP").unwrap());
+        let on = || start.elapsed().as_secs() < 260 && !std::path::Path::new(&stop).exists();
+        while on() {
+            // (moves, further blending in seconds, ms from picture to picture)
+            for (n, (moves, calm, every)) in [(false, 0.0, 112u64), (true, 0.0, 112), (true, 0.5, 112), (true, 0.5, 300)].into_iter().enumerate() {
+                let (t, mut soft): (_, Vec<C>) = (Instant::now(), show.out.clone());
+                while on() && t.elapsed().as_secs() < 8 {
+                    let at = Instant::now();
+                    let steps = every / 16;
+                    for _ in 0..steps {
+                        step(&c, &mut show, 1, &[]);
+                        let k = follow(1.0 / 60.0, calm);
+                        soft.iter_mut().zip(&show.out).for_each(|(a, b)| *a = mix(*a, *b, k));
+                    }
+                    show.out.clone_from(&soft);
+                    let mut f = if moves { show.wire(&c) } else { still.clone() };
+                    f[n + 1] = [255; 3];
+                    b.paint(&f);
+                    std::thread::sleep(Duration::from_millis(every).saturating_sub(at.elapsed()));
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        println!("put back: {} {:?}", b.set_light(was), b.light());
     }
 
     /// The whole way with a stand-in for the keyboard: nothing is sent before the user says so,
@@ -776,16 +971,27 @@ mod tests {
         sh.board.put(vec![[7, 8, 9]; 69]);
         wait("colors", &|| log().len() >= 2);
         assert_eq!(log()[..2], ["keys [7, 8, 9]".to_string(), "19 1 3 5".into()]);
+        // Moving colors: every picture counts.
+        sh.change(|c| c.keyboard.light.moving = true);
         for k in 0..20u8 {
             sh.board.put(vec![[k, 0, 0]; 69]);
             std::thread::sleep(Duration::from_millis(17));
         }
         wait("the last picture", &|| log().last().is_some_and(|l| l == "keys [19, 0, 0]"));
         assert_eq!(log().iter().filter(|l| !l.starts_with("keys")).count(), 1, "its memory is written once, and no picture comes too early: {:?}", log());
-        let same = || log().iter().filter(|l| *l == "keys [19, 0, 0]").count();
-        wait("the last one twice", &|| same() == 2);
+        // Standing still: many in a row, as from a slider, become one.
+        sh.change(|c| c.keyboard.light.moving = false);
+        // The first one after the mode was set goes out twice.
+        wait("twice", &|| log().iter().filter(|l| *l == "keys [19, 0, 0]").count() == 2);
+        std::thread::sleep(Duration::from_millis(400));
+        let n = log().len();
+        for k in 0..30u8 {
+            sh.board.put(vec![[0, k, 0]; 69]);
+            std::thread::sleep(Duration::from_millis(17));
+        }
+        wait("the last one", &|| log().last().is_some_and(|l| l == "keys [0, 29, 0]"));
         std::thread::sleep(Duration::from_millis(500));
-        assert_eq!(same(), 2);
+        assert_eq!(log().len(), n + 1, "{:?}", log());
         // Somebody turns the light off with the Fn keys: left alone until something is set here.
         STAND_IN.lock().unwrap().as_mut().unwrap().0.mode = 0;
         wait("by hand", &|| state.lock().unwrap().by_hand);

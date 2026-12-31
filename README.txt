@@ -33,8 +33,8 @@ NEW IN 4.0
 ----------
 
   - IVY Keyboard, for the CIY X79. Over its cable every key gets a color of
-    its own: the light strip's effect runs on over the keys, or the PC's,
-    the room's or the mouse's, or an effect or colors just for the keys.
+    its own: those of the light strip, the PC, the room or the mouse, of an
+    effect, or colors you paint yourself.
     Keys can do other things: another key, a shortcut, a macro, a program,
     a sync preset; when pressed, pressed twice or held. Up to three more
     layers, profiles that change with the program, and a game mode that
@@ -343,6 +343,9 @@ HOW TO USE IT
   remembered and comes back when IVY Toolbox is closed. If you change the
   light with the Fn keys, IVY Toolbox leaves it alone until you say so.
   Wirelessly the keyboard takes no colors from the PC.
+  The keys stand still and change with your presets, because the keyboard
+  blinks for a moment with every new picture. "Moving colors" flicker
+  slowly; its built-in effects move smoothly.
 
   IVY Keyboard, keys: click a key in the picture and choose what it does.
   This works wirelessly too, with every keyboard on the PC, but only while

@@ -1,9 +1,9 @@
 /* ---- IVY Keyboard: a picture of the real keyboard. Its light goes over the cable; what keys do is up to IVY Toolbox. */
 const K = () => S.cfg.keyboard, KL = () => K().light, KP = () => K().profiles[K().profile];
 const KTABS = [["keys", "Keys"], ["light", "Light"], ["game", "Game mode"], ["profiles", "Profiles"], ["macros", "Macros"]];
-const LIGHTS = [["light", "Like IVY Light", "The effect around your monitor runs on over the keys"], ["glow", "Like IVY Glow", "The same as the lights in your PC"], ["effect", "An effect of its own", "Any effect of IVY Light, just for the keys"], ["keys", "A color for every key", "Paint the keys yourself"],
+const LIGHTS = [["light", "Like IVY Light", "The colors of the light around your monitor, also with every preset"], ["glow", "Like IVY Glow", "The colors of the lights in your PC"], ["effect", "An effect of its own", "The colors of any effect, just for the keys"], ["keys", "A color for every key", "Paint the keys yourself"],
   ["halo", "Like the room", "The color of IVY Halo"], ["mouse", "Like the mouse", "The colors of IVY Mouse"], ["own", "Built into the keyboard", "Its own effects. They also play without the cable"]];
-let kTab = "keys", kAt = "", kLayer = 0, kBrush = "#ff2d9b", kDrag = false, kf = null;
+let kTab = "keys", kAt = "", kLayer = 0, kBrush = "#ff2d9b", kOne = false, kDrag = false, kf = null;
 const saveKeys = push => send("keyboard", { v: K(), push: !!push });
 const CAPS = { Escape: "Esc", Backspace: "←", Tab: "Tab", CapsLock: "Caps", Enter: "↵", ShiftLeft: "Shift", ShiftRight: "Shift", ControlLeft: "Ctrl", ControlRight: "Ctrl", MetaLeft: "Win", AltLeft: "Alt", AltRight: "Alt Gr", Fn: "Fn", Space: "", PageUp: "PgUp", PageDown: "PgDn", Delete: "Del", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" };
 const capName = c => CAPS[c] ?? keyName(c), fullName = c => c === "Fn" ? "Fn" : keyName(c);
@@ -38,7 +38,8 @@ function boardPic() {
   if (kTab === "keys") pic.onclick = e => { const k = at(e); if (k) { kAt = k; drawKeyboard(); if (innerWidth <= 980) { document.body.classList.add("drawer"); drawAdjust(); } } };
   else if (kTab === "light" && KL().show === "keys") {
     pic.classList.add("paint");
-    const dab = k => { if (!k || KL().keys[k] === kBrush) return; KL().keys[k] = kBrush; saveKeys(); };
+    // Whoever clicks a key means that key.
+    const dab = k => { if (!k) return; if (!kOne) { kOne = true; drawKeyboardSide(); } if (KL().keys[k] === kBrush) return; KL().keys[k] = kBrush; saveKeys(); };
     pic.onpointerdown = e => { kDrag = true; dab(at(e)); e.preventDefault(); }; pic.onpointerover = e => { if (kDrag) dab(at(e)); };
   }
   setTimeout(drawBoardGlow);
@@ -60,7 +61,7 @@ function drawBoardGlow() {
 function keyEffect() {
   const m = mode(KL().effect), own = () => (KL().sets[m.id] ||= structuredClone(mcfg(m.id))), now = p => (KL().sets[m.id] || mcfg(m.id)).vals[p.key] ?? p.def, kids = [];
   kids.push(effectList()(KL().effect, v => { KL().effect = v; saveKeys(); drawKeyboard(); }), el("p", { className: "hint", style: "margin-top:-4px" }, m.about));
-  if (m.needs & 2) kids.push(el("p", { className: "hint", style: "color:var(--warn)" }, "This one listens to the sound your PC plays. While it is quiet, the keys stay dark."));
+  if (m.needs & 2 && KL().moving) kids.push(el("p", { className: "hint", style: "color:var(--warn)" }, "This one listens to the sound your PC plays. While it is quiet, the keys stay dark."));
   const put = (key, v) => { own().vals[key] = v; saveKeys(); }, set = KL().sets[m.id] || mcfg(m.id), list = set.colors.length ? set.colors : m.colors;
   if (m.colors.length && m.id !== "load") { const [min, max] = HOW_MANY[m.id] || [1, 8]; kids.push(colorEditor([...list], min, max, l => { own().colors = [...l]; saveKeys(); })); }
   for (const p of m.params) {
@@ -152,11 +153,17 @@ function drawKeyboardSide() {
     } else {
       kids.push(slider("Brightness", 1, 100, Math.round(l.bright), v => v + "%", v => { l.bright = v; save(); drawHead(); }));
       if (l.show === "effect") kids.push(...keyEffect());
-      if (l.show === "light") kids.push(hint("Also in every sync preset. Flames, rain, snow and the equalizer are drawn for the keys: fire rises from the space bar, drops fall from the top row."));
+      if (l.show !== "keys") kids.push(flip("Moving colors", l.moving, v => { l.moving = v; saveKeys(); drawKeyboardSide(); }, l.moving ? "Your keyboard blinks for a moment with every new picture, so this flickers." : "Off: the keys show the colors and stand still. Moving ones flicker on this keyboard."));
+      if (l.show !== "keys" && !l.moving) kids.push(hint("The picture changes when you choose another preset or effect. Colors that follow the screen or a temperature go along every ten seconds at most. For smooth movement, “Built into the keyboard” has 18 effects."));
       if (l.show === "keys") {
-        const c = el("input", { type: "color", value: kBrush, "aria-label": "Brush color" }); c.oninput = () => kBrush = c.value;
-        kids.push(el("div", { className: "colors" }, el("div", { className: "sw" }, c), ...["#ff2d2d", "#ff8a00", "#ffe600", "#22e05a", "#00c8ff", "#2f5bff", "#9742ff", "#ff2d9b", "#ffffff", "#000000"].map(x => el("button", { className: "dab", style: "background:" + x, title: x === "#000000" ? "Dark" : x, "aria-label": "Brush " + x, onclick: () => { kBrush = c.value = x; } }))),
-          hint("Pick a color, then click or drag over the keys. Black turns a key off."), el("div", { className: "chips" }, ...GROUPS.map(([t, f]) => el("button", { onclick: () => { if (t === "Everything") { l.base = kBrush; l.keys = {}; } else for (const [x] of S.keyboard.keys) if (f(x)) l.keys[x] = kBrush; save(); } }, t))));
+        // For all keys a color shows at once. For single ones it is the brush.
+        const c = el("input", { type: "color", value: kOne ? kBrush : l.base, "aria-label": "Color" }), dabs = [];
+        const pick = x => { kBrush = c.value = x; if (!kOne) { l.base = x; l.keys = {}; save(); } dabs.forEach(d => d.setAttribute("aria-pressed", d.title === x)); };
+        c.oninput = () => pick(c.value);
+        dabs.push(...["#ff2d2d", "#ff8a00", "#ffe600", "#22e05a", "#00c8ff", "#2f5bff", "#9742ff", "#ff2d9b", "#ffffff", "#000000"].map(x => el("button", { className: "dab", style: "background:" + x, title: x, "aria-label": "Color " + x, "aria-pressed": x === c.value, onclick: () => pick(x) })));
+        kids.push(el("div", { className: "chips" }, ...[[false, "All keys"], [true, "Single keys"]].map(([v, t]) => el("button", { "aria-pressed": kOne === v, onclick: () => { kOne = v; if (v) kBrush = l.base; drawKeyboardSide(); } }, t))),
+          el("div", { className: "colors" }, el("div", { className: "sw" }, c), ...dabs), hint(kOne ? "Pick a color, then click or drag over the keys in the picture, or press a group below. Black turns a key off." : "Pick a color: all keys get it at once."),
+          ...(kOne ? [el("div", { className: "chips" }, ...GROUPS.slice(1).map(([t, f]) => el("button", { onclick: () => { for (const [x] of S.keyboard.keys) if (f(x)) l.keys[x] = kBrush; save(); } }, t)))] : []));
       }
       kids.push(hint("Over the cable only: wirelessly the keyboard takes no colors from the PC."));
     }
