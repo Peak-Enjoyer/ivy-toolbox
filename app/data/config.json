@@ -718,8 +718,8 @@
           },
           {
             "press": {
-              "id": "mine",
-              "arg": "0",
+              "id": "mine_next",
+              "arg": "",
               "every": 50,
               "times": 0
             },
@@ -1114,7 +1114,7 @@
       "back": false,
       "follow": "light"
     },
-    "mouse_tone": "natural",
+    "mouse_tone": "full",
     "paused": false
   },
   "sync": {
