@@ -219,7 +219,7 @@ notes about this model and was confirmed on the user's keyboard on 2026-12-31.
   A low-level keyboard hook feeds it, only while a key is changed or game mode is on; keys typed by programs pass.
   Nothing typed is kept. Esc for five seconds switches it all off (`WAY_OUT`).
 - The keyboard remembers palette and speed for each of its effects: a `0A` that changes the effect brings the remembered ones
-  back, so it is sent again until the answer matches (three times at most).
+  back, so it is sent again until the answer matches (three times at most). Confirmed by the user on 2026-12-31.
 - The wireless receiver (`25A7:FA70`) has no channel for any of this: one feature report of 7 bytes on `FF02:0002` and one input
   on `FF01:0000`, both described nowhere (searched again on 2026-12-31). **Nothing is ever sent to it.** Changed keys work with it. Direction, sleep time and battery are not known.
 - `cargo test --lib -- --ignored --nocapture board_reads` only asks; `board_shows` (needs `IVY_STOP`) and `board_speed` show colors
