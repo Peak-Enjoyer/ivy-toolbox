@@ -1200,7 +1200,7 @@ function drawPreset(p) {
   const side = [sideSwitch("Glow with this preset")];
   if (along) {
     // Beside a light effect the monitors do what the strip does, unless told otherwise.
-    const style = own["/side/style"] ?? (p.mode === "sync" ? sd.style : "strip");
+    const style = own["/side/style"] ?? (p.mode === "sync" ? "flow" : "strip");
     side.push(pick("Colors", "/side/style", [["flow", "Flow out of the screen"], ["strip", "Same as the light strip"], ["picture", "Blurred picture"], ["one", "One color"]], style), s("Brightness", "/side/brightness", sd.brightness));
     if (style !== "strip") side.push(s("Vividness", "/side/vivid", sd.vivid));
     side.push(s("Smoothness", "/side/smooth", sd.smooth));

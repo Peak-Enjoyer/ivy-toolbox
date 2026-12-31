@@ -99,6 +99,12 @@ pub fn active(c: &Config) -> Option<&'static Preset> {
     PRESETS.iter().find(|p| p.id == c.sync.preset && c.mode == p.mode && c.on && c.glow.together)
 }
 
+/// How the side monitors look while everything shows the screen: out of the game, unless
+/// Screen Ambience's own settings say otherwise. Never what happened to be on before.
+pub fn screen_style(c: &Config) -> String {
+    c.sync.tweaks.get("screen").and_then(|t| t.get("/side/style")).and_then(Value::as_str).unwrap_or("flow").into()
+}
+
 /// What a preset may bring along: how things look, nothing about the hardware.
 pub fn allowed(key: &str) -> bool {
     const KEYS: &[&str] = &[
@@ -193,6 +199,9 @@ pub fn apply(sh: &Shared, id: &str) {
             fx.colors = p.colors.iter().map(|c| c.to_string()).collect();
             own.entry(format!("/modes/{}", p.mode)).or_insert_with(|| json!(fx));
         }
+        if p.id == "screen" {
+            own.insert("/side/style".into(), json!(screen_style(c)));
+        }
         if p.id == "load" {
             one_reading(c, &mut own);
         }
@@ -258,6 +267,8 @@ pub fn edit(sh: &Shared, id: &str, key: &str, v: Value) {
             if let Some(b) = &mut c.sync.before {
                 b.extra.entry(key.into()).or_insert(old);
             }
+        } else if key == "/side/style" && p.id == "screen" {
+            c.side.style = screen_style(c);
         } else if let Some(old) = c.sync.before.as_mut().and_then(|b| b.extra.remove(key)) {
             write(c, key, &old);
         }

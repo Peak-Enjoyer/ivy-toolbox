@@ -1,7 +1,7 @@
 IVY TOOLBOX
 ===========
 
-Version 3.4.0
+Version 3.4.1
 
 
 WHAT IT IS
@@ -21,6 +21,15 @@ One program for the lights and screens of the PC, with six apps in it:
                   volume, in place of Volume Scroller
 
 The Sync Presets tab sets the strip, the PC and the cooler screen together.
+
+
+NEW IN 3.4.1
+------------
+
+  - Fixed: with Alt+C the side monitors could stay on "Same as the light
+    strip". They now always flow out of the game. Your own presets get
+    their look back when you press Alt+C again. For another look, change
+    "Colors" in the settings of the Screen Ambience preset.
 
 
 NEW IN 3.4

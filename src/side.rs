@@ -703,6 +703,49 @@ mod tests {
         assert_eq!(style(), "flow");
     }
     #[test]
+    fn the_ambience_always_flows_out_of_the_screen() {
+        let sh = Shared::default();
+        let style = || shown(&sh.cfg.lock().unwrap()).style;
+        // Whatever ran before: a personal preset that follows the strip ...
+        sh.change(|c| {
+            c.mine.tidy();
+            c.mode = "gradient".into();
+            c.side.style = "strip".into();
+        });
+        crate::mine::load(&sh, 2);
+        for _ in 0..3 {
+            crate::glow::toggle_ambience(&sh);
+            assert_eq!(style(), "flow");
+            crate::glow::toggle_ambience(&sh);
+            assert_eq!(style(), "strip", "the personal preset has its own look back");
+        }
+        assert_eq!(sh.cfg.lock().unwrap().mine.places[2].look.as_ref().unwrap().side.style, "strip");
+        // ... a ready-made one, or a detour over others.
+        crate::presets::edit(&sh, "fire", "/side/style", serde_json::json!("strip"));
+        crate::presets::apply(&sh, "fire");
+        crate::glow::toggle_ambience(&sh);
+        assert_eq!(style(), "flow");
+        crate::glow::toggle_ambience(&sh);
+        assert_eq!(style(), "strip");
+        crate::presets::apply(&sh, "screen");
+        assert_eq!(style(), "flow");
+        crate::presets::apply(&sh, "lava");
+        crate::presets::apply(&sh, "screen");
+        assert_eq!(style(), "flow");
+        // Another look is there only for who picks it in Screen Ambience itself.
+        crate::presets::edit(&sh, "screen", "/side/style", serde_json::json!("picture"));
+        assert_eq!(style(), "picture");
+        crate::presets::edit(&sh, "screen", "/side/style", serde_json::Value::Null);
+        assert_eq!(style(), "flow");
+        crate::presets::stop(&sh);
+        assert_eq!(style(), "strip", "back in the personal preset");
+        crate::presets::edit(&sh, "screen", "/side/style", serde_json::json!("picture"));
+        crate::glow::toggle_ambience(&sh);
+        assert_eq!(style(), "picture");
+        crate::glow::toggle_ambience(&sh);
+        assert_eq!(style(), "strip");
+    }
+    #[test]
     fn the_shortcut_is_the_presets_own_switch() {
         let sh = Shared::default();
         crate::presets::apply(&sh, "lava");

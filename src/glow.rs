@@ -174,6 +174,8 @@ pub struct Before {
     /// what the cooler was doing
     pub cooler_on: bool,
     pub cooler_item: String,
+    /// the side monitors' look; empty = noted by an older version, or a preset looks after it
+    pub side_style: String,
     /// the sync preset that was running, to put back on again
     pub preset: String,
 }
@@ -726,7 +728,7 @@ pub fn toggle_ambience(sh: &Shared) {
         (c.glow.before.clone(), crate::presets::active(&c).map(|p| p.id))
     };
     let Some(b) = before else {
-        sh.change(|c| c.glow.before = Some(Before { mode: c.mode.clone(), on: c.on, glow_on: c.glow.on, side_called: called, side_dismissed: dismissed, cooler_on: c.frost.on, cooler_item: c.frost.item.clone(), preset: running.unwrap_or("").into() }));
+        sh.change(|c| c.glow.before = Some(Before { mode: c.mode.clone(), on: c.on, glow_on: c.glow.on, side_called: called, side_dismissed: dismissed, cooler_on: c.frost.on, cooler_item: c.frost.item.clone(), side_style: if running.is_some() { String::new() } else { c.side.style.clone() }, preset: running.unwrap_or("").into() }));
         if running.is_some() {
             crate::presets::apply(sh, "screen");
         } else {
@@ -736,6 +738,8 @@ pub fn toggle_ambience(sh: &Shared) {
                 c.glow.on = true;
                 c.frost.on = true;
                 c.frost.item = crate::frost::SCREEN_ITEM.into();
+                // A personal preset may have left them following the strip.
+                c.side.style = crate::presets::screen_style(c);
             });
         }
         sh.side_called.store(true, Relaxed);
@@ -750,6 +754,9 @@ pub fn toggle_ambience(sh: &Shared) {
         if b.preset.is_empty() {
             c.mode = b.mode;
             c.on = b.on;
+        }
+        if !b.side_style.is_empty() {
+            c.side.style = b.side_style;
         }
         c.glow.on = b.glow_on;
         // Empty: noted by an older version, which left the cooler alone.
