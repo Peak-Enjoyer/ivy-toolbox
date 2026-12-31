@@ -507,7 +507,7 @@ function drawItems() {
     const card = el("div", { className: "pic1" + (e.id === f.item ? " sel" : "") }, el("button", { className: "pick", title: e.name, onclick: () => { f.item = e.id; f.on = true; frostSave(); drawItems(); drawKnobs(); drawCool(); drawCoolKnobs(); } }, sq, el("span", { className: "name" }, e.name)), star);
     if (!e.still) {
       // Moves while the pointer is on it.
-      card.onpointerenter = () => { const v = el("video", { src: url("play", e.id), muted: true, loop: true, autoplay: true, playsInline: true }); sq.append(v); };
+      card.onpointerenter = () => { if (e.id.startsWith("screen:")) return; const v = el("video", { src: url("play", e.id), muted: true, loop: true, autoplay: true, playsInline: true }); sq.append(v); };
       card.onpointerleave = () => sq.querySelector("video")?.remove();
     }
     if (e.group === "My Files") card.append(el("button", { className: "del", title: "Remove from the library. Your original file stays.", "aria-label": "Remove " + e.name, onclick: () => send("frost_remove", { id: e.id }) }, "×"));
@@ -524,7 +524,7 @@ function drawKnobs() {
   const color = (label, key) => { const i = el("input", { type: "color", value: o[key], "aria-label": label }); i.oninput = () => { o[key] = i.value; frostSave(); }; return el("label", {}, el("div", { className: "sw" }, i), label); };
   if (knob === "pic") {
     const save = () => { frostSave(); };
-    if (!e.still) kids.push(el("h3", { style: "margin-top:4px" }, "Where the loop starts over"), chips([["auto", "Automatic", "Blends only if there would be a jump"], ["blend", "Blend", "The end melts into the beginning"], ["back", "There and back", "Forwards, then backwards"], ["plain", "Hard cut", "Exactly as in the file"]], l.ends, k => { l.ends = k; save(); drawKnobs(); }),
+    if (!e.still && !f.item.startsWith("screen:")) kids.push(el("h3", { style: "margin-top:4px" }, "Where the loop starts over"), chips([["auto", "Automatic", "Blends only if there would be a jump"], ["blend", "Blend", "The end melts into the beginning"], ["back", "There and back", "Forwards, then backwards"], ["plain", "Hard cut", "Exactly as in the file"]], l.ends, k => { l.ends = k; save(); drawKnobs(); }),
       slider("Speed", 25, 300, Math.round(l.speed * 100), pc, v => { l.speed = v / 100; save(); }));
     kids.push(slider("Zoom", 50, 400, Math.round(l.zoom * 100), pc, v => { l.zoom = v / 100; save(); }),
       el("div", { className: "pair", style: "margin:14px 0" }, button("↻ Turn", () => { l.turn = (l.turn + 1) % 4; save(); }), button("Center", () => { l.x = l.y = 0; l.zoom = 1; save(); drawKnobs(); })),
@@ -876,7 +876,7 @@ function drawSync() {
   const card = p => {
     const own = (S.cfg.modes[p.mode] || {}).colors || [], colors = own.length ? own : mode(p.mode).colors;
     return el("button", { className: "preset", "aria-pressed": on === p, onclick: () => send("preset", { id: p.id }) },
-      el("img", { src: url("thumb", "ivy:" + p.cooler), alt: "" }),
+      el("img", { src: url("thumb", p.cooler), alt: "" }),
       el("span", { className: "bar", style: colors.length > 1 ? `background:linear-gradient(90deg,${colors.join(",")})` : "" }),
       el("span", { className: "words" }, el("b", {}, p.name), el("small", {}, p.about)));
   };

@@ -4,7 +4,7 @@ use crate::capture::{self, Capture};
 use crate::color::*;
 use crate::config::Config;
 use crate::layout::Layout;
-use crate::{glow, presets, ram};
+use crate::{frost, glow, presets, ram, side};
 use crate::modes::*;
 use crate::output::{self, Look};
 use crate::player::*;
@@ -76,6 +76,9 @@ pub struct Shared {
     pub ram_want: AtomicBool,
     pub ram: Mutex<Option<crate::ram::Report>>,
     /// looked up once a second: the RAM helper is set up, and its driver is there
+    /// the cooler screen is showing the main monitor, and these are its colors
+    pub frost_live: AtomicBool,
+    pub frost_screen: Mutex<Vec<C>>,
     /// light a sync preset throws on the cooler screen, 0xRRGGBB
     pub frost_wash: AtomicU32,
     pub ram_helper: AtomicBool,
@@ -126,6 +129,7 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
     let mut ram = ram::Link::open();
     // how bright the lights have been lately, to tell a sudden flash from that
     let mut usual: Option<C> = None;
+    let mut cooler = side::Ambient::default();
 
     while !sh.quit.load(Relaxed) {
         next += tick;
@@ -187,6 +191,10 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
         if pc_awake {
             needs |= glow.needs(&cfg);
         }
+        let cooler_live = sh.frost_live.load(Relaxed);
+        if cooler_live {
+            needs |= SCREEN;
+        }
         cap.want.store(needs & SCREEN != 0 || sh.side_want.load(Relaxed), Relaxed);
         ears.want.store(needs & AUDIO != 0, Relaxed);
         if needs & AUDIO != 0 {
@@ -194,6 +202,12 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
         }
         if needs & SCREEN != 0 {
             inp.screen = cap.latest.lock().unwrap().clone();
+        }
+        // The screen's colors for the cooler, taken the same way as for the PC.
+        if cooler_live {
+            let a = &cfg.glow.ambience;
+            cooler.step(&inp.screen, lay.aspect, || frost::screen_places(lay.aspect), a.vivid.unwrap_or(cfg.side.vivid), a.smooth.unwrap_or(cfg.side.smooth), dt);
+            sh.frost_screen.lock().unwrap().clone_from(&cooler.soft);
         }
         inp.clicks.clear();
         inp.mouse = None;

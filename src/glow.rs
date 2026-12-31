@@ -12,11 +12,11 @@ use crate::config::{Config, ModeCfg};
 use crate::engine::Shared;
 use crate::fusion::{self, Fusion};
 use crate::layout::Layout;
-use crate::modes::{self, def, glide, on_chip, Bars, MODES};
+use crate::modes::{self, def, on_chip, MODES};
 use crate::output::{self, Look};
 use crate::player::{Inputs, Player};
 use crate::presets;
-use crate::side::{self, Lens};
+use crate::side;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::Ordering::Relaxed;
@@ -275,11 +275,8 @@ pub struct Glow {
     master: f32,
     t: f64,
     seed: u64,
-    /// where each LED looks on the screen, and for which shape of screen that was worked out
-    lens: Option<(Lens, f32)>,
-    bars: Bars,
-    /// the screen's ambience at every LED, all parts one after another
-    soft: Vec<C>,
+    /// what the screen's ambience is at every LED, all parts one after another
+    screen: side::Ambient,
     /// colors of every part, in the order of the settings
     pub parts: Vec<Vec<C>>,
 }
@@ -377,7 +374,7 @@ pub fn gauge_scale(c: &Config) -> Vec<C> {
 impl Glow {
     /// After any change of the settings.
     pub fn tune(&mut self, c: &Config) {
-        self.lens = None;
+        self.screen.forget();
         self.all = if follows_strip(c) || mode_of_everything(c) == AMBIENCE {
             None
         } else {
@@ -442,7 +439,8 @@ impl Glow {
             p.step(lay, inp, dt);
         }
         if c.glow.parts.iter().any(|p| p.on && playing(c, p) == AMBIENCE) {
-            self.look_at_screen(c, lay.aspect, inp, dt);
+            let a = &c.glow.ambience;
+            self.screen.step(&inp.screen, lay.aspect, || looks(c, lay.aspect), a.vivid.unwrap_or(c.side.vivid), a.smooth.unwrap_or(c.side.smooth), dt);
         }
         let found = find.and_then(|id| c.glow.parts.iter().find(|p| p.id == id));
         let m = ease(self.master);
@@ -454,7 +452,7 @@ impl Glow {
             if p.on {
                 if playing(c, p) == AMBIENCE {
                     // Nothing yet means no picture of the screen has arrived.
-                    for (a, col) in out.iter_mut().zip(self.soft.iter().skip(led)) {
+                    for (a, col) in out.iter_mut().zip(self.screen.soft.iter().skip(led)) {
                         *a = *col;
                     }
                 } else if !p.shows.is_empty() {
@@ -503,25 +501,6 @@ impl Glow {
                 }
             }
         }
-    }
-
-    /// The side monitors' way of taking colors from the screen, one place per LED.
-    fn look_at_screen(&mut self, c: &Config, aspect: f32, inp: &Inputs, dt: f32) {
-        let scr = &inp.screen;
-        if !scr.ok() {
-            return;
-        }
-        self.bars.update(scr, dt);
-        // The bars were measured on a picture of another size: wait for them to catch up.
-        let fits = self.bars.cur[0] + self.bars.cur[1] < scr.h && self.bars.cur[2] + self.bars.cur[3] < scr.w;
-        let src = side::boil(scr, if fits { self.bars.cur } else { [0; 4] });
-        if self.lens.as_ref().is_none_or(|l| l.1 != aspect) {
-            self.lens = Some((Lens::of_points(&looks(c, aspect), &side::cell_spots(aspect)), aspect));
-        }
-        let Some((lens, _)) = &self.lens else { return };
-        let a = &c.glow.ambience;
-        let to = lens.look(&src, a.vivid.unwrap_or(c.side.vivid) / 100.0 * 1.6, 1.0);
-        glide(&mut self.soft, &to, dt, (a.smooth.unwrap_or(c.side.smooth) / 100.0).powi(2) * 2.0);
     }
 
     fn gauge(&mut self, c: &Config, p: &Part, inp: &Inputs, dt: f32, out: &mut [C]) {

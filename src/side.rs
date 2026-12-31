@@ -172,6 +172,41 @@ impl Lens {
     }
 }
 
+/// The same method for any set of places, kept running from picture to picture:
+/// what IVY Glow and the cooler screen show of the main monitor.
+#[derive(Default)]
+pub struct Ambient {
+    lens: Option<(Lens, f32)>,
+    bars: Bars,
+    /// one color per place
+    pub soft: Vec<C>,
+}
+
+impl Ambient {
+    /// After the places or their blur changed.
+    pub fn forget(&mut self) {
+        self.lens = None;
+    }
+
+    /// `points`: where each place looks, in heights of the screen, and how blurred.
+    /// `vivid` and `smooth` as on the page of the side monitors, 0..100.
+    pub fn step(&mut self, scr: &Screen, aspect: f32, points: impl FnOnce() -> Vec<((f32, f32), f32)>, vivid: f32, smooth: f32, dt: f32) {
+        if !scr.ok() {
+            return;
+        }
+        self.bars.update(scr, dt);
+        // The bars were measured on a picture of another size: wait for them to catch up.
+        let fits = self.bars.cur[0] + self.bars.cur[1] < scr.h && self.bars.cur[2] + self.bars.cur[3] < scr.w;
+        let src = boil(scr, if fits { self.bars.cur } else { [0; 4] });
+        if self.lens.as_ref().is_none_or(|l| l.1 != aspect) {
+            self.lens = Some((Lens::of_points(&points(), &cell_spots(aspect)), aspect));
+        }
+        let Some((lens, _)) = &self.lens else { return };
+        let to = lens.look(&src, vivid / 100.0 * 1.6, 1.0);
+        glide(&mut self.soft, &to, dt, (smooth / 100.0).powi(2) * 2.0);
+    }
+}
+
 /// The shortcut: away with it if it shows, up with it if it does not. The setting itself stays as it is.
 pub fn toggle(sh: &Shared) {
     let on = sh.side_showing.load(Relaxed);

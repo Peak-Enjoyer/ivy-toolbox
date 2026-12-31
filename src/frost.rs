@@ -1,6 +1,8 @@
 //! IVY Frost: plays pictures and loops on the water cooler's screen.
 use crate::cooler::{self, Cooler, SIDE};
+use crate::color::C;
 use crate::engine::Shared;
+use crate::presets;
 use crate::media;
 use crate::overlay::{self, Now, OverlayCfg, Painter};
 use crate::video::{Img, Reader};
@@ -101,8 +103,43 @@ pub fn mine_dir() -> PathBuf {
 
 pub const GROUPS: &[(char, &str)] = &[('a', "Tech"), ('b', "Dials"), ('c', "Neon"), ('d', "Space & Nature"), ('e', "Dreamy"), ('y', "Plain Colors")];
 
+/// Not a file: the colors of what is on the main monitor, live.
+pub const SCREEN_ITEM: &str = "screen:ambience";
+/// The screen is boiled down to this many colors each way for the cooler.
+const GRID: usize = 20;
+
+/// Where those colors look on a screen of this shape: the whole picture, squeezed into a square.
+pub fn screen_places(aspect: f32) -> Vec<((f32, f32), f32)> {
+    (0..GRID * GRID).map(|k| ((((k % GRID) as f32 + 0.5) / GRID as f32 * aspect, ((k / GRID) as f32 + 0.5) / GRID as f32), 0.07)).collect()
+}
+
+/// The few colors blown up to the cooler's size, with no edges between them.
+pub fn blow_up(grid: &[C]) -> Img {
+    let n = SIDE;
+    let mut px = vec![0u8; n * n * 3];
+    if grid.len() == GRID * GRID {
+        // Between which two colors each pixel falls, and how far, eased so no square shows.
+        let at: Vec<(usize, usize, f32)> = (0..n)
+            .map(|i| {
+                let p = ((i as f32 + 0.5) / n as f32 * GRID as f32 - 0.5).clamp(0.0, GRID as f32 - 1.0);
+                let t = p.fract();
+                (p as usize, (p as usize + 1).min(GRID - 1), t * t * (3.0 - 2.0 * t))
+            })
+            .collect();
+        for (y, &(y0, y1, ky)) in at.iter().enumerate() {
+            for (x, &(x0, x1, kx)) in at.iter().enumerate() {
+                let row = |r: usize| grid[r * GRID + x0] * (1.0 - kx) + grid[r * GRID + x1] * kx;
+                let c = (row(y0) * (1.0 - ky) + row(y1) * ky).clamp();
+                px[(y * n + x) * 3..][..3].copy_from_slice(&c.bytes());
+            }
+        }
+    }
+    Img { w: n, h: n, px }
+}
+
 pub fn library() -> Vec<Entry> {
     let mut v: Vec<Entry> = crate::loops::LOOPS.iter().map(|l| Entry { id: format!("ivy:{}", l.id), name: l.name.into(), group: if l.id.starts_with("claude") { "Claude" } else { "IVY Loops" }, still: false }).filter(|e| path(&e.id).is_some()).collect();
+    v.insert(0, Entry { id: SCREEN_ITEM.into(), name: "Screen Ambience".into(), group: "IVY Loops", still: false });
     let mut mine: Vec<Entry> = vec![];
     for f in std::fs::read_dir(mine_dir()).into_iter().flatten().flatten().map(|f| f.path()) {
         let ext = f.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
@@ -423,6 +460,7 @@ pub fn run(sh: Arc<Shared>) {
     let mut seen = (overlay::Stats::default(), Now::default());
     let (mut count, mut since) = (0u32, Instant::now());
     let mut washed = 0;
+    let mut lit_grid: Vec<C> = vec![];
     while !sh.quit.load(Relaxed) {
         let r = sh.rev.load(Relaxed);
         let mut fresh = false;
@@ -457,6 +495,9 @@ pub fn run(sh: Arc<Shared>) {
         }
         sh.frost_on.store(dev.is_some(), Relaxed);
         let view = sh.frost_view.load(Relaxed) && sh.window_open.load(Relaxed);
+        // Showing the screen: the engine has to look at it for us.
+        let live = cfg.item == SCREEN_ITEM;
+        sh.frost_live.store(live && (dev.is_some() || view), Relaxed);
         if dev.is_none() && !view {
             last = Instant::now();
             std::thread::sleep(Duration::from_millis(150));
@@ -466,6 +507,12 @@ pub fn run(sh: Arc<Shared>) {
         // ---- the picture
         let look = cfg.looks.get(&cfg.item).cloned().unwrap_or_default();
         let want = (cfg.item.clone(), look.ends.clone());
+        if live && want != have {
+            (have, waiting) = (want.clone(), None);
+            (play, stream_next) = (Play::Still(Img::default()), None);
+            lit_grid.clear();
+            *sh.frost_note.lock().unwrap() = None;
+        }
         if want != have {
             have = want.clone();
             let (tx, rx) = channel();
@@ -535,6 +582,16 @@ pub fn run(sh: Arc<Shared>) {
             }
         }
 
+        if live {
+            let grid = sh.frost_screen.lock().unwrap().clone();
+            if grid != lit_grid || fresh {
+                img = blow_up(&grid);
+                lit_grid = grid;
+                new = true;
+            }
+            next = 0.033;
+        }
+
         // ---- the numbers
         let s = *sh.stats.lock().unwrap();
         let n = now();
@@ -585,11 +642,12 @@ pub fn run(sh: Arc<Shared>) {
         }
 
         // ---- something else now and then
-        if cfg.shuffle >= 1.0 && turned_at.elapsed().as_secs_f32() > cfg.shuffle * 60.0 {
+        // Not while a sync preset has chosen the picture.
+        if cfg.shuffle >= 1.0 && turned_at.elapsed().as_secs_f32() > cfg.shuffle * 60.0 && presets::active(&sh.cfg.lock().unwrap()).is_none() {
             turned_at = Instant::now();
             let all = library();
             let group = all.iter().find(|e| e.id == cfg.item).map(|e| e.group);
-            let pool: Vec<String> = if cfg.favs.len() > 1 { cfg.favs.clone() } else { all.iter().filter(|e| Some(e.group) == group).map(|e| e.id.clone()).collect() };
+            let pool: Vec<String> = if cfg.favs.len() > 1 { cfg.favs.clone() } else { all.iter().filter(|e| Some(e.group) == group && e.id != SCREEN_ITEM).map(|e| e.id.clone()).collect() };
             let k = pool.iter().position(|p| *p == cfg.item).map(|k| k + 1).unwrap_or(0);
             if let Some(id) = pool.get(k % pool.len().max(1)).cloned().filter(|i| path(i).is_some()) {
                 sh.change(|c| c.frost.item = id);
@@ -604,6 +662,18 @@ pub fn run(sh: Arc<Shared>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Left red, right blue on the screen: the same on the cooler, with a soft middle.
+    #[test]
+    fn the_screen_fills_the_cooler() {
+        let grid: Vec<C> = (0..GRID * GRID).map(|k| if k % GRID < GRID / 2 { C(1.0, 0.0, 0.0) } else { C(0.0, 0.0, 1.0) }).collect();
+        let img = blow_up(&grid);
+        let at = |x: usize| &img.px[(SIDE / 2 * SIDE + x) * 3..][..3];
+        assert!(img.w == SIDE && at(5) == [255, 0, 0] && at(SIDE - 6) == [0, 0, 255]);
+        let mid = at(SIDE / 2);
+        assert!(mid[0] > 40 && mid[2] > 40);
+        assert_eq!(screen_places(16.0 / 9.0).len(), GRID * GRID);
+    }
     fn flat(v: u8) -> Img {
         Img { w: 32, h: 32, px: vec![v; 32 * 32 * 3] }
     }

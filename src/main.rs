@@ -70,8 +70,9 @@ fn main() {
     sys::glow_key(&cfg.glow.key);
     let sh = Arc::new(Shared { cfg: Mutex::new(cfg), ..Default::default() });
     sh.other_app.store(!sys::find_processes("SyncLight.exe").is_empty(), Relaxed);
-    // The ambience shortcut was on when the program closed: the side monitors are part of it.
-    if sh.cfg.lock().unwrap().glow.before.is_some() {
+    // The ambience shortcut or the screen preset was on when the program closed: the side
+    // monitors are part of those.
+    if { let c = sh.cfg.lock().unwrap(); c.glow.before.is_some() || presets::active(&c).is_some_and(|p| p.side) } {
         sh.side_called.store(true, Relaxed);
     }
 
@@ -209,6 +210,14 @@ fn base64(b: &[u8]) -> String {
     s
 }
 
+/// A monitor on a wash of color: the card of the cooler's live screen picture.
+const SCREEN_CARD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320">
+<defs><radialGradient id="a" cx="15%" cy="20%" r="70%"><stop offset="0" stop-color="#ff2d9b"/><stop offset="1" stop-color="#ff2d9b" stop-opacity="0"/></radialGradient>
+<radialGradient id="b" cx="90%" cy="30%" r="70%"><stop offset="0" stop-color="#00d0ff"/><stop offset="1" stop-color="#00d0ff" stop-opacity="0"/></radialGradient>
+<radialGradient id="c" cx="55%" cy="100%" r="70%"><stop offset="0" stop-color="#ffb000"/><stop offset="1" stop-color="#ffb000" stop-opacity="0"/></radialGradient></defs>
+<rect width="320" height="320" fill="#231a5c"/><rect width="320" height="320" fill="url(#a)"/><rect width="320" height="320" fill="url(#b)"/><rect width="320" height="320" fill="url(#c)"/>
+<g fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><rect x="76" y="98" width="168" height="104" rx="10"/><path d="M160 204v24M126 230h68"/></g></svg>"##;
+
 /// Pictures and videos of the library for the page: ivy://thumb/<id> and ivy://play/<id>.
 fn serve(r: wry::http::Request<Vec<u8>>) -> wry::http::Response<std::borrow::Cow<'static, [u8]>> {
     let none = || wry::http::Response::builder().status(404).body(std::borrow::Cow::from(vec![])).unwrap();
@@ -230,6 +239,10 @@ fn serve(r: wry::http::Request<Vec<u8>>) -> wry::http::Response<std::borrow::Cow
     }
     let name = String::from_utf8_lossy(&name).to_string();
     let Some((what, id)) = name.split_once('/') else { return none() };
+    // The live screen has no file, so its card in the library is drawn here.
+    if what == "thumb" && id == frost::SCREEN_ITEM {
+        return wry::http::Response::builder().header("Content-Type", "image/svg+xml").header("Access-Control-Allow-Origin", "*").body(std::borrow::Cow::from(SCREEN_CARD.as_bytes())).unwrap();
+    }
     let Some(file) = (if what == "play" { frost::path(id) } else { frost::thumb(id) }) else { return none() };
     let Ok(data) = std::fs::read(&file) else { return none() };
     let kind = match file.extension().and_then(|e| e.to_str()) {
@@ -707,10 +720,10 @@ impl App {
                 }
                 if m["cmd"] == "preset" {
                     let id = text("id");
-                    sh.change(|c| presets::apply(c, &id));
+                    presets::apply(&sh, &id);
                     self.strip.take_back();
                 } else {
-                    sh.change(presets::stop);
+                    presets::stop(&sh);
                 }
                 self.push();
             }

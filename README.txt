@@ -7,12 +7,17 @@ Version 2.0.0
 WHAT IT IS
 ----------
 
-One program for the lights and screens of the PC, with three apps in it:
+One program for the lights and screens of the PC, with four apps in it:
 
   IVY Light       light modes for the LED strip behind the main monitor
   Side Monitors   the other monitors glow in the colors of the main one
   IVY Frost       loops, pictures and live numbers on the screen of the
                   water cooler
+  IVY Glow        the RGB lights inside the PC (fans, cooler, graphics card,
+                  mainboard, memory)
+
+The Sync Presets tab sets the strip, the PC and the cooler screen together:
+Thunderstorm, Fireplace, Screen Ambience and more.
 
 
 WHAT YOU NEED FIRST
@@ -24,7 +29,10 @@ WHAT YOU NEED FIRST
   - IVY Frost: a Thermalright Frozen Warframe Pro 360 with its 320 x 320
     screen
 
-You can use one of the three without having the hardware of the others.
+  - IVY Glow: a Gigabyte mainboard with RGB Fusion 2. Memory lights need the
+    free PawnIO driver; the program asks before it sets anything up.
+
+You can use one app without having the hardware of the others.
 
 
 HOW TO INSTALL
@@ -48,6 +56,11 @@ HOW TO USE IT
 
   Pick an app on the home screen.
   Alt+W switches the side monitors on and off (you can change the key).
+  Alt+C puts the screen's colors on the strip, the PC and the side monitors,
+  and puts everything back when pressed again.
+  Sync Presets: click a card; "Back to how it was" undoes it. "Screen
+  Ambience" also shows the screen's colors on the cooler.
+  SignalRGB and IVY Glow cannot drive the PC's lights at the same time.
 
 
 UPDATE
