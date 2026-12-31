@@ -4,14 +4,18 @@
 //! It runs inside the light engine and uses the same effects. Every effect is worked out
 //! on the layout of the light strip; each LED of the PC then takes the color of the place
 //! it has in the picture. So one effect runs across everything as one setup.
+//!
+//! The screen is the exception: the PC does not copy the strip's edge colors. It shows the
+//! screen's ambience, worked out the way the side monitors do it (`side.rs`).
 use crate::color::*;
 use crate::config::{Config, ModeCfg};
 use crate::engine::Shared;
 use crate::fusion::{self, Fusion};
 use crate::layout::Layout;
-use crate::modes::{self, def, on_chip, MODES};
+use crate::modes::{self, def, glide, on_chip, Bars, MODES};
 use crate::output::{self, Look};
 use crate::player::{Inputs, Player};
+use crate::side::{self, Lens};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::Ordering::Relaxed;
@@ -89,6 +93,25 @@ pub struct Before {
     pub side_dismissed: bool,
 }
 
+/// How the PC shows the screen. A value left empty is taken from the side monitors.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Ambience {
+    /// "picture" (a soft copy of the screen), "one" (one color), "left" or "right"
+    /// (carries on from that side, like a side monitor there)
+    pub look: String,
+    /// 0..100
+    pub spread: Option<f32>,
+    pub vivid: Option<f32>,
+    pub smooth: Option<f32>,
+}
+impl Default for Ambience {
+    fn default() -> Self {
+        Ambience { look: "picture".into(), spread: None, vivid: None, smooth: None }
+    }
+}
+const LOOKS: [&str; 4] = ["picture", "one", "left", "right"];
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GlowCfg {
@@ -103,6 +126,7 @@ pub struct GlowCfg {
     pub modes: HashMap<String, ModeCfg>,
     /// left and right swapped, for everything
     pub flip: bool,
+    pub ambience: Ambience,
     pub parts: Vec<Part>,
     /// order the headers want the colors in
     pub order: [String; 2],
@@ -134,7 +158,7 @@ impl Default for GlowCfg {
     fn default() -> Self {
         // The colors of the SignalRGB effect this takes over from ("Pastel Dream").
         let dream = ModeCfg { vals: HashMap::new(), colors: vec!["#f200ff".into(), "#5200ff".into(), "#0d80f2".into()] };
-        GlowCfg { on: true, bright: 100.0, together: false, mode: "aurora".into(), modes: HashMap::from([("aurora".to_string(), dream)]), flip: false, parts: default_parts(), order: ["GRB".into(), "GRB".into()], gauge: Gauge::default(), key: "Alt+C".into(), before: None, their_start: None }
+        GlowCfg { on: true, bright: 100.0, together: false, mode: "aurora".into(), modes: HashMap::from([("aurora".to_string(), dream)]), flip: false, ambience: Ambience::default(), parts: default_parts(), order: ["GRB".into(), "GRB".into()], gauge: Gauge::default(), key: "Alt+C".into(), before: None, their_start: None }
     }
 }
 
@@ -143,6 +167,12 @@ impl GlowCfg {
         self.bright = self.bright.clamp(1.0, 100.0);
         if def(&self.mode).is_none_or(|d| on_chip(d.id)) {
             self.mode = "aurora".into();
+        }
+        if !LOOKS.contains(&self.ambience.look.as_str()) {
+            self.ambience.look = "picture".into();
+        }
+        for v in [&mut self.ambience.spread, &mut self.ambience.vivid, &mut self.ambience.smooth] {
+            *v = v.map(|v| v.clamp(0.0, 100.0));
         }
         self.parts.truncate(32);
         let mut seen: Vec<String> = vec![];
@@ -244,32 +274,76 @@ pub struct Glow {
     master: f32,
     t: f64,
     seed: u64,
+    /// where each LED looks on the screen, and for which shape of screen that was worked out
+    lens: Option<(Lens, f32)>,
+    bars: Bars,
+    /// the screen's ambience at every LED, all parts one after another
+    soft: Vec<C>,
     /// colors of every part, in the order of the settings
     pub parts: Vec<Vec<C>>,
 }
 
-/// The PC takes its picture from the strip's effect.
+/// The PC takes its picture from the strip's effect. Never for the screen: see `AMBIENCE`.
 pub fn follows_strip(c: &Config) -> bool {
-    c.glow.before.is_some() || c.glow.together && !on_chip(&c.mode)
+    c.glow.before.is_none() && c.glow.together && !on_chip(&c.mode) && c.mode != AMBIENCE
 }
 
-/// Settings of an effect as the PC plays it. Screen Sync is always set up like the strip's.
-fn settings(c: &Config, id: &str) -> ModeCfg {
-    if id != "sync" {
-        if let Some(m) = c.glow.modes.get(id) {
-            return m.clone();
-        }
+/// The effect that, on the PC, means the ambience of the screen.
+pub const AMBIENCE: &str = "sync";
+
+/// What a part is playing; empty while it shows a temperature or load.
+fn playing<'a>(c: &'a Config, p: &'a Part) -> &'a str {
+    if c.glow.before.is_some() {
+        AMBIENCE
+    } else if !p.shows.is_empty() {
+        ""
+    } else if !p.mode.is_empty() {
+        &p.mode
+    } else {
+        mode_of_everything(c)
     }
-    c.modes.get(id).cloned().unwrap_or_default()
+}
+
+/// Every LED's place on the screen, in heights of the screen (0..aspect, 0..1), and how blurred.
+fn looks(c: &Config, aspect: f32) -> Vec<((f32, f32), f32)> {
+    let a = &c.glow.ambience;
+    let spread = a.spread.unwrap_or(c.side.spread) / 100.0;
+    let at = |(x, y): (f32, f32)| {
+        let x = if c.glow.flip { 1.0 - x } else { x };
+        match a.look.as_str() {
+            "one" => ((aspect / 2.0, 0.5), 50.0),
+            // Like a side monitor on that side: from the edge a little way into the picture,
+            // softer the further the LED is from the screen.
+            side @ ("left" | "right") => {
+                let out = if side == "left" { 1.0 - x } else { x } * 0.5;
+                let blur = 0.09 + 0.10 * spread + 0.22 * out;
+                let inwards = blur * 0.8;
+                ((if side == "left" { inwards } else { aspect - inwards }, y), blur)
+            }
+            _ => ((x * aspect, y), 0.05 + 0.28 * spread),
+        }
+    };
+    c.glow.parts.iter().flat_map(|p| spots(p).into_iter().map(at)).collect()
+}
+
+/// Settings of an effect as the PC plays it: its own, else those IVY Light uses.
+fn settings(c: &Config, id: &str) -> ModeCfg {
+    c.glow.modes.get(id).or_else(|| c.modes.get(id)).cloned().unwrap_or_default()
 }
 
 fn mode_of_everything(c: &Config) -> &str {
-    if follows_strip(c) { &c.mode } else { &c.glow.mode }
+    if c.glow.before.is_some() {
+        AMBIENCE
+    } else if c.glow.together && !on_chip(&c.mode) {
+        &c.mode
+    } else {
+        &c.glow.mode
+    }
 }
 
 /// A part with its own effect, colors or speed needs its own player.
 fn wants_own(c: &Config, p: &Part) -> bool {
-    c.glow.before.is_none() && p.shows.is_empty() && (!p.mode.is_empty() || !p.colors.is_empty() || p.speed.is_some())
+    !matches!(playing(c, p), "" | AMBIENCE) && (!p.mode.is_empty() || !p.colors.is_empty() || p.speed.is_some())
 }
 
 fn player_for(old: Option<Player>, id: &str, m: ModeCfg, seed: u64) -> Player {
@@ -301,7 +375,8 @@ pub fn gauge_scale(c: &Config) -> Vec<C> {
 impl Glow {
     /// After any change of the settings.
     pub fn tune(&mut self, c: &Config) {
-        self.all = if follows_strip(c) {
+        self.lens = None;
+        self.all = if follows_strip(c) || mode_of_everything(c) == AMBIENCE {
             None
         } else {
             self.seed += 1;
@@ -325,8 +400,10 @@ impl Glow {
     /// What the effects and displays of the PC have to know.
     pub fn needs(&self, c: &Config) -> u8 {
         let mut n = self.all.iter().chain(self.own.values()).fold(0, |n, p| n | modes::needs(p.def, &p.vals));
-        if c.glow.before.is_none() {
-            for p in c.glow.parts.iter().filter(|p| p.on) {
+        for p in c.glow.parts.iter().filter(|p| p.on) {
+            if playing(c, p) == AMBIENCE {
+                n |= modes::SCREEN;
+            } else if c.glow.before.is_none() {
                 n |= match p.shows.as_str() {
                     "cpu_temp" => modes::HEAT,
                     "cpu" | "mem" => modes::LOAD,
@@ -362,15 +439,23 @@ impl Glow {
         for p in self.own.values_mut() {
             p.step(lay, inp, dt);
         }
-        let ambience = c.glow.before.is_some();
+        if c.glow.parts.iter().any(|p| p.on && playing(c, p) == AMBIENCE) {
+            self.look_at_screen(c, lay.aspect, inp, dt);
+        }
         let found = find.and_then(|id| c.glow.parts.iter().find(|p| p.id == id));
         let m = ease(self.master);
+        let mut led = 0;
         for (k, p) in c.glow.parts.iter().enumerate() {
             let mut out = std::mem::take(&mut self.parts[k]);
             out.clear();
             out.resize(p.count, BLACK);
             if p.on {
-                if !ambience && !p.shows.is_empty() {
+                if playing(c, p) == AMBIENCE {
+                    // Nothing yet means no picture of the screen has arrived.
+                    for (a, col) in out.iter_mut().zip(self.soft.iter().skip(led)) {
+                        *a = *col;
+                    }
+                } else if !p.shows.is_empty() {
                     self.gauge(c, p, inp, dt, &mut out);
                 } else {
                     let frame = match (self.own.get(&p.id), &self.all) {
@@ -402,6 +487,7 @@ impl Glow {
                 out.iter_mut().for_each(|a| *a = v);
             }
             self.parts[k] = out;
+            led += p.count;
         }
         // Parts on the same wires can only show the same: the one that comes first decides.
         for k in 1..c.glow.parts.len() {
@@ -415,6 +501,25 @@ impl Glow {
                 }
             }
         }
+    }
+
+    /// The side monitors' way of taking colors from the screen, one place per LED.
+    fn look_at_screen(&mut self, c: &Config, aspect: f32, inp: &Inputs, dt: f32) {
+        let scr = &inp.screen;
+        if !scr.ok() {
+            return;
+        }
+        self.bars.update(scr, dt);
+        // The bars were measured on a picture of another size: wait for them to catch up.
+        let fits = self.bars.cur[0] + self.bars.cur[1] < scr.h && self.bars.cur[2] + self.bars.cur[3] < scr.w;
+        let src = side::boil(scr, if fits { self.bars.cur } else { [0; 4] });
+        if self.lens.as_ref().is_none_or(|l| l.1 != aspect) {
+            self.lens = Some((Lens::of_points(&looks(c, aspect), &side::cell_spots(aspect)), aspect));
+        }
+        let Some((lens, _)) = &self.lens else { return };
+        let a = &c.glow.ambience;
+        let to = lens.look(&src, a.vivid.unwrap_or(c.side.vivid) / 100.0 * 1.6, 1.0);
+        glide(&mut self.soft, &to, dt, (a.smooth.unwrap_or(c.side.smooth) / 100.0).powi(2) * 2.0);
     }
 
     fn gauge(&mut self, c: &Config, p: &Part, inp: &Inputs, dt: f32, out: &mut [C]) {
@@ -650,6 +755,7 @@ fn send(d: &Fusion, w: &Wire, old: Option<&Wire>) -> Result<(), ()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modes::Screen;
 
     #[test]
     fn places_go_round_the_screen() {
@@ -717,7 +823,8 @@ mod tests {
         toggle_ambience(&sh);
         {
             let c = sh.cfg.lock().unwrap();
-            assert!(c.mode == "sync" && c.on && c.glow.on && follows_strip(&c));
+            assert!(c.mode == "sync" && c.on && c.glow.on && !follows_strip(&c));
+            assert!(c.glow.parts.iter().all(|p| playing(&c, p) == AMBIENCE));
         }
         assert!(sh.side_called.load(Relaxed) && !sh.side_dismissed.load(Relaxed));
         toggle_ambience(&sh);
@@ -729,6 +836,7 @@ mod tests {
     #[test]
     fn a_change_of_settings_keeps_running_players() {
         let mut c = Config::default();
+        c.mode = "rainbow".into();
         c.glow.parts[0].mode = "fire".into();
         let mut g = Glow::default();
         g.tune(&c);
@@ -736,5 +844,36 @@ mod tests {
         c.glow.together = true;
         g.tune(&c);
         assert!(g.all.is_none() && g.own.len() == 1);
+    }
+
+    #[test]
+    fn the_screen_reaches_the_pc_as_ambience_not_as_the_strip() {
+        // Red on the left half of the screen, blue on the right; the strip itself shows green.
+        let screen = Screen { w: 80, h: 36, px: (0..80 * 36).map(|i| if i % 80 < 40 { C(1.0, 0.0, 0.0) } else { C(0.0, 0.0, 1.0) }).collect() };
+        let inp = Inputs { screen: std::sync::Arc::new(screen), ..Default::default() };
+        let mut c = Config::default();
+        c.mode = "sync".into();
+        c.glow.together = true;
+        c.glow.parts = vec![
+            Part { id: "l".into(), channel: "header1".into(), count: 6, x: 0.1, size: 0.1, ..Default::default() },
+            Part { id: "r".into(), channel: "header2".into(), count: 6, x: 0.9, size: 0.1, ..Default::default() },
+        ];
+        let mut g = Glow::default();
+        g.tune(&c);
+        assert!(g.needs(&c) & modes::SCREEN != 0);
+        let lay = Layout::new(15, 41, 15, 0, true, 2.39);
+        let green = vec![C(0.0, 1.0, 0.0); lay.pts.len()];
+        for _ in 0..200 {
+            g.step(&c, &lay, &green, &inp, 1.0 / 60.0, true, None);
+        }
+        assert!(g.parts[0].iter().all(|a| a.0 > 0.6 && a.1 < 0.2 && a.2 < 0.4), "left is red");
+        assert!(g.parts[1].iter().all(|a| a.2 > 0.6 && a.1 < 0.2 && a.0 < 0.4), "right is blue");
+        // One color for the whole screen: both parts the same.
+        c.glow.ambience.look = "one".into();
+        g.tune(&c);
+        for _ in 0..200 {
+            g.step(&c, &lay, &green, &inp, 1.0 / 60.0, true, None);
+        }
+        assert!((g.parts[0][0].0 - g.parts[1][0].0).abs() < 0.01 && g.parts[0][0].1 < 0.2);
     }
 }

@@ -37,6 +37,9 @@ struct App {
     cap_error: Arc<Mutex<Option<String>>>,
     grids: side::Grids,
     side_at: Instant,
+    pc_at: Instant,
+    /// the colors of the PC the page got last
+    pc_said: String,
     view: String,
     /// what is being brought into the library, how far, and what went wrong
     busy: Arc<Mutex<Option<(String, f32)>>>,
@@ -67,6 +70,10 @@ fn main() {
     sys::glow_key(&cfg.glow.key);
     let sh = Arc::new(Shared { cfg: Mutex::new(cfg), ..Default::default() });
     sh.other_app.store(!sys::find_processes("SyncLight.exe").is_empty(), Relaxed);
+    // The ambience shortcut was on when the program closed: the side monitors are part of it.
+    if sh.cfg.lock().unwrap().glow.before.is_some() {
+        sh.side_called.store(true, Relaxed);
+    }
 
     let strip = Strip::start();
     let pc = glow::Output::start();
@@ -127,7 +134,7 @@ fn main() {
         }
     }));
 
-    let mut app = App { sh, strip, pc, cap_error, grids, side_at: Instant::now(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ready: false, said: String::new(), started: Instant::now() };
+    let mut app = App { sh, strip, pc, cap_error, grids, side_at: Instant::now(), pc_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ready: false, said: String::new(), started: Instant::now() };
     ev.run(move |e, target, flow| {
         match e {
             Event::NewEvents(StartCause::Init) => {
@@ -255,6 +262,8 @@ fn watch(sh: Arc<Shared>) {
                 sh.other_app.store(!sys::find_processes("SyncLight.exe").is_empty(), Relaxed);
                 sh.signalrgb.store(!sys::find_processes("SignalRgb.exe").is_empty(), Relaxed);
                 *sh.ram.lock().unwrap() = sticks.tend(sh.ram_want.load(Relaxed));
+                sh.ram_helper.store(ram::installed(), Relaxed);
+                sh.pawnio.store(ram::pawnio_dll().exists(), Relaxed);
                 sh.trcc.store(["TRCC.exe", "USBLCDNEW.exe"].iter().any(|n| !sys::find_processes(n).is_empty()), Relaxed);
                 let (cpu, mem) = load.read();
                 *sh.cpu_mem.lock().unwrap() = (cpu, mem);
@@ -418,7 +427,7 @@ impl App {
 
     fn pc_state(&self) -> Value {
         json!({ "board": self.pc.state.lock().unwrap().board, "signalrgb": self.sh.signalrgb.load(Relaxed),
-            "ram": *self.sh.ram.lock().unwrap(), "ram_helper": ram::installed(), "pawnio": ram::pawnio_dll().exists(),
+            "ram": *self.sh.ram.lock().unwrap(), "ram_helper": self.sh.ram_helper.load(Relaxed), "pawnio": self.sh.pawnio.load(Relaxed),
             "key_ok": sys::GLOW_KEY_OK.load(Relaxed), "ambience": self.sh.cfg.lock().unwrap().glow.before.is_some() })
     }
 
@@ -507,15 +516,22 @@ impl App {
         if !self.ready || self.win.as_ref().is_none_or(|w| w.is_minimized()) {
             return;
         }
-        let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+        // Thirty times a second, so without the text formatting machinery.
+        let hex = |b: &[u8]| {
+            const DIGIT: &[u8; 16] = b"0123456789abcdef";
+            b.iter().flat_map(|x| [DIGIT[(x >> 4) as usize] as char, DIGIT[(x & 15) as usize] as char]).collect::<String>()
+        };
         let f = hex(&self.sh.preview.lock().unwrap());
         if !f.is_empty() {
             self.js("frame", &json!(f));
         }
-        if self.sh.glow_view.load(Relaxed) {
+        // The picture of the PC: twenty times a second is plenty, and only if it changed.
+        if self.sh.glow_view.load(Relaxed) && self.pc_at.elapsed() > Duration::from_millis(45) {
+            self.pc_at = Instant::now();
             let p = hex(&self.sh.glow_preview.lock().unwrap());
-            if !p.is_empty() {
+            if !p.is_empty() && p != self.pc_said {
                 self.js("pc", &json!(p));
+                self.pc_said = p;
             }
         }
         let t = std::mem::take(&mut *self.sh.thumbs.lock().unwrap());
@@ -724,6 +740,7 @@ impl App {
             }
             "view" => {
                 self.view = text("v");
+                self.pc_said.clear();
                 sh.glow_view.store(self.view == "glow" || self.view == "home", Relaxed);
                 sh.side_view.store(self.view == "side" || self.view == "home", Relaxed);
                 sh.frost_view.store(self.view == "frost" || self.view == "home", Relaxed);

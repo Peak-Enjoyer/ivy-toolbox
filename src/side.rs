@@ -55,11 +55,11 @@ pub struct Grid {
 pub type Grids = Arc<Mutex<HashMap<String, Grid>>>;
 
 // The main monitor is boiled down to this many cells first.
-const SW: usize = 40;
-const SH: usize = 18;
+pub(crate) const SW: usize = 40;
+pub(crate) const SH: usize = 18;
 
 /// The part of the screen inside the black bars, in SW x SH cells (as light, plus a weight).
-fn boil(s: &Screen, bars: [usize; 4]) -> Vec<(C, f32)> {
+pub(crate) fn boil(s: &Screen, bars: [usize; 4]) -> Vec<(C, f32)> {
     let (x0, y0) = (bars[2], bars[0]);
     let (w, h) = (s.w - bars[2] - bars[3], s.h - bars[0] - bars[1]);
     let mut out = Vec::with_capacity(SW * SH);
@@ -85,7 +85,7 @@ fn boil(s: &Screen, bars: [usize; 4]) -> Vec<(C, f32)> {
 }
 
 /// Where the cells of the boiled-down picture are, in heights of the main monitor.
-fn cell_spots(aspect: f32) -> Vec<(f32, f32)> {
+pub(crate) fn cell_spots(aspect: f32) -> Vec<(f32, f32)> {
     (0..SW * SH).map(|k| (((k % SW) as f32 + 0.5) / SW as f32 * aspect, ((k / SW) as f32 + 0.5) / SH as f32)).collect()
 }
 
@@ -96,6 +96,26 @@ pub struct Lens {
     /// how many spots it was made for
     spots: usize,
     cells: Vec<(Vec<(u16, f32)>, f32)>,
+}
+
+/// The spots a place looks at, the nearest counting most, and their shares.
+fn gather(at: (f32, f32), blur: f32, spots: &[(f32, f32)]) -> Vec<(u16, f32)> {
+    let far = |s: &(f32, f32)| ((s.0 - at.0).powi(2) + (s.1 - at.1).powi(2)) / (2.0 * blur * blur);
+    // Measured against the nearest spot, so there is always something to look at.
+    let near = spots.iter().map(far).fold(f32::MAX, f32::min);
+    let mut list = vec![];
+    let mut sum = 0.0f32;
+    for (i, s) in spots.iter().enumerate() {
+        let k = (near - far(s)).exp();
+        if k > 0.01 {
+            list.push((i as u16, k));
+            sum += k;
+        }
+    }
+    for l in &mut list {
+        l.1 /= sum;
+    }
+    list
 }
 
 impl Lens {
@@ -124,28 +144,18 @@ impl Lens {
                         ((q.0 + dx * k, q.1 + dy * k), blur, 1.0 / (1.0 + (d / reach).powi(2)))
                     }
                 };
-                let far = |s: &(f32, f32)| ((s.0 - at.0).powi(2) + (s.1 - at.1).powi(2)) / (2.0 * blur * blur);
-                // Measured against the nearest spot, so there is always something to look at.
-                let near = spots.iter().map(far).fold(f32::MAX, f32::min);
-                let mut list = vec![];
-                let mut sum = 0.0f32;
-                for (i, s) in spots.iter().enumerate() {
-                    let k = (near - far(s)).exp();
-                    if k > 0.01 {
-                        list.push((i as u16, k));
-                        sum += k;
-                    }
-                }
-                for l in &mut list {
-                    l.1 /= sum;
-                }
-                cells.push((list, bright));
+                cells.push((gather(at, blur, spots), bright));
             }
         }
         Lens { w, h, spots: spots.len(), cells }
     }
 
-    fn look(&self, src: &[(C, f32)], vivid: f32, gain: f32) -> Vec<C> {
+    /// The same soft look for single lights: each one says where it looks and how blurred.
+    pub(crate) fn of_points(points: &[((f32, f32), f32)], spots: &[(f32, f32)]) -> Lens {
+        Lens { w: points.len(), h: 1, spots: spots.len(), cells: points.iter().map(|&(at, blur)| (gather(at, blur, spots), 1.0)).collect() }
+    }
+
+    pub(crate) fn look(&self, src: &[(C, f32)], vivid: f32, gain: f32) -> Vec<C> {
         self.cells
             .iter()
             .map(|(list, bright)| {
@@ -202,7 +212,8 @@ pub fn run(sh: Arc<Shared>, latest: Arc<Mutex<Arc<Screen>>>, grids: Grids) {
             if new.style != cfg.style || new.spread != cfg.spread || new.style == "strip" {
                 lenses.clear();
             }
-            if new.when != cfg.when {
+            // Not on the first look: the program may have started with the ambience already on.
+            if rev != u64::MAX && new.when != cfg.when {
                 sh.side_dismissed.store(false, Relaxed);
                 sh.side_called.store(false, Relaxed);
             }

@@ -75,6 +75,9 @@ pub struct Shared {
     /// the RAM lights are on, so their helper should run
     pub ram_want: AtomicBool,
     pub ram: Mutex<Option<crate::ram::Report>>,
+    /// looked up once a second: the RAM helper is set up, and its driver is there
+    pub ram_helper: AtomicBool,
+    pub pawnio: AtomicBool,
 }
 
 impl Shared {

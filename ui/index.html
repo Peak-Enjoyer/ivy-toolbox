@@ -223,7 +223,6 @@ body[data-view=glow] :is(#stage, #work) { display: none; }
 #pcmain { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--wall); }
 #pcstage { flex: 1; position: relative; min-height: 0; overflow: hidden; }
 #pcstage canvas { position: absolute; left: 0; top: 0; }
-#pchalo { filter: blur(18px) saturate(1.3); mix-blend-mode: screen; pointer-events: none; }
 #pcdraw { touch-action: none; cursor: pointer; }
 #pcmon { position: absolute; right: 14px; top: 14px; width: 176px; height: 92px; border: 0; background: none; padding: 0; }
 #pcmon canvas { position: absolute; inset: 0; }
@@ -279,7 +278,7 @@ body.set #left, body.set #side { display: none; }
 </section>
 <section id="pc">
   <div id="pcmain">
-    <div id="pcstage"><canvas id="pchalo"></canvas><canvas id="pcdraw" aria-label="Your PC"></canvas><button id="pcmon" title="The monitor strip belongs to IVY Light"><canvas></canvas></button></div>
+    <div id="pcstage"><canvas id="pcdraw" aria-label="Your PC"></canvas><button id="pcmon" title="The monitor strip belongs to IVY Light"><canvas></canvas></button></div>
     <div id="pcnote" role="alert"><span></span><button class="btn main"></button></div>
     <div id="pcchips" role="tablist"></div>
   </div>
@@ -568,10 +567,12 @@ const KINDS = [["fan", "Fan"], ["pump", "Cooler pump"], ["strip", "Light strip"]
 const SHOWS = [["", "The effect"], ["cpu_temp", "CPU temperature"], ["cpu", "CPU usage"], ["gpu_temp", "GPU temperature"], ["gpu", "GPU usage"], ["mem", "Memory in use"], ["vram", "Video memory in use"]];
 let chosen = null, pcf = null, pcDrag = null;
 const saveGlow = push => send("glow", { v: G(), push: !!push });
-const followsStrip = () => PC().ambience || G().together && mode(S.cfg.mode).group !== "Original";
-const everyMode = () => followsStrip() ? mode(S.cfg.mode) : mode(G().mode);
-// The settings an effect has on the PC. Screen Sync is always set up like the strip's.
-const pcSettings = id => (!followsStrip() && id !== "sync" && G().modes[id]) || S.cfg.modes[id] || { vals: {}, colors: [] };
+// The screen is the exception: the PC shows its ambience, never the strip's edge colors.
+const followsStrip = () => !PC().ambience && G().together && mode(S.cfg.mode).group !== "Original" && S.cfg.mode !== "sync";
+const everyMode = () => PC().ambience ? mode("sync") : G().together && mode(S.cfg.mode).group !== "Original" ? mode(S.cfg.mode) : mode(G().mode);
+const pcName = m => m.id === "sync" ? "Screen Ambience" : m.name;
+// The settings an effect has on the PC.
+const pcSettings = id => (!followsStrip() && G().modes[id]) || S.cfg.modes[id] || { vals: {}, colors: [] };
 // How many parts before this one share an LED with it.
 const sharedWith = p => G().parts.filter(o => o !== p && o.channel === p.channel && o.first < p.first + p.count && p.first < o.first + o.count);
 
@@ -581,7 +582,7 @@ function pcWords() {
   if (p.signalrgb) return [false, "SignalRGB has the lights"];
   if (p.ambience) return [true, "Ambience on"];
   if (!p.board) return [false, "Lighting controller not found"];
-  return [true, c.together ? "Same as the light strip" : mode(c.mode).name];
+  return [true, followsStrip() ? "Same as the light strip" : pcName(everyMode())];
 }
 function colorEditor(list, min, max, onChange) {
   const wrap = el("div");
@@ -604,7 +605,7 @@ const field = (label, list, now, on) => { const s = el("select", {}, ...list.map
 function effectList(first) {
   const groups = [...new Set(S.modes.map(m => m.group))].filter(g => g !== "Original");
   return (now, on) => {
-    const s = el("select", {}, ...(first ? [el("option", { value: "", selected: !now }, first)] : []), ...groups.map(g => el("optgroup", { label: g }, ...S.modes.filter(m => m.group === g && m.id !== "paint").map(m => el("option", { value: m.id, selected: m.id === now }, m.name)))));
+    const s = el("select", {}, ...(first ? [el("option", { value: "", selected: !now }, first)] : []), ...groups.map(g => el("optgroup", { label: g }, ...S.modes.filter(m => m.group === g && m.id !== "paint").map(m => el("option", { value: m.id, selected: m.id === now }, pcName(m))))));
     s.onchange = () => on(s.value);
     return el("label", { className: "field" }, "Effect", s);
   };
@@ -615,22 +616,30 @@ function drawPcSide() {
   box.replaceChildren(...(p ? partKnobs(p) : allKnobs()));
   box.scrollTop = y;
 }
+// How the PC shows the screen. The sliders start where the side monitors have theirs.
+function screenKnobs() {
+  const a = G().ambience, pc = v => Math.round(v) + "%";
+  const own = (key, label) => slider(label, 0, 100, Math.round(a[key] ?? S.cfg.side[key]), pc, v => { a[key] = v; saveGlow(); });
+  const looks = [["picture", "Soft picture of the screen"], ["one", "One color of the whole screen"], ["left", "Carries on from the left side"], ["right", "Carries on from the right side"]];
+  return [field("Look", looks, a.look, v => { a.look = v; saveGlow(); drawPcSide(); }), ...(a.look === "one" ? [] : [own("spread", "Softness")]), own("vivid", "Color boost"), own("smooth", "Calm")];
+}
 function allKnobs() {
   const c = G(), st = PC(), follow = followsStrip(), m = everyMode(), kids = [];
   const pc = v => Math.round(v) + "%";
   kids.push(el("div", { className: "head" }, el("h2", {}, "Everything")));
   kids.push(flip("PC lights", c.on, v => { c.on = v; saveGlow(); drawPcSide(); }));
   kids.push(slider("Brightness", 1, 100, Math.round(c.bright), pc, v => { c.bright = v; saveGlow(); }));
-  kids.push(flip("Strip and PC as one", c.together, v => { c.together = v; saveGlow(true); }, "The PC shows the same effect as your light strip."));
-  if (st.ambience) kids.push(el("p", { className: "hint" }, "The ambience shortcut is on, so everything follows Screen Sync. Press it again to get your own settings back."));
+  kids.push(flip("Strip and PC as one", c.together, v => { c.together = v; saveGlow(true); }, "The PC shows the same effect as your light strip. For the screen, it shows the ambience and not the strip's edge colors."));
+  if (st.ambience) kids.push(el("p", { className: "hint" }, "The ambience shortcut is on, so the PC shows the screen's ambience. Press it again to get your own settings back."));
   else kids.push(effectList()(m.id, id => {
     if (c.together) { S.cfg.mode = id; send("mode", { id }); } else { c.mode = id; saveGlow(); }
     drawPcSide();
   }));
   // The effect's own settings: shared with the strip, or kept for the PC.
-  const cfg = () => follow || m.id === "sync" ? mcfg(m.id) : (c.modes[m.id] ||= structuredClone(S.cfg.modes[m.id] || { vals: {}, colors: [] }));
-  const put = (key, v) => { cfg().vals[key] = v; if (follow || m.id === "sync") send("val", { id: m.id, key, v }); else saveGlow(); };
-  if (!st.ambience) {
+  const cfg = () => follow ? mcfg(m.id) : (c.modes[m.id] ||= structuredClone(S.cfg.modes[m.id] || { vals: {}, colors: [] }));
+  const put = (key, v) => { cfg().vals[key] = v; if (follow) send("val", { id: m.id, key, v }); else saveGlow(); };
+  if (m.id === "sync") kids.push(...screenKnobs());
+  else {
     for (const q of m.params) {
       const v = pcSettings(m.id).vals[q.key] ?? q.def;
       if (q.kind === "choice") kids.push(field(q.label, q.list.map((t, i) => [String(i), t]), String(v), x => put(q.key, +x)));
@@ -640,14 +649,14 @@ function allKnobs() {
     if (m.colors.length && m.id !== "load") {
       const own = pcSettings(m.id).colors, list = [...(own.length ? own : m.colors)];
       const [min, max] = HOW_MANY[m.id] || [1, 8];
-      kids.push(el("h3", {}, "Colors"), colorEditor(list, min, max, l => { cfg().colors = [...l]; if (follow || m.id === "sync") send("colors", { id: m.id, list: l }); else saveGlow(); }));
+      kids.push(el("h3", {}, "Colors"), colorEditor(list, min, max, l => { cfg().colors = [...l]; if (follow) send("colors", { id: m.id, list: l }); else saveGlow(); }));
     }
   }
   kids.push(flip("Reverse direction", c.flip, v => { c.flip = v; saveGlow(); }));
 
   kids.push(el("h3", {}, "All the ambience at once"));
   const nice = k => k.split("+").join(" + ");
-  kids.push(keyRow(c.key, "glow_key", k => c.key = k, st.key_ok === false ? "Another program already uses this one. Click to pick another." : "Side monitors, Screen Sync on the strip and on the PC. Press again: back as before."));
+  kids.push(keyRow(c.key, "glow_key", k => c.key = k, st.key_ok === false ? "Another program already uses this one. Click to pick another." : "Side monitors, Screen Sync on the strip, screen ambience on the PC. Press again: back as before."));
   kids.push(button(st.ambience ? "Back to how it was" : "Try it: " + nice(c.key), () => send("glow_ambience"), st.ambience ? "btn main" : "btn"));
 
   kids.push(el("h3", {}, "Temperature and load colors"), el("p", { className: "hint", style: "margin-top:0" }, "For parts that show a temperature or load. Click a part to choose what it shows."));
@@ -684,6 +693,7 @@ function partKnobs(p) {
   if (!p.shows) {
     kids.push(effectList("Same as everything")(p.mode, id => { p.mode = id; saveGlow(); drawPcSide(); }));
     const m = p.mode ? mode(p.mode) : everyMode();
+    if (m.id !== "sync") {
     kids.push(flip("Own colors", p.colors.length > 0, on => { p.colors = on ? [...(pcSettings(m.id).colors.length ? pcSettings(m.id).colors : m.colors.length ? m.colors : ["#7a3cff"])] : []; saveGlow(); drawPcSide(); }));
     if (p.colors.length) kids.push(colorEditor(p.colors, 1, 8, () => saveGlow()));
     if (m.params.some(q => q.key === "speed")) {
@@ -691,6 +701,7 @@ function partKnobs(p) {
       if (p.speed != null) kids.push(slider("Speed", 0, 100, Math.round(p.speed), pc, v => { p.speed = v; saveGlow(); }));
     }
     kids.push(flip("Shows the whole effect by itself", p.alone, v => { p.alone = v; saveGlow(); }, "Instead of its place in the whole picture."));
+    }
   }
   kids.push(flip("Reverse direction", p.flip, v => { p.flip = v; saveGlow(); }));
   kids.push(button("Find it: blink this part", () => send("glow_find", { id: p.id }), "btn"));
@@ -742,18 +753,21 @@ function drawPcChips() {
 const pcBox = () => { const s = $("#pcstage"), W = s.clientWidth, H = s.clientHeight, w = Math.min(W - 40, (H - 40) * 1.6), h = w / 1.6; return { W, H, x: (W - w) / 2, y: (H - h) / 2, w, h }; };
 function sizePc() {
   const b = pcBox(), d = window.devicePixelRatio || 1;
-  for (const [id, k] of [["#pcdraw", d], ["#pchalo", .5]]) { const c = $(id); c.width = b.W * k; c.height = b.H * k; c.style.width = b.W + "px"; c.style.height = b.H + "px"; c.getContext("2d").setTransform(k, 0, 0, k, 0, 0); }
+  for (const [id, k] of [["#pcdraw", d]]) { const c = $(id); c.width = b.W * k; c.height = b.H * k; c.style.width = b.W + "px"; c.style.height = b.H + "px"; c.getContext("2d").setTransform(k, 0, 0, k, 0, 0); }
 }
-function drawPc() {
-  if (view !== "glow" || !S) return;
-  const b = pcBox(), c = $("#pcdraw").getContext("2d"), halo = $("#pchalo").getContext("2d"), cols = pcColors(), spots = S.spots || [];
-  if ($("#pcdraw").style.width !== b.W + "px") return sizePc(), drawPc();
-  c.clearRect(0, 0, b.W, b.H); halo.clearRect(0, 0, b.W, b.H);
+// The case, the parts and their names only change when you change them, so they are
+// drawn once and copied; every picture after that is just the LEDs.
+let pcBack = document.createElement("canvas"), pcBackKey = "", pcTinted = 0;
+const ledsOf = (b, k) => (S.spots[k] || []).map(([x, y]) => [b.x + x * b.w, b.y + y * b.h]);
+const ledSize = at => Math.max(2.2, Math.min(6, (at.length > 1 ? Math.hypot(at[1][0] - at[0][0], at[1][1] - at[0][1]) : 14) * .42));
+function drawPcBack(b, d) {
+  pcBack.width = b.W * d; pcBack.height = b.H * d;
+  const c = pcBack.getContext("2d"); c.setTransform(d, 0, 0, d, 0, 0);
   const round = (x, y, w, h, r) => { c.beginPath(); c.roundRect(x, y, w, h, r); };
   round(b.x, b.y, b.w, b.h, 18); c.fillStyle = "#0c0d0f"; c.fill(); c.strokeStyle = "#2c2e33"; c.lineWidth = 1.5; c.stroke();
   G().parts.forEach((p, k) => {
-    const s = spots[k]; if (!s || s.length !== p.count) return;
-    const at = s.map(([x, y]) => [b.x + x * b.w, b.y + y * b.h]), mx = b.x + p.x * b.w, my = b.y + p.y * b.h, len = p.size * b.w, sel = chosen === k;
+    const at = ledsOf(b, k); if (at.length !== p.count) return;
+    const mx = b.x + p.x * b.w, my = b.y + p.y * b.h, len = p.size * b.w, sel = chosen === k;
     c.save(); c.translate(mx, my); c.rotate(p.turn * Math.PI / 180);
     c.fillStyle = "#17181b"; c.strokeStyle = sel ? "#f1f1ee" : "#34373d"; c.lineWidth = sel ? 2 : 1;
     if (p.kind === "fan" || p.kind === "pump") {
@@ -764,17 +778,31 @@ function drawPc() {
       round(-len / 2 - 8, -t / 2 - (p.kind === "gpu" ? 4 : 0), len + 16, t + (p.kind === "gpu" ? 8 : 0), 7); c.fill(); c.stroke();
     }
     c.restore();
-    const n = at.length, gap = n > 1 ? Math.hypot(at[1][0] - at[0][0], at[1][1] - at[0][1]) : 14, r = Math.max(2.2, Math.min(6, gap * .42));
-    at.forEach(([x, y], i) => {
-      c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = cols[k][i]; c.fill();
-      halo.fillStyle = cols[k][i]; halo.beginPath(); halo.arc(x, y, r * 3.2, 0, 7); halo.fill();
-    });
     c.fillStyle = sel ? "#f1f1ee" : "#a9abb1"; c.font = "12px Segoe UI"; c.textAlign = "center";
     const low = Math.max(...at.map(q => q[1]));
     c.fillText(p.name, mx, Math.min(b.y + b.h - 6, low + (p.kind === "gpu" ? 40 : 24)));
-    const dot = $("#pcdot" + k); if (dot) dot.style.background = cols[k][Math.floor(n / 2)];
   });
-  drawMonitor();
+}
+function drawPc() {
+  if (view !== "glow" || !S || !S.spots) return;
+  const b = pcBox(), cv = $("#pcdraw"), d = window.devicePixelRatio || 1;
+  if (cv.style.width !== b.W + "px" || cv.style.height !== b.H + "px") sizePc();
+  const key = JSON.stringify([b.W, b.H, d, chosen, G().parts.map(p => [p.x, p.y, p.size, p.turn, p.kind, p.name, p.count])]);
+  if (key !== pcBackKey) { pcBackKey = key; drawPcBack(b, d); }
+  const c = cv.getContext("2d"), cols = pcColors(), now = performance.now(), tint = now - pcTinted > 200;
+  if (tint) pcTinted = now;
+  c.clearRect(0, 0, b.W, b.H); c.drawImage(pcBack, 0, 0, b.W, b.H);
+  G().parts.forEach((p, k) => {
+    const at = ledsOf(b, k); if (at.length !== p.count) return;
+    const r = ledSize(at);
+    at.forEach(([x, y], i) => {
+      c.fillStyle = cols[k][i];
+      c.globalAlpha = .16; c.beginPath(); c.arc(x, y, r * 2.4, 0, 7); c.fill();
+      c.globalAlpha = 1; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill();
+    });
+    // The dots on the buttons need not keep up with the LEDs.
+    const dot = tint && $("#pcdot" + k); if (dot) dot.style.background = cols[k][at.length >> 1];
+  });
 }
 function drawMonitor() {
   const cv = $("#pcmon canvas"), W = cv.parentElement.clientWidth, H = cv.parentElement.clientHeight; if (!W) return;
@@ -805,7 +833,7 @@ function pcNote() {
 function drawGlowPage() {
   if (!S) return;
   if (chosen != null && !G().parts[chosen]) chosen = null;
-  drawPcChips(); drawPcSide(); pcNote(); sizePc(); drawPc();
+  pcTinted = 0; drawPcChips(); drawPcSide(); pcNote(); sizePc(); drawPc(); drawMonitor();
 }
 { // Click a part to choose it, drag to move it.
   const cv = $("#pcdraw");
@@ -1134,7 +1162,7 @@ window.ivy = {
   strip(s) { if (!S) return; const was = S.strip || {}; S.strip = s; if (view === "home") return drawHome(); if (view === "glow") { const a = was.pc || {}, b = s.pc || {}; pcNote(); if (a.ambience !== b.ambience || a.ram_helper !== b.ram_helper || a.pawnio !== b.pawnio || a.key_ok !== b.key_ok || JSON.stringify((a.ram || {}).leds) !== JSON.stringify((b.ram || {}).leds)) drawPcSide(); return; } drawTop(); drawDeg(); keyNote(); if (["temp", "load"].includes(S.cfg.mode) && was.heat !== s.heat) drawSide(); if (tab === SIDE && (was.side !== s.side || was.away !== s.away)) drawDesk(); },
   side(o) { for (const n in o) { const cv = maps[n]; if (!cv) continue; const [w, h, hx] = o[n], p = bytes(hx); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     const im = new ImageData(w, h); for (let i = 0; i < w * h; i++) { im.data.set(p.subarray(i * 3, i * 3 + 3), i * 4); im.data[i * 4 + 3] = 255; } cv.getContext("2d").putImageData(im, 0, 0); } },
-  frame(s) { frame = bytes(s); if (view === "light") drawGlow(); else if (view === "home" && S) drawHomeGlow(); },
+  frame(s) { frame = bytes(s); if (view === "light") drawGlow(); else if (view === "home" && S) drawHomeGlow(); else if (view === "glow" && S) drawMonitor(); },
   thumbs(o) { for (const id in o) if (thumbs[id]) drawThumb(thumbs[id], bytes(o[id])); },
 };
 addEventListener("resize", () => { if (S && view === "home") return drawHome(); if (view === "frost") return; if (view === "glow") { if (S) { sizePc(); drawPc(); } return; } place(); if (S && tab === SIDE) drawDesk(); });
