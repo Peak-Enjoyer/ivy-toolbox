@@ -1,14 +1,59 @@
 {
-  "mode": "lava",
+  "mode": "load",
   "on": true,
   "brightness": 100.0,
   "modes": {
+    "load": {
+      "vals": {
+        "fill": 0.0,
+        "heat": 1.0,
+        "gred": 75.0,
+        "left": 1.0,
+        "right": 1.0,
+        "ggreen": 50.0,
+        "cred": 85.0,
+        "base": 0.0
+      },
+      "colors": [
+        "#ff0000",
+        "#ff0000",
+        "#1eff00",
+        "#ffd500",
+        "#ff1f3d"
+      ]
+    },
+    "drift": {
+      "vals": {
+        "speed": 100.0,
+        "blend": 100.0
+      },
+      "colors": [
+        "#7b42ff",
+        "#619eff"
+      ]
+    },
+    "solid": {
+      "vals": {},
+      "colors": [
+        "#0300ff"
+      ]
+    },
     "aurora": {
       "vals": {},
       "colors": [
         "#ff2bd6",
         "#7a3cff",
         "#00c8ff"
+      ]
+    },
+    "spin": {
+      "vals": {
+        "base": 53.0,
+        "speed": 27.0,
+        "tail": 29.0
+      },
+      "colors": [
+        "#9742ff"
       ]
     },
     "sync": {
@@ -18,39 +63,6 @@
         "vivid": 20.0
       },
       "colors": []
-    },
-    "solid": {
-      "vals": {},
-      "colors": [
-        "#0300ff"
-      ]
-    },
-    "gradient": {
-      "vals": {
-        "flow": 42.0
-      },
-      "colors": [
-        "#ffa200",
-        "#eb7100"
-      ]
-    },
-    "load": {
-      "vals": {
-        "cred": 85.0,
-        "base": 0.0,
-        "heat": 0.0,
-        "left": 0.0,
-        "right": 1.0,
-        "ggreen": 50.0,
-        "gred": 75.0
-      },
-      "colors": [
-        "#ff0000",
-        "#ff0000",
-        "#00c6e0",
-        "#ffd500",
-        "#ff1f3d"
-      ]
     },
     "temp": {
       "vals": {
@@ -64,33 +76,13 @@
         "#8000ff"
       ]
     },
-    "spin": {
+    "gradient": {
       "vals": {
-        "speed": 27.0,
-        "tail": 29.0,
-        "base": 53.0
+        "flow": 42.0
       },
       "colors": [
-        "#9742ff"
-      ]
-    },
-    "lava": {
-      "vals": {
-        "speed": 100.0
-      },
-      "colors": [
-        "#ff7b00",
-        "#ffd500"
-      ]
-    },
-    "drift": {
-      "vals": {
-        "blend": 100.0,
-        "speed": 100.0
-      },
-      "colors": [
-        "#7b42ff",
-        "#619eff"
+        "#9752ff",
+        "#8785ff"
       ]
     }
   },
@@ -194,58 +186,18 @@
   "max_segs": 254,
   "side": {
     "when": "off",
-    "style": "flow",
+    "style": "strip",
     "skip": [],
     "brightness": 50.0,
     "vivid": 40.0,
-    "smooth": 50.0,
-    "spread": 100.0,
+    "smooth": 35.0,
+    "spread": 15.0,
     "key": "Alt+W"
   },
   "frost": {
     "on": true,
-    "item": "ivy:claude-spark",
+    "item": "screen:heat",
     "looks": {
-      "ivy:claude-coder": {
-        "zoom": 1.0,
-        "x": 0.0,
-        "y": 0.0,
-        "turn": 0,
-        "mirror": false,
-        "flip": false,
-        "ends": "auto",
-        "speed": 1.0
-      },
-      "ivy:fire": {
-        "zoom": 1.0,
-        "x": 0.0,
-        "y": 0.0,
-        "turn": 0,
-        "mirror": false,
-        "flip": false,
-        "ends": "auto",
-        "speed": 1.0
-      },
-      "mine:Capture d_écran 2026-12-31 155252": {
-        "zoom": 1.0,
-        "x": 0.0,
-        "y": 0.0,
-        "turn": 0,
-        "mirror": false,
-        "flip": false,
-        "ends": "auto",
-        "speed": 1.0
-      },
-      "mine:TOS1": {
-        "zoom": 1.0,
-        "x": 0.0,
-        "y": 0.0,
-        "turn": 0,
-        "mirror": false,
-        "flip": false,
-        "ends": "auto",
-        "speed": 1.0
-      },
       "ivy:frost": {
         "zoom": 1.0,
         "x": 0.0,
@@ -256,67 +208,7 @@
         "ends": "auto",
         "speed": 1.0
       },
-      "ivy:liquid": {
-        "zoom": 1.0,
-        "x": 0.0,
-        "y": 0.0,
-        "turn": 0,
-        "mirror": false,
-        "flip": false,
-        "ends": "auto",
-        "speed": 1.0
-      },
-      "mine:TRIXIE1": {
-        "zoom": 1.0,
-        "x": 0.0,
-        "y": 0.0,
-        "turn": 0,
-        "mirror": false,
-        "flip": false,
-        "ends": "auto",
-        "speed": 1.0
-      },
-      "ivy:claude-spark": {
-        "zoom": 1.0,
-        "x": 0.0,
-        "y": 0.0,
-        "turn": 0,
-        "mirror": false,
-        "flip": false,
-        "ends": "auto",
-        "speed": 1.0
-      },
-      "screen:ambience": {
-        "zoom": 1.0,
-        "x": -0.9209314,
-        "y": -0.17661698,
-        "turn": 0,
-        "mirror": false,
-        "flip": false,
-        "ends": "auto",
-        "speed": 1.0
-      },
-      "ivy:ivy": {
-        "zoom": 1.0,
-        "x": 0.0,
-        "y": 0.0,
-        "turn": 0,
-        "mirror": false,
-        "flip": false,
-        "ends": "auto",
-        "speed": 1.0
-      },
-      "ivy:ridges": {
-        "zoom": 1.0,
-        "x": 0.0,
-        "y": 0.0,
-        "turn": 0,
-        "mirror": false,
-        "flip": false,
-        "ends": "auto",
-        "speed": 1.0
-      },
-      "mine:TRIXIE5": {
+      "ivy:claude-coder": {
         "zoom": 1.0,
         "x": 0.0,
         "y": 0.0,
@@ -336,7 +228,67 @@
         "ends": "auto",
         "speed": 1.0
       },
-      "mine:REM3": {
+      "ivy:liquid": {
+        "zoom": 1.0,
+        "x": 0.0,
+        "y": 0.0,
+        "turn": 0,
+        "mirror": false,
+        "flip": false,
+        "ends": "auto",
+        "speed": 1.0
+      },
+      "mine:TRIXIE5": {
+        "zoom": 1.0,
+        "x": 0.0,
+        "y": 0.0,
+        "turn": 0,
+        "mirror": false,
+        "flip": false,
+        "ends": "auto",
+        "speed": 1.0
+      },
+      "ivy:ridges": {
+        "zoom": 1.0,
+        "x": 0.0,
+        "y": 0.0,
+        "turn": 0,
+        "mirror": false,
+        "flip": false,
+        "ends": "auto",
+        "speed": 1.0
+      },
+      "screen:ambience": {
+        "zoom": 1.0,
+        "x": -0.9209314,
+        "y": -0.17661698,
+        "turn": 0,
+        "mirror": false,
+        "flip": false,
+        "ends": "auto",
+        "speed": 1.0
+      },
+      "ivy:fire": {
+        "zoom": 1.0,
+        "x": 0.0,
+        "y": 0.0,
+        "turn": 0,
+        "mirror": false,
+        "flip": false,
+        "ends": "auto",
+        "speed": 1.0
+      },
+      "ivy:ivy": {
+        "zoom": 1.0,
+        "x": 0.0,
+        "y": 0.0,
+        "turn": 0,
+        "mirror": false,
+        "flip": false,
+        "ends": "auto",
+        "speed": 1.0
+      },
+      "ivy:claude-spark": {
         "zoom": 1.0,
         "x": 0.0,
         "y": 0.0,
@@ -489,27 +441,10 @@
   },
   "glow": {
     "on": true,
-    "bright": 100.0,
-    "together": false,
+    "bright": 53.0,
+    "together": true,
     "mode": "spin",
     "modes": {
-      "spin": {
-        "vals": {
-          "base": 55.0,
-          "tail": 100.0,
-          "speed": 40.0
-        },
-        "colors": [
-          "#ff7b00"
-        ]
-      },
-      "lava": {
-        "vals": {},
-        "colors": [
-          "#ff7b00",
-          "#ffbb00"
-        ]
-      },
       "aurora": {
         "vals": {},
         "colors": [
@@ -659,33 +594,30 @@
       "GRB"
     ],
     "gauge": {
-      "vals": {
-        "cgreen": 42.0
-      },
-      "colors": [
-        "#00ff33",
-        "#ffd500",
-        "#ff0022"
-      ]
+      "vals": {},
+      "colors": []
     },
     "load": {
       "look": "parts",
       "all": "cpu_temp",
-      "shows": {}
+      "shows": {
+        "cooler": "cpu_temp",
+        "fans": "cpu_temp"
+      }
     },
     "key": "Alt+C",
     "before": null,
     "their_start": null
   },
   "halo": {
-    "link": false,
+    "link": true,
     "on": false,
     "look": {
       "effect": "still",
       "colors": [
-        "#0005ff"
+        "#ff0000"
       ],
-      "bright": 49.0,
+      "bright": 100.0,
       "speed": 30.0,
       "minutes": 20.0
     },
@@ -705,9 +637,534 @@
     "address": "AA2A88009A1C",
     "name": "QHM-9A1C"
   },
+  "gear": {
+    "mouse": true,
+    "profile": 0,
+    "profiles": [
+      {
+        "name": "Profile1",
+        "app": "",
+        "stages": [
+          {
+            "dpi": 5000,
+            "color": "#ff0000"
+          },
+          {
+            "dpi": 600,
+            "color": "#00ff00"
+          }
+        ],
+        "stage": 0,
+        "buttons": [
+          {
+            "press": {
+              "id": "left",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "double": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "hold": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            }
+          },
+          {
+            "press": {
+              "id": "right",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "double": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "hold": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            }
+          },
+          {
+            "press": {
+              "id": "middle",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "double": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "hold": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            }
+          },
+          {
+            "press": {
+              "id": "mine",
+              "arg": "0",
+              "every": 50,
+              "times": 0
+            },
+            "double": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "hold": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            }
+          },
+          {
+            "press": {
+              "id": "preset",
+              "arg": "screen",
+              "every": 50,
+              "times": 0
+            },
+            "double": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "hold": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            }
+          },
+          {
+            "press": {
+              "id": "play",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "double": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "hold": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            }
+          }
+        ],
+        "rate": 1000,
+        "lift": 2,
+        "debounce": 12,
+        "sleep": 6,
+        "dark": false,
+        "wake": true
+      },
+      {
+        "name": "Profile2",
+        "app": "",
+        "stages": [
+          {
+            "dpi": 800,
+            "color": "#ff0000"
+          },
+          {
+            "dpi": 1600,
+            "color": "#0000ff"
+          },
+          {
+            "dpi": 2400,
+            "color": "#00ff00"
+          },
+          {
+            "dpi": 3200,
+            "color": "#ffff00"
+          },
+          {
+            "dpi": 6400,
+            "color": "#00ffff"
+          },
+          {
+            "dpi": 10000,
+            "color": "#ff00ff"
+          }
+        ],
+        "stage": 1,
+        "buttons": [
+          {
+            "press": {
+              "id": "left",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "double": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "hold": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            }
+          },
+          {
+            "press": {
+              "id": "right",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "double": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "hold": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            }
+          },
+          {
+            "press": {
+              "id": "middle",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "double": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "hold": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            }
+          },
+          {
+            "press": {
+              "id": "forward",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "double": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "hold": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            }
+          },
+          {
+            "press": {
+              "id": "back",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "double": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "hold": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            }
+          },
+          {
+            "press": {
+              "id": "dpi_loop",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "double": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "hold": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            }
+          }
+        ],
+        "rate": 500,
+        "lift": 2,
+        "debounce": 12,
+        "sleep": 6,
+        "dark": false,
+        "wake": true
+      },
+      {
+        "name": "Profile3",
+        "app": "",
+        "stages": [
+          {
+            "dpi": 800,
+            "color": "#ff0000"
+          },
+          {
+            "dpi": 1600,
+            "color": "#0000ff"
+          },
+          {
+            "dpi": 2400,
+            "color": "#00ff00"
+          },
+          {
+            "dpi": 3200,
+            "color": "#ffff00"
+          },
+          {
+            "dpi": 6400,
+            "color": "#00ffff"
+          },
+          {
+            "dpi": 10000,
+            "color": "#ff00ff"
+          }
+        ],
+        "stage": 1,
+        "buttons": [
+          {
+            "press": {
+              "id": "left",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "double": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "hold": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            }
+          },
+          {
+            "press": {
+              "id": "right",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "double": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "hold": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            }
+          },
+          {
+            "press": {
+              "id": "middle",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "double": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "hold": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            }
+          },
+          {
+            "press": {
+              "id": "forward",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "double": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "hold": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            }
+          },
+          {
+            "press": {
+              "id": "back",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "double": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "hold": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            }
+          },
+          {
+            "press": {
+              "id": "dpi_loop",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "double": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            },
+            "hold": {
+              "id": "",
+              "arg": "",
+              "every": 50,
+              "times": 0
+            }
+          }
+        ],
+        "rate": 500,
+        "lift": 2,
+        "debounce": 12,
+        "sleep": 6,
+        "dark": false,
+        "wake": true
+      }
+    ],
+    "by_app": false,
+    "mouse_light": {
+      "effect": "off",
+      "colors": [
+        "#0000ff"
+      ],
+      "speed": 2,
+      "bright": 3,
+      "back": false,
+      "follow": "light"
+    },
+    "mouse_tone": "natural",
+    "paused": false
+  },
   "sync": {
-    "preset": "",
-    "before": null,
+    "preset": "load",
+    "before": {
+      "mode": "gradient",
+      "on": true,
+      "glow_on": true,
+      "together": false,
+      "cooler_on": true,
+      "cooler_item": "mine:TRIXIE5",
+      "side_called": false,
+      "side_dismissed": false,
+      "side_touched": true,
+      "extra": {
+        "/frost/item": "screen:load",
+        "/frost/on": true,
+        "/glow/gauge/colors": [
+          "#00ff33",
+          "#ffd500",
+          "#ff0022"
+        ],
+        "/glow/gauge/vals": {
+          "cgreen": 42.0
+        },
+        "/glow/load/all": "cpu_temp",
+        "/glow/load/shows": {},
+        "/modes/load": {
+          "colors": [
+            "#ff0000",
+            "#ff0000",
+            "#00c6e0",
+            "#ffd500",
+            "#ff1f3d"
+          ],
+          "vals": {
+            "base": 0.0,
+            "cred": 85.0,
+            "ggreen": 50.0,
+            "gred": 75.0,
+            "heat": 0.0,
+            "left": 0.0,
+            "right": 1.0
+          }
+        },
+        "/side/spread": 60.0,
+        "/side/style": "strip"
+      },
+      "mine": 0
+    },
     "tweaks": {
       "code": {
         "/side_on": true
@@ -835,32 +1292,6 @@
           "on": true,
           "brightness": 100.0,
           "modes": {
-            "load": {
-              "vals": {
-                "base": 0.0,
-                "ggreen": 50.0,
-                "gred": 75.0,
-                "left": 0.0,
-                "right": 1.0,
-                "cred": 85.0,
-                "heat": 0.0
-              },
-              "colors": [
-                "#ff0000",
-                "#ff0000",
-                "#00c6e0",
-                "#ffd500",
-                "#ff1f3d"
-              ]
-            },
-            "sync": {
-              "vals": {
-                "depth": 65.0,
-                "smooth": 25.0,
-                "vivid": 20.0
-              },
-              "colors": []
-            },
             "aurora": {
               "vals": {},
               "colors": [
@@ -869,41 +1300,22 @@
                 "#00c8ff"
               ]
             },
-            "gradient": {
+            "load": {
               "vals": {
-                "flow": 42.0
+                "heat": 0.0,
+                "ggreen": 50.0,
+                "cred": 85.0,
+                "gred": 75.0,
+                "base": 0.0,
+                "right": 1.0,
+                "left": 0.0
               },
               "colors": [
-                "#9752ff",
-                "#8785ff"
-              ]
-            },
-            "solid": {
-              "vals": {},
-              "colors": [
-                "#0300ff"
-              ]
-            },
-            "spin": {
-              "vals": {
-                "tail": 29.0,
-                "speed": 27.0,
-                "base": 53.0
-              },
-              "colors": [
-                "#9742ff"
-              ]
-            },
-            "temp": {
-              "vals": {
-                "red": 85.0
-              },
-              "colors": []
-            },
-            "cinema": {
-              "vals": {},
-              "colors": [
-                "#8000ff"
+                "#ff0000",
+                "#ff0000",
+                "#00c6e0",
+                "#ffd500",
+                "#ff1f3d"
               ]
             },
             "drift": {
@@ -915,6 +1327,51 @@
                 "#7b42ff",
                 "#619eff"
               ]
+            },
+            "spin": {
+              "vals": {
+                "speed": 27.0,
+                "base": 53.0,
+                "tail": 29.0
+              },
+              "colors": [
+                "#9742ff"
+              ]
+            },
+            "solid": {
+              "vals": {},
+              "colors": [
+                "#0300ff"
+              ]
+            },
+            "gradient": {
+              "vals": {
+                "flow": 42.0
+              },
+              "colors": [
+                "#9752ff",
+                "#8785ff"
+              ]
+            },
+            "cinema": {
+              "vals": {},
+              "colors": [
+                "#8000ff"
+              ]
+            },
+            "temp": {
+              "vals": {
+                "red": 85.0
+              },
+              "colors": []
+            },
+            "sync": {
+              "vals": {
+                "vivid": 20.0,
+                "smooth": 25.0,
+                "depth": 65.0
+              },
+              "colors": []
             }
           },
           "paint": [
@@ -1004,67 +1461,7 @@
             "on": true,
             "item": "mine:TRIXIE5",
             "looks": {
-              "ivy:frost": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
               "ivy:ridges": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "mine:TRIXIE4": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "ivy:claude-coder": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "ivy:fire": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "ivy:claude-spark": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "mine:TRIXIE5": {
                 "zoom": 1.0,
                 "x": 0.0,
                 "y": 0.0,
@@ -1084,10 +1481,40 @@
                 "ends": "auto",
                 "speed": 1.0
               },
-              "screen:ambience": {
+              "mine:TRIXIE5": {
                 "zoom": 1.0,
-                "x": -0.9209314,
-                "y": -0.17661698,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "ivy:claude-spark": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "ivy:frost": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "ivy:claude-coder": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
                 "turn": 0,
                 "mirror": false,
                 "flip": false,
@@ -1098,6 +1525,36 @@
                 "zoom": 1.0,
                 "x": 0.0,
                 "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "mine:TRIXIE4": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "ivy:fire": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "screen:ambience": {
+                "zoom": 1.0,
+                "x": -0.9209314,
+                "y": -0.17661698,
                 "turn": 0,
                 "mirror": false,
                 "flip": false,
@@ -1418,7 +1875,17 @@
             "before": null,
             "their_start": null
           },
-          "level": 100
+          "level": 100,
+          "mouse_light": {
+            "effect": "off",
+            "colors": [
+              "#0000ff"
+            ],
+            "speed": 2,
+            "bright": 3,
+            "back": false,
+            "follow": "light"
+          }
         }
       },
       {
@@ -1428,27 +1895,32 @@
           "on": false,
           "brightness": 100.0,
           "modes": {
+            "spin": {
+              "vals": {
+                "base": 53.0,
+                "speed": 27.0,
+                "tail": 29.0
+              },
+              "colors": [
+                "#9742ff"
+              ]
+            },
+            "temp": {
+              "vals": {
+                "red": 85.0
+              },
+              "colors": []
+            },
             "cinema": {
               "vals": {},
               "colors": [
                 "#8000ff"
               ]
             },
-            "sync": {
-              "vals": {
-                "vivid": 20.0,
-                "smooth": 25.0,
-                "depth": 65.0
-              },
-              "colors": []
-            },
-            "gradient": {
-              "vals": {
-                "flow": 42.0
-              },
+            "solid": {
+              "vals": {},
               "colors": [
-                "#ffbb00",
-                "#ff7b00"
+                "#0300ff"
               ]
             },
             "drift": {
@@ -1461,27 +1933,15 @@
                 "#619eff"
               ]
             },
-            "solid": {
-              "vals": {},
-              "colors": [
-                "#0300ff"
-              ]
-            },
-            "temp": {
-              "vals": {
-                "red": 85.0
-              },
-              "colors": []
-            },
             "load": {
               "vals": {
-                "heat": 0.0,
-                "right": 1.0,
                 "left": 0.0,
-                "ggreen": 50.0,
-                "cred": 85.0,
+                "base": 0.0,
+                "heat": 0.0,
                 "gred": 75.0,
-                "base": 0.0
+                "right": 1.0,
+                "ggreen": 50.0,
+                "cred": 85.0
               },
               "colors": [
                 "#ff0000",
@@ -1491,16 +1951,6 @@
                 "#ff1f3d"
               ]
             },
-            "spin": {
-              "vals": {
-                "speed": 27.0,
-                "tail": 29.0,
-                "base": 53.0
-              },
-              "colors": [
-                "#9742ff"
-              ]
-            },
             "aurora": {
               "vals": {},
               "colors": [
@@ -1508,6 +1958,23 @@
                 "#7a3cff",
                 "#00c8ff"
               ]
+            },
+            "gradient": {
+              "vals": {
+                "flow": 42.0
+              },
+              "colors": [
+                "#ffbb00",
+                "#ff7b00"
+              ]
+            },
+            "sync": {
+              "vals": {
+                "depth": 65.0,
+                "smooth": 25.0,
+                "vivid": 20.0
+              },
+              "colors": []
             }
           },
           "paint": [
@@ -1597,17 +2064,7 @@
             "on": true,
             "item": "mine:Capture d_écran 2026-12-31 155252",
             "looks": {
-              "ivy:fire": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "mine:TRIXIE1": {
+              "mine:TRIXIE4": {
                 "zoom": 1.0,
                 "x": 0.0,
                 "y": 0.0,
@@ -1627,7 +2084,7 @@
                 "ends": "auto",
                 "speed": 1.0
               },
-              "ivy:claude-coder": {
+              "ivy:liquid": {
                 "zoom": 1.0,
                 "x": 0.0,
                 "y": 0.0,
@@ -1637,7 +2094,27 @@
                 "ends": "auto",
                 "speed": 1.0
               },
-              "ivy:liquid": {
+              "ivy:ridges": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "ivy:ivy": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "mine:REM3": {
                 "zoom": 1.0,
                 "x": 0.0,
                 "y": 0.0,
@@ -1667,6 +2144,26 @@
                 "ends": "auto",
                 "speed": 1.0
               },
+              "ivy:claude-coder": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "mine:TRIXIE1": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
               "ivy:frost": {
                 "zoom": 1.0,
                 "x": 0.0,
@@ -1677,27 +2174,7 @@
                 "ends": "auto",
                 "speed": 1.0
               },
-              "ivy:ivy": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "mine:TRIXIE5": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "mine:TRIXIE4": {
+              "ivy:fire": {
                 "zoom": 1.0,
                 "x": 0.0,
                 "y": 0.0,
@@ -1717,17 +2194,7 @@
                 "ends": "auto",
                 "speed": 1.0
               },
-              "mine:REM3": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "ivy:ridges": {
+              "mine:TRIXIE5": {
                 "zoom": 1.0,
                 "x": 0.0,
                 "y": 0.0,
@@ -2051,7 +2518,8 @@
             "before": null,
             "their_start": null
           },
-          "level": 100
+          "level": 100,
+          "mouse_light": null
         }
       },
       {
@@ -2069,20 +2537,6 @@
                 "#00c8ff"
               ]
             },
-            "sync": {
-              "vals": {
-                "depth": 65.0,
-                "smooth": 25.0,
-                "vivid": 20.0
-              },
-              "colors": []
-            },
-            "solid": {
-              "vals": {},
-              "colors": [
-                "#0300ff"
-              ]
-            },
             "gradient": {
               "vals": {
                 "flow": 42.0
@@ -2092,44 +2546,34 @@
                 "#eb7100"
               ]
             },
-            "load": {
+            "drift": {
               "vals": {
-                "cred": 85.0,
-                "base": 0.0,
-                "heat": 0.0,
-                "left": 0.0,
-                "right": 1.0,
-                "ggreen": 50.0,
-                "gred": 75.0
+                "speed": 100.0,
+                "blend": 100.0
               },
               "colors": [
-                "#ff0000",
-                "#ff0000",
-                "#00c6e0",
-                "#ffd500",
-                "#ff1f3d"
+                "#7b42ff",
+                "#619eff"
               ]
             },
-            "temp": {
+            "sync": {
               "vals": {
-                "red": 85.0
+                "smooth": 25.0,
+                "vivid": 20.0,
+                "depth": 65.0
               },
               "colors": []
+            },
+            "solid": {
+              "vals": {},
+              "colors": [
+                "#0300ff"
+              ]
             },
             "cinema": {
               "vals": {},
               "colors": [
                 "#8000ff"
-              ]
-            },
-            "spin": {
-              "vals": {
-                "speed": 27.0,
-                "tail": 29.0,
-                "base": 53.0
-              },
-              "colors": [
-                "#9742ff"
               ]
             },
             "lava": {
@@ -2141,14 +2585,38 @@
                 "#ffd500"
               ]
             },
-            "drift": {
+            "spin": {
               "vals": {
-                "blend": 100.0,
-                "speed": 100.0
+                "base": 53.0,
+                "tail": 29.0,
+                "speed": 27.0
               },
               "colors": [
-                "#7b42ff",
-                "#619eff"
+                "#9742ff"
+              ]
+            },
+            "temp": {
+              "vals": {
+                "red": 85.0
+              },
+              "colors": []
+            },
+            "load": {
+              "vals": {
+                "left": 0.0,
+                "right": 1.0,
+                "base": 0.0,
+                "cred": 85.0,
+                "ggreen": 50.0,
+                "gred": 75.0,
+                "heat": 0.0
+              },
+              "colors": [
+                "#ff0000",
+                "#ff0000",
+                "#00c6e0",
+                "#ffd500",
+                "#ff1f3d"
               ]
             }
           },
@@ -2239,36 +2707,6 @@
             "on": true,
             "item": "ivy:claude-spark",
             "looks": {
-              "ivy:claude-coder": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "ivy:fire": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "mine:Capture d_écran 2026-12-31 155252": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
               "mine:TOS1": {
                 "zoom": 1.0,
                 "x": 0.0,
@@ -2279,37 +2717,7 @@
                 "ends": "auto",
                 "speed": 1.0
               },
-              "ivy:frost": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "ivy:liquid": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "mine:TRIXIE1": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "ivy:claude-spark": {
+              "mine:REM3": {
                 "zoom": 1.0,
                 "x": 0.0,
                 "y": 0.0,
@@ -2329,27 +2737,37 @@
                 "ends": "auto",
                 "speed": 1.0
               },
+              "ivy:liquid": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "ivy:fire": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "ivy:frost": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
               "ivy:ivy": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "ivy:ridges": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "mine:TRIXIE5": {
                 "zoom": 1.0,
                 "x": 0.0,
                 "y": 0.0,
@@ -2369,7 +2787,57 @@
                 "ends": "auto",
                 "speed": 1.0
               },
-              "mine:REM3": {
+              "mine:Capture d_écran 2026-12-31 155252": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "ivy:claude-spark": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "mine:TRIXIE1": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "mine:TRIXIE5": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "ivy:ridges": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "ivy:claude-coder": {
                 "zoom": 1.0,
                 "x": 0.0,
                 "y": 0.0,
@@ -2528,19 +2996,12 @@
             "modes": {
               "spin": {
                 "vals": {
+                  "speed": 40.0,
                   "base": 55.0,
-                  "tail": 100.0,
-                  "speed": 40.0
+                  "tail": 100.0
                 },
                 "colors": [
                   "#ff7b00"
-                ]
-              },
-              "lava": {
-                "vals": {},
-                "colors": [
-                  "#ff7b00",
-                  "#ffbb00"
                 ]
               },
               "aurora": {
@@ -2549,6 +3010,13 @@
                   "#f200ff",
                   "#5200ff",
                   "#0d80f2"
+                ]
+              },
+              "lava": {
+                "vals": {},
+                "colors": [
+                  "#ff7b00",
+                  "#ffbb00"
                 ]
               }
             },
@@ -2710,7 +3178,17 @@
             "before": null,
             "their_start": null
           },
-          "level": 100
+          "level": 100,
+          "mouse_light": {
+            "effect": "off",
+            "colors": [
+              "#0000ff"
+            ],
+            "speed": 2,
+            "bright": 3,
+            "back": false,
+            "follow": "glow"
+          }
         }
       },
       {
@@ -2720,37 +3198,21 @@
           "on": true,
           "brightness": 100.0,
           "modes": {
-            "spin": {
-              "vals": {
-                "tail": 100.0,
-                "base": 35.0,
-                "speed": 30.0
-              },
-              "colors": [
-                "#9742ff"
-              ]
-            },
             "temp": {
               "vals": {
                 "red": 85.0
               },
               "colors": []
             },
-            "solid": {
-              "vals": {},
-              "colors": [
-                "#0300ff"
-              ]
-            },
             "load": {
               "vals": {
-                "base": 0.0,
-                "cred": 85.0,
                 "ggreen": 50.0,
                 "gred": 75.0,
+                "cred": 85.0,
                 "heat": 0.0,
+                "right": 1.0,
                 "left": 0.0,
-                "right": 1.0
+                "base": 0.0
               },
               "colors": [
                 "#ff0000",
@@ -2760,13 +3222,59 @@
                 "#ff1f3d"
               ]
             },
+            "gradient": {
+              "vals": {
+                "flow": 55.0
+              },
+              "colors": [
+                "#8c2eff",
+                "#b070ff"
+              ]
+            },
             "sync": {
               "vals": {
                 "depth": 65.0,
-                "vivid": 20.0,
-                "smooth": 25.0
+                "smooth": 25.0,
+                "vivid": 20.0
               },
               "colors": []
+            },
+            "spin": {
+              "vals": {
+                "tail": 100.0,
+                "speed": 30.0,
+                "base": 35.0
+              },
+              "colors": [
+                "#9742ff"
+              ]
+            },
+            "lava": {
+              "vals": {
+                "size": 56.0,
+                "speed": 100.0
+              },
+              "colors": [
+                "#9742ff",
+                "#cfa8ff",
+                "#7300ff"
+              ]
+            },
+            "solid": {
+              "vals": {},
+              "colors": [
+                "#0300ff"
+              ]
+            },
+            "drift": {
+              "vals": {
+                "speed": 100.0,
+                "blend": 100.0
+              },
+              "colors": [
+                "#b67aff",
+                "#8624ff"
+              ]
             },
             "aurora": {
               "vals": {},
@@ -2780,36 +3288,6 @@
               "vals": {},
               "colors": [
                 "#8000ff"
-              ]
-            },
-            "lava": {
-              "vals": {
-                "speed": 100.0,
-                "size": 56.0
-              },
-              "colors": [
-                "#9742ff",
-                "#cfa8ff",
-                "#7300ff"
-              ]
-            },
-            "drift": {
-              "vals": {
-                "speed": 100.0,
-                "blend": 100.0
-              },
-              "colors": [
-                "#b67aff",
-                "#8624ff"
-              ]
-            },
-            "gradient": {
-              "vals": {
-                "flow": 55.0
-              },
-              "colors": [
-                "#8c2eff",
-                "#b070ff"
               ]
             }
           },
@@ -2900,66 +3378,6 @@
             "on": true,
             "item": "mine:TS1",
             "looks": {
-              "ivy:ivy": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "ivy:frost": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "ivy:ridges": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "mine:TOS1": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "screen:ambience": {
-                "zoom": 1.0,
-                "x": -0.9209314,
-                "y": -0.17661698,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "mine:TRIXIE1": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
               "mine:TS2": {
                 "zoom": 1.0,
                 "x": 0.0,
@@ -2970,37 +3388,7 @@
                 "ends": "auto",
                 "speed": 1.0
               },
-              "mine:Capture d_écran 2026-12-31 155252": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "ivy:claude-spark": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "mine:TS3": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "mine:TRIXIE5": {
+              "mine:REM3": {
                 "zoom": 1.0,
                 "x": 0.0,
                 "y": 0.0,
@@ -3020,7 +3408,7 @@
                 "ends": "auto",
                 "speed": 1.0
               },
-              "screen:spin": {
+              "mine:TRIXIE1": {
                 "zoom": 1.0,
                 "x": 0.0,
                 "y": 0.0,
@@ -3030,7 +3418,17 @@
                 "ends": "auto",
                 "speed": 1.0
               },
-              "ivy:claude-coder": {
+              "ivy:claude-spark": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "ivy:frost": {
                 "zoom": 1.0,
                 "x": 0.0,
                 "y": 0.0,
@@ -3050,6 +3448,46 @@
                 "ends": "auto",
                 "speed": 1.0
               },
+              "ivy:claude-coder": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "screen:ambience": {
+                "zoom": 1.0,
+                "x": -0.9209314,
+                "y": -0.17661698,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "mine:Capture d_écran 2026-12-31 155252": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "mine:TS3": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
               "ivy:fire": {
                 "zoom": 1.0,
                 "x": 0.0,
@@ -3060,7 +3498,47 @@
                 "ends": "auto",
                 "speed": 1.0
               },
-              "mine:REM3": {
+              "ivy:ridges": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "screen:spin": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "mine:TOS1": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "mine:TRIXIE5": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "ivy:ivy": {
                 "zoom": 1.0,
                 "x": 0.0,
                 "y": 0.0,
@@ -3384,7 +3862,8 @@
             "before": null,
             "their_start": null
           },
-          "level": 100
+          "level": 100,
+          "mouse_light": null
         }
       },
       {
@@ -3403,23 +3882,12 @@
                 "#b070ff"
               ]
             },
-            "aurora": {
+            "ivy": {
               "vals": {},
               "colors": [
-                "#ff2bd6",
-                "#7a3cff",
-                "#00c8ff"
-              ]
-            },
-            "lava": {
-              "vals": {
-                "size": 56.0,
-                "speed": 100.0
-              },
-              "colors": [
-                "#9742ff",
-                "#cfa8ff",
-                "#7300ff"
+                "#06401c",
+                "#12913a",
+                "#8fe04a"
               ]
             },
             "cinema": {
@@ -3428,29 +3896,55 @@
                 "#8000ff"
               ]
             },
+            "load": {
+              "vals": {
+                "right": 1.0,
+                "cred": 85.0,
+                "heat": 0.0,
+                "left": 0.0,
+                "base": 0.0,
+                "gred": 75.0,
+                "ggreen": 50.0
+              },
+              "colors": [
+                "#ff0000",
+                "#ff0000",
+                "#00c6e0",
+                "#ffd500",
+                "#ff1f3d"
+              ]
+            },
+            "sync": {
+              "vals": {
+                "depth": 65.0,
+                "smooth": 25.0,
+                "vivid": 20.0
+              },
+              "colors": []
+            },
+            "temp": {
+              "vals": {
+                "red": 85.0
+              },
+              "colors": []
+            },
+            "aurora": {
+              "vals": {},
+              "colors": [
+                "#ff2bd6",
+                "#7a3cff",
+                "#00c8ff"
+              ]
+            },
             "drift": {
               "vals": {
-                "blend": 100.0,
-                "speed": 100.0
+                "speed": 100.0,
+                "blend": 100.0
               },
               "colors": [
                 "#b67aff",
                 "#8624ff"
               ]
-            },
-            "solid": {
-              "vals": {},
-              "colors": [
-                "#0300ff"
-              ]
-            },
-            "sync": {
-              "vals": {
-                "vivid": 20.0,
-                "smooth": 25.0,
-                "depth": 65.0
-              },
-              "colors": []
             },
             "spin": {
               "vals": {
@@ -3462,37 +3956,22 @@
                 "#9742ff"
               ]
             },
-            "load": {
-              "vals": {
-                "left": 0.0,
-                "right": 1.0,
-                "base": 0.0,
-                "ggreen": 50.0,
-                "gred": 75.0,
-                "heat": 0.0,
-                "cred": 85.0
-              },
-              "colors": [
-                "#ff0000",
-                "#ff0000",
-                "#00c6e0",
-                "#ffd500",
-                "#ff1f3d"
-              ]
-            },
-            "ivy": {
+            "solid": {
               "vals": {},
               "colors": [
-                "#06401c",
-                "#12913a",
-                "#8fe04a"
+                "#0300ff"
               ]
             },
-            "temp": {
+            "lava": {
               "vals": {
-                "red": 85.0
+                "speed": 100.0,
+                "size": 56.0
               },
-              "colors": []
+              "colors": [
+                "#9742ff",
+                "#cfa8ff",
+                "#7300ff"
+              ]
             }
           },
           "paint": [
@@ -3572,7 +4051,7 @@
             "when": "off",
             "style": "strip",
             "skip": [],
-            "brightness": 70.0,
+            "brightness": 50.0,
             "vivid": 49.0,
             "smooth": 25.0,
             "spread": 100.0,
@@ -3582,117 +4061,7 @@
             "on": true,
             "item": "ivy:ivy",
             "looks": {
-              "mine:REM3": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "ivy:liquid": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "ivy:ivy": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "ivy:ridges": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "mine:TRIXIE4": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "mine:TRIXIE5": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "mine:Capture d_écran 2026-12-31 155252": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "ivy:claude-coder": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "mine:TOS1": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "ivy:frost": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "mine:TS2": {
-                "zoom": 1.0,
-                "x": 0.0,
-                "y": 0.0,
-                "turn": 0,
-                "mirror": false,
-                "flip": false,
-                "ends": "auto",
-                "speed": 1.0
-              },
-              "ivy:claude-spark": {
+              "mine:TRIXIE1": {
                 "zoom": 1.0,
                 "x": 0.0,
                 "y": 0.0,
@@ -3712,6 +4081,16 @@
                 "ends": "auto",
                 "speed": 1.0
               },
+              "ivy:ridges": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
               "ivy:fire": {
                 "zoom": 1.0,
                 "x": 0.0,
@@ -3722,7 +4101,87 @@
                 "ends": "auto",
                 "speed": 1.0
               },
-              "mine:TRIXIE1": {
+              "mine:TS2": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "ivy:claude-coder": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "screen:spin": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "ivy:frost": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "mine:REM3": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "mine:Capture d_écran 2026-12-31 155252": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "ivy:liquid": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "mine:TRIXIE5": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "ivy:ivy": {
                 "zoom": 1.0,
                 "x": 0.0,
                 "y": 0.0,
@@ -3742,7 +4201,27 @@
                 "ends": "auto",
                 "speed": 1.0
               },
-              "screen:spin": {
+              "mine:TOS1": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "ivy:claude-spark": {
+                "zoom": 1.0,
+                "x": 0.0,
+                "y": 0.0,
+                "turn": 0,
+                "mirror": false,
+                "flip": false,
+                "ends": "auto",
+                "speed": 1.0
+              },
+              "mine:TRIXIE4": {
                 "zoom": 1.0,
                 "x": 0.0,
                 "y": 0.0,
@@ -3935,7 +4414,7 @@
                 "speed": null,
                 "shows": "",
                 "alone": false,
-                "ring": 0
+                "ring": 8
               },
               {
                 "id": "cooler",
@@ -4066,7 +4545,17 @@
             "before": null,
             "their_start": null
           },
-          "level": 100
+          "level": 100,
+          "mouse_light": {
+            "effect": "off",
+            "colors": [
+              "#0000ff"
+            ],
+            "speed": 2,
+            "bright": 3,
+            "back": false,
+            "follow": "glow"
+          }
         }
       },
       {
@@ -4110,52 +4599,30 @@
         "look": null
       }
     ],
-    "at": 2,
+    "at": null,
     "before": {
       "mode": "lava",
       "on": true,
       "brightness": 100.0,
       "modes": {
-        "aurora": {
-          "vals": {},
-          "colors": [
-            "#ff2bd6",
-            "#7a3cff",
-            "#00c8ff"
-          ]
-        },
-        "sync": {
+        "lava": {
           "vals": {
-            "depth": 65.0,
-            "smooth": 25.0,
-            "vivid": 20.0
-          },
-          "colors": []
-        },
-        "solid": {
-          "vals": {},
-          "colors": [
-            "#0300ff"
-          ]
-        },
-        "gradient": {
-          "vals": {
-            "flow": 42.0
+            "speed": 100.0
           },
           "colors": [
-            "#ffa200",
-            "#eb7100"
+            "#ff7b00",
+            "#ffd500"
           ]
         },
         "load": {
           "vals": {
+            "left": 0.0,
             "cred": 85.0,
             "base": 0.0,
             "heat": 0.0,
-            "left": 0.0,
-            "right": 1.0,
+            "gred": 75.0,
             "ggreen": 50.0,
-            "gred": 75.0
+            "right": 1.0
           },
           "colors": [
             "#ff0000",
@@ -4165,9 +4632,17 @@
             "#ff1f3d"
           ]
         },
-        "temp": {
+        "solid": {
+          "vals": {},
+          "colors": [
+            "#0300ff"
+          ]
+        },
+        "sync": {
           "vals": {
-            "red": 85.0
+            "vivid": 20.0,
+            "depth": 65.0,
+            "smooth": 25.0
           },
           "colors": []
         },
@@ -4179,22 +4654,19 @@
         },
         "spin": {
           "vals": {
-            "speed": 27.0,
+            "base": 53.0,
             "tail": 29.0,
-            "base": 53.0
+            "speed": 27.0
           },
           "colors": [
             "#9742ff"
           ]
         },
-        "lava": {
+        "temp": {
           "vals": {
-            "speed": 100.0
+            "red": 85.0
           },
-          "colors": [
-            "#ff7b00",
-            "#ffd500"
-          ]
+          "colors": []
         },
         "drift": {
           "vals": {
@@ -4204,6 +4676,23 @@
           "colors": [
             "#7b42ff",
             "#619eff"
+          ]
+        },
+        "gradient": {
+          "vals": {
+            "flow": 42.0
+          },
+          "colors": [
+            "#ffa200",
+            "#eb7100"
+          ]
+        },
+        "aurora": {
+          "vals": {},
+          "colors": [
+            "#ff2bd6",
+            "#7a3cff",
+            "#00c8ff"
           ]
         }
       },
@@ -4281,7 +4770,7 @@
         "#000000"
       ],
       "side": {
-        "when": "on",
+        "when": "off",
         "style": "flow",
         "skip": [],
         "brightness": 50.0,
@@ -4304,17 +4793,7 @@
             "ends": "auto",
             "speed": 1.0
           },
-          "ivy:fire": {
-            "zoom": 1.0,
-            "x": 0.0,
-            "y": 0.0,
-            "turn": 0,
-            "mirror": false,
-            "flip": false,
-            "ends": "auto",
-            "speed": 1.0
-          },
-          "mine:Capture d_écran 2026-12-31 155252": {
+          "ivy:liquid": {
             "zoom": 1.0,
             "x": 0.0,
             "y": 0.0,
@@ -4334,37 +4813,7 @@
             "ends": "auto",
             "speed": 1.0
           },
-          "ivy:frost": {
-            "zoom": 1.0,
-            "x": 0.0,
-            "y": 0.0,
-            "turn": 0,
-            "mirror": false,
-            "flip": false,
-            "ends": "auto",
-            "speed": 1.0
-          },
-          "ivy:liquid": {
-            "zoom": 1.0,
-            "x": 0.0,
-            "y": 0.0,
-            "turn": 0,
-            "mirror": false,
-            "flip": false,
-            "ends": "auto",
-            "speed": 1.0
-          },
-          "mine:TRIXIE1": {
-            "zoom": 1.0,
-            "x": 0.0,
-            "y": 0.0,
-            "turn": 0,
-            "mirror": false,
-            "flip": false,
-            "ends": "auto",
-            "speed": 1.0
-          },
-          "ivy:claude-spark": {
+          "mine:TRIXIE4": {
             "zoom": 1.0,
             "x": 0.0,
             "y": 0.0,
@@ -4378,6 +4827,46 @@
             "zoom": 1.0,
             "x": -0.9209314,
             "y": -0.17661698,
+            "turn": 0,
+            "mirror": false,
+            "flip": false,
+            "ends": "auto",
+            "speed": 1.0
+          },
+          "ivy:fire": {
+            "zoom": 1.0,
+            "x": 0.0,
+            "y": 0.0,
+            "turn": 0,
+            "mirror": false,
+            "flip": false,
+            "ends": "auto",
+            "speed": 1.0
+          },
+          "mine:REM3": {
+            "zoom": 1.0,
+            "x": 0.0,
+            "y": 0.0,
+            "turn": 0,
+            "mirror": false,
+            "flip": false,
+            "ends": "auto",
+            "speed": 1.0
+          },
+          "ivy:frost": {
+            "zoom": 1.0,
+            "x": 0.0,
+            "y": 0.0,
+            "turn": 0,
+            "mirror": false,
+            "flip": false,
+            "ends": "auto",
+            "speed": 1.0
+          },
+          "mine:TRIXIE1": {
+            "zoom": 1.0,
+            "x": 0.0,
+            "y": 0.0,
             "turn": 0,
             "mirror": false,
             "flip": false,
@@ -4404,27 +4893,27 @@
             "ends": "auto",
             "speed": 1.0
           },
+          "mine:Capture d_écran 2026-12-31 155252": {
+            "zoom": 1.0,
+            "x": 0.0,
+            "y": 0.0,
+            "turn": 0,
+            "mirror": false,
+            "flip": false,
+            "ends": "auto",
+            "speed": 1.0
+          },
+          "ivy:claude-spark": {
+            "zoom": 1.0,
+            "x": 0.0,
+            "y": 0.0,
+            "turn": 0,
+            "mirror": false,
+            "flip": false,
+            "ends": "auto",
+            "speed": 1.0
+          },
           "mine:TRIXIE5": {
-            "zoom": 1.0,
-            "x": 0.0,
-            "y": 0.0,
-            "turn": 0,
-            "mirror": false,
-            "flip": false,
-            "ends": "auto",
-            "speed": 1.0
-          },
-          "mine:TRIXIE4": {
-            "zoom": 1.0,
-            "x": 0.0,
-            "y": 0.0,
-            "turn": 0,
-            "mirror": false,
-            "flip": false,
-            "ends": "auto",
-            "speed": 1.0
-          },
-          "mine:REM3": {
             "zoom": 1.0,
             "x": 0.0,
             "y": 0.0,
@@ -4581,21 +5070,21 @@
         "together": false,
         "mode": "spin",
         "modes": {
-          "spin": {
-            "vals": {
-              "base": 55.0,
-              "tail": 100.0,
-              "speed": 40.0
-            },
-            "colors": [
-              "#ff7b00"
-            ]
-          },
           "lava": {
             "vals": {},
             "colors": [
               "#ff7b00",
               "#ffbb00"
+            ]
+          },
+          "spin": {
+            "vals": {
+              "tail": 100.0,
+              "base": 55.0,
+              "speed": 40.0
+            },
+            "colors": [
+              "#ff7b00"
             ]
           },
           "aurora": {
@@ -4765,7 +5254,17 @@
         "before": null,
         "their_start": null
       },
-      "level": 100
+      "level": 100,
+      "mouse_light": {
+        "effect": "off",
+        "colors": [
+          "#0000ff"
+        ],
+        "speed": 2,
+        "bright": 3,
+        "back": false,
+        "follow": "glow"
+      }
     },
     "level": true
   },

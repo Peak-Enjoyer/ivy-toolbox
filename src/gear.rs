@@ -145,6 +145,37 @@ impl Light {
     }
 }
 
+/// How dark the mouse shows its colors. An LED shows half of a color far brighter than a
+/// monitor does, which makes colors pale and too bright. `curve` makes up for that and
+/// keeps mixed colors right (orange stays orange); `level` then takes the whole down.
+pub struct Tone {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub about: &'static str,
+    curve: f32,
+    level: f32,
+}
+const fn tone(id: &'static str, name: &'static str, about: &'static str, curve: f32, level: f32) -> Tone {
+    Tone { id, name, about, curve, level }
+}
+pub const TONES: &[Tone] = &[
+    tone("soft", "Soft", "A little darker", 1.4, 0.75),
+    tone("natural", "Natural", "Like on your screen", 1.8, 0.5),
+    tone("dim", "Dim", "Calm, for the evening", 2.2, 0.32),
+    tone("deep", "Deep", "Dark and rich", 2.2, 0.18),
+    tone("night", "Night", "Just a glimmer", 2.2, 0.08),
+    tone("full", "Full", "As bright as it can", 1.0, 1.0),
+];
+
+fn toned(c: C, id: &str) -> C {
+    let Some(t) = TONES.iter().find(|t| t.id == id) else { return c };
+    let on = |v: f32| v.clamp(0.0, 1.0).powf(t.curve) * t.level;
+    let d = C(on(c.0), on(c.1), on(c.2));
+    // Dark is not off, but never brighter than the color itself.
+    let least = c.peak().min(4.0 / 255.0);
+    if c.peak() > 0.0 && d.peak() < least { d * (least / d.peak().max(1e-12)) } else { d }
+}
+
 pub const MOST_PROFILES: usize = 12;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -158,12 +189,14 @@ pub struct GearCfg {
     pub by_app: bool,
     /// one for all profiles, so the presets can take it along
     pub mouse_light: Light,
+    /// one of `TONES`, for every color the mouse shows, wherever it comes from
+    pub mouse_tone: String,
     /// actions that need the Toolbox wait
     pub paused: bool,
 }
 impl Default for GearCfg {
     fn default() -> Self {
-        GearCfg { mouse: false, profile: 0, profiles: vec![Profile { name: "Profile 1".into(), ..Default::default() }], by_app: false, mouse_light: Light::default(), paused: false }
+        GearCfg { mouse: false, profile: 0, profiles: vec![Profile { name: "Profile 1".into(), ..Default::default() }], by_app: false, mouse_light: Light::default(), mouse_tone: "natural".into(), paused: false }
     }
 }
 
@@ -230,6 +263,9 @@ impl GearCfg {
         self.profiles.iter_mut().enumerate().for_each(|(i, p)| p.tidy(i));
         self.profile = self.profile.min(self.profiles.len() - 1);
         self.mouse_light.tidy();
+        if !TONES.iter().any(|t| t.id == self.mouse_tone) {
+            self.mouse_tone = "natural".into();
+        }
     }
 }
 
@@ -313,6 +349,7 @@ pub const ACTIONS: &[Def] = &[
     ask("Open", "open", "Program, file or website", "open", Us),
     ask("IVY Toolbox", "preset", "Sync preset on / off", "preset", Us),
     ask("IVY Toolbox", "mine", "Personal preset", "mine", Us),
+    d("IVY Toolbox", "mine_next", "Next personal preset", Us),
     d("IVY Toolbox", "bright_up", "Screens brighter", Us),
     d("IVY Toolbox", "bright_down", "Screens darker", Us),
     ask("IVY Toolbox", "bright", "Screens at a brightness", "level", Us),
@@ -530,14 +567,16 @@ fn followed(c: &Config) -> Option<Vec<C>> {
 }
 
 pub fn light_block(c: &Config) -> Block {
-    let l = &c.gear.mouse_light;
-    let own: Vec<C> = l.colors.iter().filter_map(|c| from_hex(c)).collect();
+    let (l, tone) = (&c.gear.mouse_light, c.gear.mouse_tone.as_str());
+    let dark = |c: C| toned(c, tone);
+    let own: Vec<C> = l.colors.iter().filter_map(|c| from_hex(c)).map(dark).collect();
     match followed(c) {
         Some(p) if p.is_empty() => mouse::light("off", &[], l.speed, l.bright, l.back),
         Some(p) => {
             // Effects with colors of their own would show nothing of what they follow.
             let takes = mouse::EFFECTS.iter().find(|e| e.id == l.effect).map_or(0, |e| e.colors);
-            let one = main_color(&p).unwrap_or(C(1.0, 1.0, 1.0));
+            let one = dark(main_color(&p).unwrap_or(C(1.0, 1.0, 1.0)));
+            let p: Vec<C> = p.into_iter().map(dark).collect();
             if takes > 1 { mouse::light(&l.effect, &p, l.speed, l.bright, l.back) } else { mouse::light("steady", &[one], l.speed, l.bright, l.back) }
         }
         None => mouse::light(&l.effect, &own, l.speed, l.bright, l.back),
@@ -548,7 +587,7 @@ pub fn light_block(c: &Config) -> Block {
 pub fn wanted(c: &Config, profile: usize, macros: &Macros) -> (Vec<Block>, [Option<usize>; 6]) {
     let Some(p) = c.gear.profiles.get(profile).or_else(|| c.gear.profiles.first()) else { return (vec![], [None; 6]) };
     let (mut v, carried) = plan(p, macros);
-    let colors: Vec<C> = p.stages.iter().map(|s| from_hex(&s.color).unwrap_or_default()).collect();
+    let colors: Vec<C> = p.stages.iter().map(|s| toned(from_hex(&s.color).unwrap_or_default(), &c.gear.mouse_tone)).collect();
     v.push(mouse::dpi(&p.stages.iter().map(|s| s.dpi).collect::<Vec<_>>(), p.stage));
     v.extend([mouse::dpi_colors(&colors), mouse::rate(p.rate), mouse::lift(p.lift), mouse::debounce(p.debounce), mouse::sleep(p.sleep, p.dark), mouse::wake(p.wake), light_block(c)]);
     (v, carried)
@@ -1138,6 +1177,7 @@ pub fn about() -> &'static Value {
     ABOUT.get_or_init(|| json!({
         "actions": ACTIONS.iter().map(|a| json!({ "id": a.id, "group": a.group, "name": a.name, "asks": a.asks, "ours": a.needs_us() })).collect::<Vec<_>>(),
         "effects": mouse::EFFECTS.iter().map(|e| json!({ "id": e.id, "name": e.name, "colors": e.colors, "speed": e.speed })).collect::<Vec<_>>(),
+        "tones": TONES.iter().map(|t| json!({ "id": t.id, "name": t.name, "about": t.about, "curve": t.curve, "level": t.level })).collect::<Vec<_>>(),
         "dpi": mouse::dpi_values(), "rates": mouse::RATES, "keys": keys::about(), "most": { "profiles": MOST_PROFILES, "macros": MOST_MACROS, "steps": mouse::MOST_STEPS },
         "original": from_original().is_some(),
     }))
@@ -1258,6 +1298,7 @@ mod tests {
     #[test]
     fn the_light_follows_the_others() {
         let mut c = cfg();
+        c.gear.mouse_tone = "full".into();
         c.gear.mouse_light = Light { effect: "steady".into(), colors: vec!["#00ff00".into()], ..Default::default() };
         let color = |c: &Config| { let b = light_block(c).parts[0].clone(); (b[2], [b[4], b[5], b[6]]) };
         assert_eq!(color(&c), (3, [0, 255, 0]));
@@ -1275,6 +1316,44 @@ mod tests {
         c.gear.mouse_light.follow = "light".into();
         c.mode = "sync".into();
         assert_eq!(color(&c), (3, [0, 255, 0]));
+    }
+
+    #[test]
+    fn every_tone_is_darker_than_the_last_and_keeps_the_color() {
+        let order = ["full", "soft", "natural", "dim", "deep", "night"];
+        assert!(order.len() == TONES.len() && order.iter().all(|o| TONES.iter().any(|t| t.id == *o)));
+        for hex in ["#ff0000", "#ff7b00", "#ffffff", "#9742ff", "#123456", "#010000"] {
+            let c = from_hex(hex).unwrap();
+            let all: Vec<C> = order.iter().map(|o| toned(c, o)).collect();
+            assert_eq!(all[0].bytes(), c.bytes());
+            for w in all.windows(2) {
+                assert!(w[1].peak() < w[0].peak() || c.peak() < 0.05, "{hex}");
+            }
+            // The strongest part stays the strongest, and it never goes out.
+            for d in &all {
+                assert!(d.peak() * 255.0 > 0.9 && (c.0 - c.2) * (d.0 - d.2) >= 0.0 && (c.1 - c.2) * (d.1 - d.2) >= 0.0, "{hex}");
+            }
+        }
+        assert_eq!(toned(C(0.0, 0.0, 0.0), "night").peak(), 0.0);
+    }
+
+    #[test]
+    fn the_tone_reaches_every_color_the_mouse_shows() {
+        let mut c = cfg();
+        assert_eq!(c.gear.mouse_tone, "natural");
+        for follow in ["own", "light", "glow", "halo"] {
+            for effect in ["steady", "breathe"] {
+                c.mode = "lava".into();
+                c.gear.mouse_light = Light { effect: effect.into(), follow: follow.into(), colors: vec!["#ff7b00".into()], ..Default::default() };
+                let peak = |c: &Config| { let b = light_block(c).parts[0].clone(); *b[if effect == "steady" { 4 } else { 5 }..].iter().max().unwrap() };
+                c.gear.mouse_tone = "full".into();
+                let full = peak(&c);
+                c.gear.mouse_tone = "dim".into();
+                assert!(peak(&c) < full / 2 && peak(&c) > 0, "{follow} {effect}");
+            }
+        }
+        let dpi = |c: &Config| wanted(c, 0, &Macros::default()).0.iter().find(|b| b.id == "dpi_colors").unwrap().parts[0][2];
+        assert!(dpi(&c) < 100);
     }
 
     #[test]

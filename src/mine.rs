@@ -175,6 +175,24 @@ pub fn load(sh: &Shared, i: usize) {
     sh.side_dismissed.store(false, Relaxed);
 }
 
+/// The next place that has something in it, round and round. Empty ones are skipped: a press
+/// on a button never makes a new one.
+pub fn next(sh: &Shared) {
+    if sh.cfg.lock().unwrap().mine.places.iter().all(|p| p.look.is_none()) {
+        return;
+    }
+    // First, so that it goes on from the place a ready-made preset was started from.
+    clear_the_way(sh);
+    let to = {
+        let c = sh.cfg.lock().unwrap();
+        let first = c.mine.at.map_or(0, |i| i + 1);
+        (0..PLACES).map(|k| (first + k) % PLACES).find(|&i| c.mine.places.get(i).is_some_and(|p| p.look.is_some())).filter(|&i| c.mine.at != Some(i))
+    };
+    if let Some(i) = to {
+        load(sh, i);
+    }
+}
+
 /// Overwrites a place with what is on now, and uses it.
 pub fn save(sh: &Shared, i: usize) {
     if i >= PLACES {
@@ -308,6 +326,39 @@ mod tests {
         assert_eq!(look(&sh), ("solid".into(), None));
         load(&sh, PLACES);
         assert_eq!(look(&sh), ("solid".into(), None), "there is no sixteenth place");
+    }
+
+    #[test]
+    fn next_goes_round_the_filled_places_and_makes_no_new_ones() {
+        let sh = setup(|c| c.mode = "solid".into());
+        next(&sh);
+        assert_eq!(look(&sh), ("solid".into(), None), "nothing saved yet: nothing happens");
+        for (i, m) in [(1, "aurora"), (4, "fire"), (14, "lava")] {
+            load(&sh, i);
+            sh.change(|c| c.mode = m.into());
+        }
+        let mut seen = vec![];
+        for _ in 0..4 {
+            next(&sh);
+            seen.push(look(&sh));
+        }
+        assert_eq!(seen, [("aurora".to_string(), Some(1)), ("fire".into(), Some(4)), ("lava".into(), Some(14)), ("aurora".into(), Some(1))]);
+        assert_eq!(sh.cfg.lock().unwrap().mine.places.iter().filter(|p| p.look.is_some()).count(), 3);
+        // A ready-made preset or the ambience shortcut in between: it goes on from where it was.
+        crate::presets::apply(&sh, "spin");
+        next(&sh);
+        assert_eq!(look(&sh), ("fire".into(), Some(4)));
+        crate::glow::toggle_ambience(&sh);
+        next(&sh);
+        assert_eq!(look(&sh), ("lava".into(), Some(14)));
+        // After "Done" it starts with the first, and a single one just stays.
+        done(&sh);
+        next(&sh);
+        assert_eq!(look(&sh).1, Some(1));
+        delete(&sh, 4);
+        delete(&sh, 14);
+        next(&sh);
+        assert_eq!(look(&sh), ("aurora".into(), Some(1)));
     }
 
     #[test]

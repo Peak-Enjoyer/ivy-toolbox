@@ -159,6 +159,8 @@ message is followed by 60 ms of rest, as in the original.
 - `Profile::tidy` and `plan` make sure one button is always a plain left click, whatever the settings file says.
 - Before anything is sent: the original program must be closed and the mouse awake (status). Changes wait until they have
   been still for a second; a light that follows IVY Light, IVY Glow or IVY Halo changes at most every 5 seconds.
+- `TONES` in `gear.rs`: the mouse shows half of a color far brighter than a monitor, so every color goes through a curve
+  (gamma 1.4 to 2.2) and a level before it is sent. The user found the uncorrected colors too bright.
 - Macros are in `app/data/macros.json`, which Git ignores, because people record passwords. The recorder is part of the
   page and hears only what is typed into the window between Record and Stop.
 - `cargo test --lib -- --ignored --nocapture real_mouse` asks the real mouse for its battery; `-- --ignored carriers` presses the

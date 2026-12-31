@@ -1,7 +1,7 @@
 IVY TOOLBOX
 ===========
 
-Version 3.5.0
+Version 3.6.0
 
 
 WHAT IT IS
@@ -37,7 +37,11 @@ NEW IN 3.6
   - A button can do three things: press, press twice, hold.
   - Buttons can also open programs and websites, start a sync preset,
     change the brightness or switch the lights.
+  - "Next personal preset": one button goes round the presets you saved in
+    your fifteen places.
   - Sync presets and My presets can bring a light for the mouse.
+  - Five darker color presets for the mouse, because its light shows colors
+    brighter than a screen does: Soft, Natural, Dim, Deep and Night.
 
 
 NEW IN 3.5
@@ -258,6 +262,14 @@ HOW TO USE IT
   Light: the mouse can take the main color of IVY Light, IVY Glow or IVY
   Halo. It changes when you switch, not live with the picture, because
   every change is written into the mouse.
+
+  Switch your own presets with one button: IVY Gear, Buttons, click a
+  button, and under Press choose "Next personal preset". Each press goes to
+  the next filled place in Sync Presets, My presets. Empty ones are skipped.
+
+  If the mouse is too bright: IVY Gear, Light, "How dark the colors are".
+  The choice counts for its own colors, the synced ones and the DPI stages.
+  "Natural" is on at first; "Full" sends the colors as they are.
 
   Left out of the original program: the Windows sliders for pointer speed,
   double-click and scrolling (they are in Windows' own settings), the

@@ -817,6 +817,7 @@ impl App {
                 return self.page(&json!({ "cmd": if on { "preset_off" } else { "preset" }, "id": a.arg }).to_string());
             }
             "mine" => return self.page(&json!({ "cmd": "mine", "do": "load", "i": a.arg.parse::<u64>().unwrap_or(0) }).to_string()),
+            "mine_next" => return self.page(r#"{"cmd":"mine","do":"next"}"#),
             "profile_next" => sh.change(|c| c.gear.profile = (c.gear.profile + 1) % c.gear.profiles.len().max(1)),
             "profile" => sh.change(|c| {
                 let i = a.arg.parse::<usize>().unwrap_or(0);
@@ -997,6 +998,7 @@ impl App {
                 let i = m["i"].as_u64().unwrap_or(u64::MAX) as usize;
                 match m["do"].as_str().unwrap_or("") {
                     "load" => mine::load(&sh, i),
+                    "next" => mine::next(&sh),
                     "save" => mine::save(&sh, i),
                     "delete" => mine::delete(&sh, i),
                     "rename" => mine::rename(&sh, i, &text("name")),

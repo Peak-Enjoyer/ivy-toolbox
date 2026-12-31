@@ -1900,6 +1900,10 @@ function actionEditor(title, a, first, save) {
   }
   if (asks === "preset") kids.push(field("Which preset", S.presets_sync.map(p => [p.id, p.name]), a.arg, set));
   if (asks === "mine") kids.push(field("Which one", S.mine.places.map((p, i) => [String(i), mineName(i)]), a.arg, set));
+  if (a.id === "mine_next") {
+    const full = S.mine.places.flatMap((p, i) => p.used ? [mineName(i)] : []);
+    kids.push(el("p", { className: "hint" }, full.length > 1 ? "Goes round: " + full.join(" → ") : full.length ? "Only “" + full[0] + "” is filled. Fill a second place in Sync Presets, My presets, to switch between them." : "Your 15 places are still empty. Fill them in Sync Presets, My presets."));
+  }
   if (asks === "level") kids.push(slider("Brightness", 0, 100, +a.arg || 0, v => v + "%", v => { a.arg = String(v); save(); }));
   if (asks === "profile") kids.push(field("Which profile", GE().profiles.map((p, i) => [String(i), p.name]), a.arg, set));
   return el("div", {}, ...kids);
@@ -1931,6 +1935,17 @@ function drawMouseSide() {
   box.replaceChildren(...kids); box.scrollTop = y; drawMouseState();
 }
 
+/* The darker colors, shown as an LED with them would look: LEDs and screens count differently. */
+function toneBar(t, list) {
+  const one = c => "rgb(" + rgbOf(c).map(v => Math.round(255 * Math.pow(Math.pow(v / 255, t.curve) * t.level, 1 / 2.2))).join(",") + ")";
+  return "background:linear-gradient(90deg," + (list.length > 1 ? list : [list[0], list[0]]).map(one).join(",") + ")";
+}
+function drawTones(box = $("#mtones")) {
+  if (!box) return; const g = GE(), l = g.mouse_light;
+  const from = { light: () => colors(mode(S.cfg.mode)), glow: () => colors(mode(S.cfg.glow.together ? S.cfg.mode : S.cfg.glow.mode)), halo: () => S.cfg.halo.look.colors }[l.follow], got = from ? from() : [], list = got.length ? got : l.colors;
+  box.replaceChildren(...S.gear.tones.map(t => el("button", { className: "preset", "aria-pressed": g.mouse_tone === t.id, onclick: () => { g.mouse_tone = t.id; saveGear(); drawTones(); } }, el("span", { className: "bar", style: toneBar(t, list) }), el("span", { className: "words" }, el("b", {}, t.name), el("small", {}, t.about)))));
+}
+
 /* ---- the pages */
 const newId = () => "m" + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
 const MPAGES = {
@@ -1956,12 +1971,13 @@ const MPAGES = {
     kids.push(field("Colors from", [["own", "The mouse's own"], ["light", "IVY Light and the sync presets"], ["glow", "IVY Glow"], ["halo", "IVY Halo"]], l.follow, v => { l.follow = v; save(); drawMouse(); }));
     if (l.follow !== "own") kids.push(el("p", { className: "hint" }, "The mouse takes over the main color when it changes, not every flicker: each change is written into the mouse's memory. For the live screen and rainbow effects it keeps its own light."));
     kids.push(field("Effect", S.gear.effects.map(x => [x.id, x.name]), l.effect, v => { l.effect = v; save(); drawMouse(); }));
-    if (e.colors) kids.push(colorEditor([...l.colors].slice(0, e.colors), e.id === "flicker" ? 2 : 1, e.colors, list => { l.colors = [...list]; save(); }));
+    if (e.colors) kids.push(colorEditor([...l.colors].slice(0, e.colors), e.id === "flicker" ? 2 : 1, e.colors, list => { l.colors = [...list]; save(); drawTones(); }));
     if (e.id !== "off") kids.push(slider("Brightness", 1, 4, l.bright + 1, v => v + " of 4", v => { l.bright = v - 1; save(); }));
     if (e.speed) kids.push(slider("Speed", 1, 3, l.speed + 1, v => v + " of 3", v => { l.speed = v - 1; save(); }));
     if (e.id === "stream") kids.push(flip("Run the other way", l.back, v => { l.back = v; save(); }));
     kids.push(flip("Light off while moving", MP().dark, v => { MP().dark = v; save(); }, "Saves battery. Belongs to the profile."));
-    return [el("div", { className: "narrow" }, ...kids)];
+    const box = el("div", { className: "looks", id: "mtones", style: "max-width:640px" }); drawTones(box);
+    return [el("h3", {}, "How dark the colors are"), box, el("p", { className: "hint", style: "margin-bottom:18px" }, "Counts for every color of the mouse, its own, the synced ones and those of the DPI stages. " + (e.colors || l.follow !== "own" ? "" : "This effect makes its own colors, so only Brightness changes it.")), el("div", { className: "narrow" }, ...kids)];
   },
   power() {
     const p = MP(), save = () => saveGear(), m = S.mouse || {};
