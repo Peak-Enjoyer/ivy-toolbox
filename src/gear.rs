@@ -979,7 +979,7 @@ impl Gear {
         // The light it follows, since which state of the settings, and when it was last looked at.
         let (mut pace, mut source, mut since, mut paced) = (Pace::new(), Follow::Own, 0, Instant::now());
         let mut config = Config::default();
-        let mut slow = None::<Instant>;
+        let (mut slow, mut other_at) = (None::<Instant>, None::<Instant>);
         while !self.sh.quit.load(Relaxed) {
             std::thread::sleep(Duration::from_millis(if on || watched { 50 } else { 500 }));
             let past = |t: Option<Instant>, ms: u64| t.is_none_or(|t| t.elapsed() >= Duration::from_millis(ms));
@@ -988,7 +988,9 @@ impl Gear {
             let live = self.sh.gear_ask.load(Relaxed) != 0 && paced.elapsed() >= Duration::from_millis(100);
             let differs = |b: &Block, sent: &BTreeMap<String, String>| sent.get(&b.id) != Some(&b.mark());
             let ready = |b: &Block, (light, rest): (Instant, Instant), light_at: Option<Instant>| if b.id == "light" { Instant::now() >= light && past(light_at, GAP.as_millis() as u64) } else { Instant::now() >= rest };
-            if !(changed || tick || live || on && blocks.iter().any(|b| differs(b, &sent) && ready(b, from, light_at))) {
+            // Nothing can be sent now: then twice a second is enough.
+            let able = dev.is_some() && !other && !(asleep && !past(asked, 400));
+            if !(changed || tick || live || on && able && blocks.iter().any(|b| differs(b, &sent) && ready(b, from, light_at))) {
                 continue;
             }
             if tick {
@@ -1064,18 +1066,21 @@ impl Gear {
             }
             let mut due = on && (self.reset.load(Relaxed) || blocks.iter().any(|b| differs(b, &sent) && ready(b, from, light_at)));
             // Never beside the original program: looked up every time before something is sent.
-            if due || tick {
-                other = (watched || due) && !crate::sys::find_processes(OTHER).is_empty();
+            // One that sleeps is asked more often at first, since it is mostly about to be moved.
+            let nap = if naps < 20 { 400 } else { 2000 };
+            due &= dev.is_some() && (!asleep || past(asked, nap));
+            if (due || watched) && past(other_at, if other { 1000 } else if due { 0 } else { 2000 }) {
+                other_at = Some(Instant::now());
+                other = !crate::sys::find_processes(OTHER).is_empty();
             }
             due &= !other;
             let mut lost = false;
             let mut battery = None;
             if let Some(m) = &mut dev {
                 // The battery: every five minutes, each minute while someone looks. And before
-                // sending: what is sent to a sleeping mouse is lost. One that sleeps is asked more
-                // often at first, since it is mostly about to be moved.
+                // sending: what is sent to a sleeping mouse is lost.
                 let wait = match (due, asleep) {
-                    (true, true) => if naps < 20 { 400 } else { 2000 },
+                    (true, true) => nap,
                     (true, false) => 3000,
                     _ => if watched { 60_000 } else { 300_000 },
                 };
