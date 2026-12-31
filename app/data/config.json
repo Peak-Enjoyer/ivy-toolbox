@@ -1,24 +1,23 @@
 {
-  "mode": "breathe",
+  "mode": "spin",
   "on": true,
   "brightness": 100.0,
   "modes": {
-    "breathe": {
+    "cinema": {
       "vals": {},
       "colors": [
-        "#00e5ff",
-        "#0057ff"
+        "#8000ff"
       ]
     },
     "load": {
       "vals": {
-        "heat": 0.0,
-        "right": 1.0,
-        "base": 0.0,
         "left": 0.0,
+        "gred": 75.0,
+        "base": 0.0,
         "cred": 85.0,
+        "right": 1.0,
         "ggreen": 50.0,
-        "gred": 75.0
+        "heat": 0.0
       },
       "colors": [
         "#ff0000",
@@ -26,24 +25,6 @@
         "#00c6e0",
         "#ffd500",
         "#ff1f3d"
-      ]
-    },
-    "temp": {
-      "vals": {
-        "red": 85.0
-      },
-      "colors": []
-    },
-    "cinema": {
-      "vals": {},
-      "colors": [
-        "#8000ff"
-      ]
-    },
-    "solid": {
-      "vals": {},
-      "colors": [
-        "#0300ff"
       ]
     },
     "aurora": {
@@ -54,11 +35,31 @@
         "#00c8ff"
       ]
     },
+    "comet": {
+      "vals": {},
+      "colors": [
+        "#ffffff",
+        "#8fc0ff",
+        "#2f6bff"
+      ]
+    },
+    "solid": {
+      "vals": {},
+      "colors": [
+        "#0300ff"
+      ]
+    },
     "sync": {
       "vals": {
         "depth": 65.0,
         "smooth": 25.0,
         "vivid": 20.0
+      },
+      "colors": []
+    },
+    "temp": {
+      "vals": {
+        "red": 85.0
       },
       "colors": []
     }
@@ -172,9 +173,29 @@
   },
   "frost": {
     "on": true,
-    "item": "ivy:reactor",
+    "item": "ivy:warp",
     "looks": {
       "ivy:liquid": {
+        "zoom": 1.0,
+        "x": 0.0,
+        "y": 0.0,
+        "turn": 0,
+        "mirror": false,
+        "flip": false,
+        "ends": "auto",
+        "speed": 1.0
+      },
+      "mine:TRIXIE5": {
+        "zoom": 1.0,
+        "x": 0.0,
+        "y": 0.0,
+        "turn": 0,
+        "mirror": false,
+        "flip": false,
+        "ends": "auto",
+        "speed": 1.0
+      },
+      "ivy:claude-coder": {
         "zoom": 1.0,
         "x": 0.0,
         "y": 0.0,
@@ -204,17 +225,7 @@
         "ends": "auto",
         "speed": 1.0
       },
-      "mine:TRIXIE4": {
-        "zoom": 1.0,
-        "x": 0.0,
-        "y": 0.0,
-        "turn": 0,
-        "mirror": false,
-        "flip": false,
-        "ends": "auto",
-        "speed": 1.0
-      },
-      "ivy:frost": {
+      "ivy:ivy": {
         "zoom": 1.0,
         "x": 0.0,
         "y": 0.0,
@@ -234,17 +245,7 @@
         "ends": "auto",
         "speed": 1.0
       },
-      "mine:TRIXIE5": {
-        "zoom": 1.0,
-        "x": 0.0,
-        "y": 0.0,
-        "turn": 0,
-        "mirror": false,
-        "flip": false,
-        "ends": "auto",
-        "speed": 1.0
-      },
-      "ivy:ivy": {
+      "ivy:frost": {
         "zoom": 1.0,
         "x": 0.0,
         "y": 0.0,
@@ -264,7 +265,7 @@
         "ends": "auto",
         "speed": 1.0
       },
-      "ivy:claude-coder": {
+      "mine:TRIXIE4": {
         "zoom": 1.0,
         "x": 0.0,
         "y": 0.0,
@@ -589,7 +590,7 @@
     "their_start": null
   },
   "sync": {
-    "preset": "reactor",
+    "preset": "warp",
     "before": {
       "mode": "load",
       "on": true,
@@ -601,7 +602,7 @@
       "side_dismissed": false,
       "side_touched": false,
       "extra": {
-        "/modes/breathe": null
+        "/modes/comet": null
       },
       "mine": null
     },
