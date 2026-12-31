@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 // ------------------------------------------------------------------ the bytes
 
-/// Every command here was seen to work on the real strip (see README.md).
+/// Every command here was seen to work on the real strip (see TECHNICAL.md).
 pub fn power(on: bool) -> Vec<u8> {
     vec![0xCC, if on { 0x23 } else { 0x24 }, 0x33]
 }

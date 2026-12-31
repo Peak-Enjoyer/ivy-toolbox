@@ -248,7 +248,7 @@ WHAT IS IN THIS PROJECT
   app\media\ivy       the 27 loops made for IVY Frost
   app\data            your settings and your own animations
   tools               a script that copies changes to the single apps
-  README.md           technical notes: how the hardware is spoken to
+  TECHNICAL.md        technical notes: how the hardware is spoken to
 
   To build it yourself: install Rust (https://rustup.rs), then run
       cargo build --release --bin ivy_light --bin ivy_heat --bin ivy_ram

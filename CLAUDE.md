@@ -1,6 +1,6 @@
 # IVY Toolbox
 
-Windows program (Rust) with three apps: IVY Light, Side Monitors and IVY Frost. `README.md` has the technical notes.
+Windows program (Rust) with seven apps: IVY Light, Side Monitors, IVY Frost, IVY Glow, IVY Halo, IVY Bright and IVY Volume. `TECHNICAL.md` has the technical notes, `README.md` is the front page on GitHub, `README.txt` the full guide.
 
 ## Backup rules (set by the user, always follow them)
 
