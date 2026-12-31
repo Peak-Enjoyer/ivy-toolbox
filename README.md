@@ -1,12 +1,13 @@
 # IVY Toolbox
 
-One program with three parts:
+One program with four parts:
 
 - **IVY Light** replaces SyncLight 2.19.1 for the 71-lamp strip behind the 34" monitor
   (Robobloq controller, USB `1A86:FE07`, model `000501`, firmware 1.7.3).
 - **Side Monitors** lets the other monitors carry on the colors of the main one.
 - **IVY Frost** replaces TRCC 2.1.4 for the 320 x 320 screen of the Thermalright Frozen Warframe Pro 360
   (USB `87AD:70DB`, calls itself `SSCRM-V2`, model 32).
+- **IVY Glow** replaces SignalRGB for the RGB lights inside the PC.
 
 - `app/IVY Toolbox.exe` is the program. Its settings are in `app/data/config.json`,
   files added to IVY Frost in `app/data/frost/`.
@@ -28,10 +29,11 @@ It has no schedule, runs only while a mode needs the temperature and stops a few
 
 ## Building
 
-    cargo build --release --bin ivy_light --bin ivy_heat
+    cargo build --release --bin ivy_light --bin ivy_heat --bin ivy_ram
 
 then, with the program closed, copy `target/release/ivy_light.exe` to `app/IVY Toolbox.exe` and
-`target/release/ivy_heat.exe` to `app/IVY Light Temperature.exe`.
+`target/release/ivy_heat.exe` to `app/IVY Light Temperature.exe` and `target/release/ivy_ram.exe` to
+`app/IVY Glow Memory.exe`.
 `cargo test --lib` runs all modes at extreme settings. `cargo run --bin sheet -- out.bmp [mode ids]`
 draws every mode over time, `cargo run --bin probe -- info|screen|sound` checks the hardware.
 
@@ -40,6 +42,22 @@ draws every mode over time, `cargo run --bin probe -- info|screen|sound` checks 
 1. Add an entry to the list in `src/modes.rs` (id, name, group, what it needs, text, sliders, colors).
 2. Add a branch with the same id in `make`. It gets the time, sliders, colors, sound and screen in `c`
    and fills `o`, one color per lamp: up the left side, across the top, down the right side.
+
+## IVY Glow (the lights inside the PC)
+
+- `src/glow.rs` places every part and works out its colors; `src/fusion.rs` talks to the mainboard;
+  `src/ram.rs` and `src/bin/ivy_ram.rs` set the memory lights.
+- Mainboard: Gigabyte RGB Fusion 2, ITE IT5701/5702, USB `048D:5702`, plain HID feature reports of 64 bytes,
+  no administrator rights. `0x58`/`0x59` colors the two addressable headers (GRB), `0x20`..`0x27` plus `0x28`
+  the onboard zones. `0x5E` and `0x33` write to flash and are refused by `send`.
+- On this PC header 1 is the fans; header 2 is the cooler's lights and the graphics card together.
+- Memory: ENE controller of two sticks at SMBus `0x71`/`0x73` through PawnIO's SmbusPIIX4 module. Only the
+  "show this color now" registers are written; the one that saves to the stick is not.
+
+## Sync presets
+
+`src/presets.rs`: each preset names a light effect and what the cooler plays. A preset's own settings are kept
+as "where in the settings file" to value (`/side/style`), applied when it runs and taken back afterwards.
 
 ## IVY Frost
 
@@ -54,6 +72,7 @@ A picture is a 64-byte header (`12 34 56 78`, byte 4 = 3, width at 8, height at 
 all little endian) and 320 x 320 pixels of 16 bits (RGB 565, high byte first). About 80 pictures per second go through.
 Without new pictures the screen soon shows its own logo again, so the last one is repeated every 0.3 s.
 Only one program can hold the cooler; while TRCC runs, IVY Frost waits.
+A program stopped in the middle of a picture leaves the screen counting pixels; `Cooler::open` hands it the rest.
 
 ## How the light is spoken to
 

@@ -1,7 +1,7 @@
 IVY TOOLBOX
 ===========
 
-Version 2.0.0
+Version 3.0.0
 
 
 WHAT IT IS
@@ -13,11 +13,22 @@ One program for the lights and screens of the PC, with four apps in it:
   Side Monitors   the other monitors glow in the colors of the main one
   IVY Frost       loops, pictures and live numbers on the screen of the
                   water cooler
-  IVY Glow        the RGB lights inside the PC (fans, cooler, graphics card,
-                  mainboard, memory)
+  IVY Glow        the RGB lights inside the PC (fans, cooler, graphics
+                  card, mainboard, memory), in place of SignalRGB
 
-The Sync Presets tab sets the strip, the PC and the cooler screen together:
-Thunderstorm, Fireplace, Screen Ambience, PC Load & Heat and more.
+The Sync Presets tab sets the strip, the PC and the cooler screen together.
+
+
+NEW IN 3.0
+----------
+
+  - IVY Glow, the lights inside the PC.
+  - Sync Presets: Screen Ambience, PC Load & Heat, Thunderstorm, Fireplace
+    and more, each with its own settings for all four apps.
+  - One shortcut (Alt+C) for the screen's colors everywhere.
+  - The cooler screen can show the colors of your screen, or the load and
+    temperature gauges.
+  - Calmer light effects, with a Smoothness setting against flicker.
 
 
 WHAT YOU NEED FIRST
@@ -28,9 +39,9 @@ WHAT YOU NEED FIRST
   - Side Monitors: two or more monitors
   - IVY Frost: a Thermalright Frozen Warframe Pro 360 with its 320 x 320
     screen
-
   - IVY Glow: a Gigabyte mainboard with RGB Fusion 2. Memory lights need the
-    free PawnIO driver; the program asks before it sets anything up.
+    free PawnIO driver (pawnio.eu) and two sticks of one known kind; anything
+    else is left alone.
 
 You can use one app without having the hardware of the others.
 
@@ -44,8 +55,8 @@ HOW TO INSTALL
      Documents\IVY Toolbox. Keep all the files together.
   3. Open "IVY Toolbox.exe". Windows may warn about an unknown program,
      because it is home-made and not signed.
-  4. Close SyncLight and TRCC, the original programs. They cannot
-     use the strip or the cooler at the same time as IVY Toolbox.
+  4. Close SyncLight, TRCC and SignalRGB, the programs it replaces. Two
+     programs cannot drive the same lights.
 
 Your settings are kept in the folder app\data (in the zip: data), next to
 the program.
@@ -54,18 +65,25 @@ the program.
 HOW TO USE IT
 -------------
 
-  Pick an app on the home screen.
-  Alt+W switches the side monitors on and off (you can change the key).
-  Alt+C puts the screen's colors on the strip, the PC and the side monitors,
-  and puts everything back when pressed again.
-  Sync Presets: click a card; "Back to how it was" undoes it. "Screen
-  Ambience" also shows the screen's colors on the cooler.
-  "Edit" on a preset changes its settings for all four apps.
-  PC Load & Heat lights every PC part green when idle and red when busy.
-  The cooler follows the Look chosen in IVY Glow (for example "Carries on from
-  the right side"); IVY Frost can give it a Look of its own.
-  SignalRGB and IVY Glow cannot drive the PC's lights at the same time.
-  If lights flicker, turn up Settings, Smoothness.
+  Pick an app on the home screen, or a tab at the top.
+
+  Alt+W   switches the side monitors on and off (you can change the key).
+  Alt+C   puts the screen's colors on the strip, the PC and the side
+          monitors. Press it again and everything is as before.
+
+  IVY Glow: click a part in the picture to change just that one. If a color
+  looks wrong, change "Color order" at the bottom. For the memory lights,
+  install PawnIO, then press "Allow" under "RAM lights".
+
+  Sync Presets: click a card to start it. "Edit" on a card changes its
+  settings for all four apps; they are remembered for that preset only.
+  "Back to how it was" undoes a preset.
+
+  PC Load & Heat on the PC: every part stays lit, in one color for how hard
+  it works. You choose what each part shows.
+
+  If lights flicker: Settings, Smoothness. If the strip still flashes white:
+  Settings, "Save USB power".
 
 
 UPDATE
@@ -78,9 +96,10 @@ Copy the new files over the old ones, but keep your "data" folder.
 REMOVE
 ------
 
-Switch off "start with Windows" in the program, close it and delete its
-folder. If you let it read the CPU temperature, press "Stop reading the
-temperature" in the program first: that removes the helper.
+Switch off "start with Windows" in the program. If you let it read the CPU
+temperature or set the memory lights, press "Stop reading the temperature"
+and "Stop controlling the RAM" first: that removes the two helpers. Then
+close the program and delete its folder.
 
 
 WHAT IS IN THIS PROJECT
@@ -93,11 +112,17 @@ WHAT IS IN THIS PROJECT
   README.md           technical notes: how the hardware is spoken to
 
   To build it yourself: install Rust (https://rustup.rs), then run
-      cargo build --release --bin ivy_light --bin ivy_heat
-  and copy target\release\ivy_light.exe to app\IVY Toolbox.exe and
-  target\release\ivy_heat.exe to app\IVY Light Temperature.exe.
+      cargo build --release --bin ivy_light --bin ivy_heat --bin ivy_ram
+  and copy from target\release to app:
+      ivy_light.exe   as  IVY Toolbox.exe
+      ivy_heat.exe    as  IVY Light Temperature.exe
+      ivy_ram.exe     as  IVY Glow Memory.exe
 
   NOT in here: the videos and frames of TRCC (app\media\trcc). They belong
   to Thermalright. If you reinstall on this PC, copy that folder from your
   old installation. Without it, IVY Frost only lacks those videos and
   frames.
+
+  The memory helper contains PawnIO's SmbusPIIX4 module by namazso (LGPL 2.1,
+  source: github.com/namazso/PawnIO.Modules). Its license is in
+  assets\SmbusPIIX4.COPYING.

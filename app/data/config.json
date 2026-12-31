@@ -1,8 +1,41 @@
 {
-  "mode": "sync",
+  "mode": "load",
   "on": true,
   "brightness": 100.0,
   "modes": {
+    "sync": {
+      "vals": {
+        "vivid": 20.0,
+        "depth": 65.0,
+        "smooth": 25.0
+      },
+      "colors": []
+    },
+    "load": {
+      "vals": {
+        "gred": 75.0,
+        "fill": 0.0,
+        "base": 0.0,
+        "cred": 85.0,
+        "ggreen": 50.0,
+        "heat": 1.0,
+        "right": 1.0,
+        "left": 1.0
+      },
+      "colors": [
+        "#ff0000",
+        "#ff0000",
+        "#1eff00",
+        "#ffd500",
+        "#ff1f3d"
+      ]
+    },
+    "cinema": {
+      "vals": {},
+      "colors": [
+        "#8000ff"
+      ]
+    },
     "aurora": {
       "vals": {},
       "colors": [
@@ -11,32 +44,10 @@
         "#00c8ff"
       ]
     },
-    "sync": {
-      "vals": {
-        "depth": 75.0,
-        "vivid": 40.0,
-        "smooth": 30.0
-      },
-      "colors": []
-    },
     "solid": {
       "vals": {},
       "colors": [
         "#0300ff"
-      ]
-    },
-    "load": {
-      "vals": {
-        "left": 1.0,
-        "cred": 85.0,
-        "right": 7.0
-      },
-      "colors": [
-        "#ff0000",
-        "#ffae00",
-        "#00e0a0",
-        "#ffc400",
-        "#ff1f3d"
       ]
     },
     "temp": {
@@ -44,12 +55,6 @@
         "red": 85.0
       },
       "colors": []
-    },
-    "cinema": {
-      "vals": {},
-      "colors": [
-        "#8000ff"
-      ]
     }
   },
   "favs": [
@@ -57,7 +62,79 @@
     "load",
     "temp"
   ],
-  "paint": [],
+  "paint": [
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#ff7a2f",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000",
+    "#000000"
+  ],
   "left": 15,
   "top": 41,
   "right": 15,
@@ -72,24 +149,75 @@
     1.0
   ],
   "limit": false,
+  "calm": 50.0,
   "gentle": false,
   "lock_off": true,
   "hotkeys": false,
   "max_segs": 254,
   "side": {
-    "when": "auto",
-    "style": "flow",
+    "when": "off",
+    "style": "strip",
     "skip": [],
     "brightness": 70.0,
     "vivid": 40.0,
-    "smooth": 45.0,
+    "smooth": 35.0,
     "spread": 60.0,
     "key": "Alt+W"
   },
   "frost": {
     "on": true,
-    "item": "ivy:claude-spark",
+    "item": "screen:load",
     "looks": {
+      "ivy:fire": {
+        "zoom": 1.0,
+        "x": 0.0,
+        "y": 0.0,
+        "turn": 0,
+        "mirror": false,
+        "flip": false,
+        "ends": "auto",
+        "speed": 1.0
+      },
+      "mine:TRIXIE5": {
+        "zoom": 1.0,
+        "x": 0.0,
+        "y": 0.0,
+        "turn": 0,
+        "mirror": false,
+        "flip": false,
+        "ends": "auto",
+        "speed": 1.0
+      },
+      "ivy:liquid": {
+        "zoom": 1.0,
+        "x": 0.0,
+        "y": 0.0,
+        "turn": 0,
+        "mirror": false,
+        "flip": false,
+        "ends": "auto",
+        "speed": 1.0
+      },
+      "ivy:ridges": {
+        "zoom": 1.0,
+        "x": 0.0,
+        "y": 0.0,
+        "turn": 0,
+        "mirror": false,
+        "flip": false,
+        "ends": "auto",
+        "speed": 1.0
+      },
+      "ivy:frost": {
+        "zoom": 1.0,
+        "x": 0.0,
+        "y": 0.0,
+        "turn": 0,
+        "mirror": false,
+        "flip": false,
+        "ends": "auto",
+        "speed": 1.0
+      },
       "ivy:claude-coder": {
         "zoom": 1.0,
         "x": 0.0,
@@ -110,16 +238,6 @@
         "ends": "auto",
         "speed": 1.0
       },
-      "ivy:ivy": {
-        "zoom": 1.0,
-        "x": 0.0,
-        "y": 0.0,
-        "turn": 0,
-        "mirror": false,
-        "flip": false,
-        "ends": "auto",
-        "speed": 1.0
-      },
       "mine:TRIXIE4": {
         "zoom": 1.0,
         "x": 0.0,
@@ -130,10 +248,20 @@
         "ends": "auto",
         "speed": 1.0
       },
-      "mine:TRIXIE5": {
+      "ivy:ivy": {
         "zoom": 1.0,
         "x": 0.0,
         "y": 0.0,
+        "turn": 0,
+        "mirror": false,
+        "flip": false,
+        "ends": "auto",
+        "speed": 1.0
+      },
+      "screen:ambience": {
+        "zoom": 1.0,
+        "x": -0.9209314,
+        "y": -0.17661698,
         "turn": 0,
         "mirror": false,
         "flip": false,
@@ -143,7 +271,7 @@
     },
     "mount": 0,
     "brightness": 100.0,
-    "hue": 0.0,
+    "hue": 1.0,
     "sat": 100.0,
     "overlay": {
       "on": false,
@@ -278,7 +406,234 @@
       "ivy:ridges",
       "ivy:ivy"
     ],
-    "shuffle": 0.0
+    "shuffle": 0.0,
+    "screen_look": ""
+  },
+  "glow": {
+    "on": true,
+    "bright": 100.0,
+    "together": true,
+    "mode": "sync",
+    "modes": {
+      "aurora": {
+        "vals": {},
+        "colors": [
+          "#f200ff",
+          "#5200ff",
+          "#0d80f2"
+        ]
+      }
+    },
+    "flip": false,
+    "ambience": {
+      "look": "right",
+      "spread": null,
+      "vivid": null,
+      "smooth": 45.0
+    },
+    "parts": [
+      {
+        "id": "fans",
+        "name": "Fans",
+        "kind": "strip",
+        "channel": "header1",
+        "first": 0,
+        "count": 60,
+        "x": 0.4035294,
+        "y": 0.85294116,
+        "size": 0.62,
+        "turn": 0.0,
+        "on": true,
+        "bright": 100.0,
+        "flip": false,
+        "mode": "",
+        "colors": [],
+        "speed": null,
+        "shows": "",
+        "alone": false
+      },
+      {
+        "id": "cooler",
+        "name": "Cooler",
+        "kind": "pump",
+        "channel": "header2",
+        "first": 0,
+        "count": 60,
+        "x": 0.38352942,
+        "y": 0.39541176,
+        "size": 0.17,
+        "turn": 0.0,
+        "on": true,
+        "bright": 100.0,
+        "flip": false,
+        "mode": "",
+        "colors": [],
+        "speed": null,
+        "shows": "",
+        "alone": false
+      },
+      {
+        "id": "gpu",
+        "name": "Graphics card",
+        "kind": "gpu",
+        "channel": "header2",
+        "first": 0,
+        "count": 60,
+        "x": 0.39058822,
+        "y": 0.7442353,
+        "size": 0.6,
+        "turn": 0.0,
+        "on": true,
+        "bright": 100.0,
+        "flip": false,
+        "mode": "",
+        "colors": [],
+        "speed": null,
+        "shows": "",
+        "alone": false
+      },
+      {
+        "id": "board",
+        "name": "Motherboard",
+        "kind": "board",
+        "channel": "board",
+        "first": 0,
+        "count": 8,
+        "x": 0.16,
+        "y": 0.45,
+        "size": 0.14,
+        "turn": 0.0,
+        "on": true,
+        "bright": 100.0,
+        "flip": false,
+        "mode": "",
+        "colors": [],
+        "speed": null,
+        "shows": "",
+        "alone": false
+      },
+      {
+        "id": "ram1",
+        "name": "RAM 1",
+        "kind": "ram",
+        "channel": "ram1",
+        "first": 0,
+        "count": 8,
+        "x": 0.63,
+        "y": 0.42,
+        "size": 0.22,
+        "turn": 90.0,
+        "on": true,
+        "bright": 100.0,
+        "flip": false,
+        "mode": "",
+        "colors": [],
+        "speed": null,
+        "shows": "",
+        "alone": false
+      },
+      {
+        "id": "ram2",
+        "name": "RAM 2",
+        "kind": "ram",
+        "channel": "ram2",
+        "first": 0,
+        "count": 8,
+        "x": 0.72,
+        "y": 0.42,
+        "size": 0.22,
+        "turn": 90.0,
+        "on": true,
+        "bright": 100.0,
+        "flip": false,
+        "mode": "",
+        "colors": [],
+        "speed": null,
+        "shows": "",
+        "alone": false
+      }
+    ],
+    "order": [
+      "GRB",
+      "GRB"
+    ],
+    "gauge": {
+      "vals": {
+        "cgreen": 42.0
+      },
+      "colors": [
+        "#00ff33",
+        "#ffd500",
+        "#ff0022"
+      ]
+    },
+    "load": {
+      "look": "parts",
+      "shows": {}
+    },
+    "key": "Alt+C",
+    "before": null,
+    "their_start": null
+  },
+  "sync": {
+    "preset": "load",
+    "before": {
+      "mode": "sync",
+      "on": false,
+      "glow_on": false,
+      "together": true,
+      "cooler_on": true,
+      "cooler_item": "ivy:claude-spark",
+      "side_called": false,
+      "side_dismissed": false,
+      "side_touched": true,
+      "extra": {
+        "/modes/load": {
+          "colors": [
+            "#ff0000",
+            "#ff0000",
+            "#00c6e0",
+            "#ffd500",
+            "#ff1f3d"
+          ],
+          "vals": {
+            "base": 0.0,
+            "cred": 85.0,
+            "ggreen": 50.0,
+            "gred": 75.0,
+            "heat": 0.0,
+            "left": 0.0,
+            "right": 1.0
+          }
+        },
+        "/side/style": "flow"
+      }
+    },
+    "tweaks": {
+      "load": {
+        "/modes/load": {
+          "colors": [
+            "#ff0000",
+            "#ff0000",
+            "#1eff00",
+            "#ffd500",
+            "#ff1f3d"
+          ],
+          "vals": {
+            "base": 0,
+            "cred": 85,
+            "fill": 0,
+            "ggreen": 50,
+            "gred": 75,
+            "heat": 1,
+            "left": 1,
+            "right": 1
+          }
+        },
+        "/side/style": "strip",
+        "/side_on": true
+      }
+    }
   },
   "old_start": null
 }

@@ -1,10 +1,10 @@
-# Copies the source of IVY Toolbox into the three app projects next to it
-# (ivy_light_app, ivy_side_monitors, ivy_frost). Run it after every change here,
-# then commit and push all four. README.txt and CLAUDE.md of each app are left alone.
+# Copies the source of IVY Toolbox into the four app projects next to it
+# (ivy_light_app, ivy_side_monitors, ivy_frost, ivy_glow). Run it after every change here,
+# then commit and push all five. README.txt and CLAUDE.md of each app are left alone.
 $ErrorActionPreference = 'Stop'
 $from = Split-Path $PSScriptRoot -Parent
 $root = Split-Path $from -Parent
-foreach ($app in 'ivy_light_app', 'ivy_side_monitors', 'ivy_frost') {
+foreach ($app in 'ivy_light_app', 'ivy_side_monitors', 'ivy_frost', 'ivy_glow') {
     $to = Join-Path $root $app
     New-Item -ItemType Directory -Force $to, "$to\app\data" | Out-Null
     foreach ($dir in 'src', 'ui', 'assets') {
