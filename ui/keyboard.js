@@ -2,7 +2,7 @@
 const K = () => S.cfg.keyboard, KL = () => K().light, KP = () => K().profiles[K().profile];
 const KTABS = [["keys", "Keys"], ["light", "Light"], ["game", "Game mode"], ["profiles", "Profiles"], ["macros", "Macros"]];
 const LIGHTS = [["light", "Like IVY Light", "The colors of the light around your monitor, also with every preset"], ["glow", "Like IVY Glow", "The colors of the lights in your PC"], ["effect", "An effect of its own", "The colors of any effect, just for the keys"], ["keys", "A color for every key", "Paint the keys yourself"],
-  ["halo", "Like the room", "The color of IVY Halo"], ["mouse", "Like the mouse", "The colors of IVY Mouse"], ["own", "Built into the keyboard", "Its own effects. They also play without the cable"]];
+  ["halo", "Like the room", "The color of IVY Halo"], ["mouse", "Like the mouse", "The colors of IVY Mouse"], ["own", "Built into the keyboard", "Its own effects. They move smoothly"]];
 let kTab = "keys", kAt = "", kLayer = 0, kBrush = "#ff2d9b", kOne = false, kDrag = false, kf = null;
 const saveKeys = push => send("keyboard", { v: K(), push: !!push });
 const CAPS = { Escape: "Esc", Backspace: "←", Tab: "Tab", CapsLock: "Caps", Enter: "↵", ShiftLeft: "Shift", ShiftRight: "Shift", ControlLeft: "Ctrl", ControlRight: "Ctrl", MetaLeft: "Win", AltLeft: "Alt", AltRight: "Alt Gr", Fn: "Fn", Space: "", PageUp: "PgUp", PageDown: "PgDn", Delete: "Del", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" };
@@ -143,10 +143,13 @@ function drawKeyboardSide() {
       hint("Online games with anti-cheat may not like changed keys and macros. Switch them off here for those, or give such a game a profile without changes."));
   } else if (kTab === "light") {
     const l = KL(), save = () => saveKeys();
+    if (!(S.board || {}).found) kids.push(h("On the dongle"), hint("Nobody has written down how to change the light through the dongle, and trying things out could break the keyboard. Its own keys work there:"),
+      el("div", { className: "keys" }, ...[["Fn + Backspace", "Light on or off"], ["Fn + ↑ and ↓", "Brighter and darker"], ["Fn + Enter", "Another color"]].map(([a, b]) => el("div", {}, el("span", {}, b), el("kbd", {}, a)))),
+      hint("With the cable in, the light below comes back by itself. Press MODE under the keyboard until the USB light is on."));
     kids.push(h(LIGHTS.find(x => x[0] === l.show)[1]));
     if (l.show === "own") {
       const o = k.own ||= { mode: 1, palette: 1, slow: 2, bright: 5 }, go = () => { k.on = true; saveKeys(); drawKeyboardSide(); };
-      kids.push(hint("The keyboard has 18 effects of its own but no names for them, so try them. They stay in the keyboard, also without the cable and while IVY Toolbox is closed."),
+      kids.push(hint("The keyboard has 18 effects of its own but no names for them, so try them. They stay in the keyboard while IVY Toolbox is closed."),
         el("div", { className: "chips" }, ...Array.from({ length: 18 }, (_, i) => el("button", { "aria-pressed": o.mode === i + 1, onclick: () => { o.mode = i + 1; go(); } }, i === 14 ? "15 · one color" : i + 1))),
         el("p", { className: "hint" }, "Colors"), el("div", { className: "chips" }, ...Array.from({ length: 11 }, (_, i) => el("button", { "aria-pressed": o.palette === i, onclick: () => { o.palette = i; go(); } }, i + 1))),
         slider("Speed", 1, 5, 5 - o.slow, v => v + " of 5", v => { o.slow = 5 - v; save(); }), slider("Brightness", 0, 5, o.bright, v => v + " of 5", v => { o.bright = v; save(); drawHead(); }));
@@ -179,7 +182,7 @@ function drawKeyboardState() {
   if (view !== "keyboard") return; const b = S.board || {}, ks = b.keys || {};
   notice(ks.out ? ["Esc was held for five seconds: changed keys and game mode are off.", "Changed keys on again", () => { K().remap = true; saveKeys(); S.board.keys.out = false; drawKeyboard(); }]
     : kTab !== "light" ? null : b.by_hand ? ["The light was changed with the Fn keys, so IVY Keyboard leaves it alone.", "Color the keys again", () => send("board_again")]
-    : !b.found && K().on ? [b.wireless ? "The keyboard is used wirelessly. To change its light, plug in the cable and press MODE underneath until the USB light is on." : "The keyboard is not on its cable. Plug it in and press MODE underneath until the USB light is on."] : null);
+    : !b.found && K().on ? [b.wireless ? "Your keyboard is on its dongle. Changed keys, layers and macros work, but it takes no light from the PC there. The Fn keys on the right do." : "The keyboard is not on its cable. Plug it in and press MODE underneath until the USB light is on."] : null);
   const at = kTab === "keys" && ks.layer; for (const c of document.querySelectorAll("#kbody > .tools .chips button")) c.classList.toggle("now", !!at && c.textContent === layerName(ks.layer));
 }
 function drawKeyboard() {

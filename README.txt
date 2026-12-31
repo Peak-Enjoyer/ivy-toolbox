@@ -342,7 +342,11 @@ HOW TO USE IT
   from. Nothing is sent before that. What the keyboard played by itself is
   remembered and comes back when IVY Toolbox is closed. If you change the
   light with the Fn keys, IVY Toolbox leaves it alone until you say so.
-  Wirelessly the keyboard takes no colors from the PC.
+  On the dongle everything works except the light: the keyboard takes no
+  colors from the PC there, and nobody has written down how it could. Use
+  its own keys: Fn+Backspace switches the light on and off, Fn and the arrow
+  up or down makes it brighter or darker, Fn+Enter changes the color. With
+  the cable in, the light from IVY Toolbox comes back by itself.
   The keys stand still and change with your presets, because the keyboard
   blinks for a moment with every new picture. "Moving colors" flicker
   slowly; its built-in effects move smoothly.

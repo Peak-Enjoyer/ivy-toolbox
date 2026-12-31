@@ -240,6 +240,35 @@ mod tests {
         }
         println!("put back: {}, it says {:?}", b.set_light(was), b.light());
     }
+    /// What the keyboard answers after a few of its own effects were set. Puts the light back.
+    #[test]
+    #[ignore]
+    fn board_answers() {
+        let b = Board::connect().expect("no keyboard on the cable");
+        let was = b.light().unwrap();
+        println!("before: {was:?}");
+        for r in [Report { mode: 15, palette: 2, slow: 1, bright: 5 }, Report { mode: 5, palette: 3, slow: 2, bright: 5 }] {
+            let ok = b.set_light(r);
+            let t = std::time::Instant::now();
+            print!("set {} {} {} {} ({ok}):", r.mode, r.palette, r.slow, r.bright);
+            for ms in [60u64, 400, 1200, 3000] {
+                std::thread::sleep(Duration::from_millis(ms).saturating_sub(t.elapsed()));
+                let raw = read(&b.light, LIGHT).unwrap_or_default();
+                print!("  {ms} ms {:?}", &raw[1..raw.len().min(9)]);
+            }
+            println!();
+        }
+        println!("put back: {} {:?}", b.set_light(was), b.light());
+    }
+    /// Only looks at sizes, of the wireless receiver as well: `-- --ignored --nocapture receiver_channels`
+    #[test]
+    #[ignore]
+    fn receiver_channels() {
+        println!("on the cable: {}", known().is_some());
+        for (p, c) in channels("vid_25a7&pid_fa70") {
+            println!("receiver {:04X}:{:04X} in {} out {} feature {} | {}", c.UsagePage, c.Usage, c.InputReportByteLength, c.OutputReportByteLength, c.FeatureReportByteLength, p.to_lowercase().split('#').nth(1).unwrap_or(""));
+        }
+    }
     /// Only reads: `cargo test --lib -- --ignored --nocapture board_reads`
     #[test]
     #[ignore]

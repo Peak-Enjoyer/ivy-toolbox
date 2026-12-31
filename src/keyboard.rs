@@ -575,7 +575,8 @@ impl Dev {
             Dev::Real(b) => b.set_light(r),
             #[cfg(test)]
             Dev::Stand => STAND_IN.lock().unwrap().as_mut().is_some_and(|s| {
-                s.0 = r;
+                // Like the real one: another effect comes with the colors it had last time.
+                s.0 = if r.mode == s.0.mode { r } else { Report { mode: r.mode, bright: r.bright, palette: 0, slow: 1 } };
                 s.1.push(format!("{} {} {} {}", r.mode, r.palette, r.slow, r.bright));
                 true
             }),
@@ -616,6 +617,8 @@ pub fn tend(sh: Arc<Shared>, state: Arc<Mutex<State>>, news: Arc<AtomicBool>) {
     // the last report sent, and when; the picture it has
     let (mut set, mut set_at): (Option<Report>, Instant) = (None, Instant::now());
     let mut sent: Option<Vec<[u8; 3]>> = None;
+    // The keyboard has said once that it took over the last report, and how often it was asked to.
+    let (mut agreed, mut tries) = (false, 0);
     let (mut checked, mut odd) = (Instant::now(), 0);
     let (mut seq, mut rev) = (0u64, u64::MAX);
     let mut cfg = KeyboardCfg::default();
@@ -635,6 +638,11 @@ pub fn tend(sh: Arc<Shared>, state: Arc<Mutex<State>>, news: Arc<AtomicBool>) {
         if stop {
             if let (Some(d), Some(own), true) = (&dev, cfg.own, cfg.on && !by_hand) {
                 d.set(own);
+                // See below: the first one may only bring the effect.
+                std::thread::sleep(Duration::from_millis(80));
+                if d.light() != Some(own) {
+                    d.set(own);
+                }
             }
             sh.board.0.lock().unwrap().done = true;
             sh.board.1.notify_all();
@@ -710,6 +718,17 @@ pub fn tend(sh: Arc<Shared>, state: Arc<Mutex<State>>, news: Arc<AtomicBool>) {
             if let Some(own) = own.filter(|o| set != Some(*o) && changed_at.elapsed() > SETTLED) {
                 ok = d.set(own);
                 (set, set_at, sent) = (Some(own), Instant::now(), None);
+                (agreed, tries) = (false, 1);
+            }
+        }
+        // It remembers colors and speed for each of its effects. A report that changes the effect
+        // brings the remembered ones back, so it is sent again until the keyboard agrees.
+        if let Some(s) = set.filter(|s| ok && !agreed && !live && s.mode != board::OWN && set_at.elapsed() > Duration::from_millis(600)) {
+            if d.light() == Some(s) {
+                agreed = true;
+            } else if tries < 3 {
+                ok = d.set(s);
+                (set_at, tries) = (Instant::now(), tries + 1);
             }
         }
         // Somebody may use the Fn keys. The keyboard answers a little late, so it has to say
@@ -720,7 +739,7 @@ pub fn tend(sh: Arc<Shared>, state: Arc<Mutex<State>>, news: Arc<AtomicBool>) {
                 None => ok = false,
                 Some(now) => {
                     // While its keys are colored from here, brighter and darker by hand is fine.
-                    let other = cfg.on && set.is_some_and(|s| if live { now.mode != board::OWN } else { s != now });
+                    let other = cfg.on && set.is_some_and(|s| if live { now.mode != board::OWN } else { agreed && s != now });
                     odd = if other { odd + 1 } else { 0 };
                     if odd == 2 {
                         odd = 0;
@@ -1004,6 +1023,18 @@ mod tests {
         // Its own effect instead, and the way it is left at the end.
         sh.change(|c| c.keyboard.light.show = "own".into());
         wait("its own", &|| STAND_IN.lock().unwrap().as_ref().unwrap().0 == first);
+        // Another of its effects in another color: it takes a second try, and the choice stays.
+        let pick = Report { mode: 15, palette: 4, slow: 2, bright: 5 };
+        sh.change(|c| c.keyboard.own = Some(pick));
+        wait("the chosen color", &|| STAND_IN.lock().unwrap().as_ref().unwrap().0 == pick);
+        std::thread::sleep(Duration::from_millis(6000));
+        assert_eq!(sh.cfg.lock().unwrap().keyboard.own, Some(pick));
+        // With the Fn keys: that is taken over.
+        let by_fn = Report { palette: 7, ..pick };
+        STAND_IN.lock().unwrap().as_mut().unwrap().0 = by_fn;
+        wait("taken over", &|| sh.cfg.lock().unwrap().keyboard.own == Some(by_fn));
+        sh.change(|c| c.keyboard.own = Some(first));
+        wait("the first one", &|| STAND_IN.lock().unwrap().as_ref().unwrap().0 == first);
         sh.change(|c| c.keyboard.light.show = "light".into());
         sh.board.put(vec![[4, 4, 4]; 69]);
         wait("colors again", &|| STAND_IN.lock().unwrap().as_ref().unwrap().0.mode == board::OWN);
