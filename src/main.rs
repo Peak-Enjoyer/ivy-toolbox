@@ -4,7 +4,7 @@
 use ivy::config::{self, Config};
 use ivy::engine::{self, Shared};
 use ivy::modes::{self, Kind, MODES};
-use ivy::{glow, gpu, heat, presets, ram, side};
+use ivy::{bright, glow, gpu, heat, presets, ram, scroll, side};
 use ivy::strip::Strip;
 use ivy::sys::{self, News};
 use ivy::{audio, capture, frost, icon, media, overlay};
@@ -28,6 +28,8 @@ enum Ev {
     Library(Vec<String>, Vec<String>),
     Menu(String),
     TrayClick,
+    /// the brightness of the monitors changed
+    Bright(u32),
 }
 
 struct App {
@@ -53,6 +55,8 @@ struct App {
     win: Option<Window>,
     tray: Option<TrayIcon>,
     power: Option<CheckMenuItem>,
+    /// the brightness steps in the icon's menu
+    ticks: Vec<(u32, CheckMenuItem)>,
     ready: bool,
     said: String,
     started: Instant,
@@ -68,6 +72,7 @@ fn main() {
     let keys = cfg.hotkeys;
     sys::side_key(&cfg.side.key);
     sys::glow_key(&cfg.glow.key);
+    sys::main_key(&cfg.main_key);
     let sh = Arc::new(Shared { cfg: Mutex::new(cfg), ..Default::default() });
     sh.other_app.store(!sys::find_processes("SyncLight.exe").is_empty(), Relaxed);
     // The ambience shortcut or the screen preset was on when the program closed: the side
@@ -129,17 +134,31 @@ fn main() {
         let _ = p.send_event(Ev::Menu(e.id.0));
     })));
     let p = proxy.clone();
-    TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
-        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+    TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| match e {
+        TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } => {
             let _ = p.send_event(Ev::TrayClick);
         }
+        // Where the icon is, so the wheel knows when it is turned over it.
+        TrayIconEvent::Enter { rect, .. } | TrayIconEvent::Move { rect, .. } => {
+            let (x, y) = (rect.position.x as i32, rect.position.y as i32);
+            scroll::over_icon(Some(windows::Win32::Foundation::RECT { left: x, top: y, right: x + rect.size.width as i32, bottom: y + rect.size.height as i32 }));
+        }
+        TrayIconEvent::Leave { .. } => scroll::over_icon(None),
+        _ => {}
     }));
 
-    let mut app = App { sh, strip, pc, cap_error, grids, side_at: Instant::now(), pc_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ready: false, said: String::new(), started: Instant::now() };
+    let mut app = App { sh, strip, pc, cap_error, grids, side_at: Instant::now(), pc_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ticks: vec![], ready: false, said: String::new(), started: Instant::now() };
     ev.run(move |e, target, flow| {
         match e {
             Event::NewEvents(StartCause::Init) => {
                 app.make_tray();
+                let c = app.sh.cfg.lock().unwrap().clone();
+                scroll::apply(&c.volume);
+                let p = app.proxy.clone();
+                bright::start(c.screen.level, move |v| {
+                    let _ = p.send_event(Ev::Bright(v));
+                });
+                scroll::start(bright::step);
                 if keys {
                     std::thread::spawn(|| {
                         std::thread::sleep(Duration::from_millis(500));
@@ -151,6 +170,7 @@ fn main() {
                 }
             }
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => app.close(),
+            Event::UserEvent(Ev::Bright(v)) => app.lit(v),
             Event::UserEvent(Ev::Page(s)) => app.page(&s),
             Event::UserEvent(Ev::Files(f)) => app.bring(f),
             Event::UserEvent(Ev::Library(good, bad)) => app.brought(good, bad),
@@ -172,6 +192,18 @@ fn main() {
                     app.push();
                 }
                 "side:off" | "side:auto" | "side:on" => app.side_when(&id[5..]),
+                "screens_off" => bright::turn_off(),
+                "volume" => {
+                    app.sh.change(|c| c.volume.on = !c.volume.on);
+                    scroll::apply(&app.sh.cfg.lock().unwrap().volume);
+                    app.make_tray();
+                    app.push();
+                }
+                id if id.starts_with("bright:") => {
+                    if let Ok(v) = id[7..].parse() {
+                        bright::set(v);
+                    }
+                }
                 "frost" => {
                     app.sh.change(|c| c.frost.on = !c.frost.on);
                     app.make_tray();
@@ -338,17 +370,26 @@ fn picture(size: usize, lit: bool) -> Vec<u8> {
     icon::rgba(size, lit)
 }
 
+fn tray_words(level: u32) -> String {
+    format!("IVY Toolbox, brightness {level}% (scroll to change)")
+}
+
 impl App {
+    /// The icon next to the clock. Its menu is the brightness steps and "Quit"; all the
+    /// rest waits under "More settings".
     fn make_tray(&mut self) {
         let c = self.sh.cfg.lock().unwrap().clone();
-        let menu = Menu::new();
+        let level = c.screen.level;
+        let more = Submenu::new("More settings", true);
         let power = CheckMenuItem::with_id("power", "Lights on", true, c.on, None);
-        let _ = menu.append_items(&[&MenuItem::with_id("open", "Open IVY Toolbox", true, None), &power, &PredefinedMenuItem::separator()]);
+        let _ = more.append_items(&[&MenuItem::with_id("open", "Open IVY Toolbox", true, None), &power, &PredefinedMenuItem::separator()]);
+        // A single "&" would be read as "underline the next letter".
+        let item = |m: &modes::ModeDef| MenuItem::with_id(m.id, m.name.replace('&', "&&"), true, None);
         for f in c.favs.iter().filter_map(|f| modes::def(f)) {
-            let _ = menu.append(&MenuItem::with_id(f.id, f.name, true, None));
+            let _ = more.append(&item(f));
         }
         if !c.favs.is_empty() {
-            let _ = menu.append(&PredefinedMenuItem::separator());
+            let _ = more.append(&PredefinedMenuItem::separator());
         }
         let mut groups: Vec<&str> = vec![];
         for m in MODES {
@@ -359,24 +400,46 @@ impl App {
         for g in groups {
             let sub = Submenu::new(g, true);
             for m in MODES.iter().filter(|m| m.group == g) {
-                let _ = sub.append(&MenuItem::with_id(m.id, m.name, true, None));
+                let _ = sub.append(&item(m));
             }
-            let _ = menu.append(&sub);
+            let _ = more.append(&sub);
         }
-        let sub = Submenu::new("Side monitors", true);
+        let sides = Submenu::new("Side monitors", true);
         for (k, text) in [("off", "Off"), ("auto", "While a game is full screen"), ("on", "Always on")] {
-            let _ = sub.append(&CheckMenuItem::with_id(format!("side:{k}"), text, true, c.side.when == k, None));
+            let _ = sides.append(&CheckMenuItem::with_id(format!("side:{k}"), text, true, c.side.when == k, None));
         }
         let cool = CheckMenuItem::with_id("frost", "Water cooling screen", true, c.frost.on, None);
-        let _ = menu.append_items(&[&PredefinedMenuItem::separator(), &sub, &cool]);
-        let _ = menu.append_items(&[&PredefinedMenuItem::separator(), &MenuItem::with_id("quit", "Quit", true, None)]);
+        let volume = CheckMenuItem::with_id("volume", "Scroll on taskbar for volume", true, c.volume.on, None);
+        let _ = more.append_items(&[&PredefinedMenuItem::separator(), &sides, &cool, &volume, &PredefinedMenuItem::separator(), &MenuItem::with_id("screens_off", "Turn off screens", true, None)]);
+
+        let menu = Menu::new();
+        self.ticks = bright::STEPS.iter().map(|&v| (v, CheckMenuItem::with_id(format!("bright:{v}"), format!("{v}%"), true, v == level, None))).collect();
+        for (_, tick) in &self.ticks {
+            let _ = menu.append(tick);
+        }
+        let _ = menu.append_items(&[&PredefinedMenuItem::separator(), &more, &MenuItem::with_id("quit", "Quit", true, None)]);
         self.power = Some(power);
         if let Some(t) = &self.tray {
             t.set_menu(Some(Box::new(menu)));
             return;
         }
         let ic = tray_icon::Icon::from_rgba(picture(32, true), 32, 32).unwrap();
-        self.tray = TrayIconBuilder::new().with_menu(Box::new(menu)).with_menu_on_left_click(false).with_tooltip("IVY Toolbox").with_icon(ic).build().ok();
+        self.tray = TrayIconBuilder::new().with_menu(Box::new(menu)).with_menu_on_left_click(false).with_tooltip(tray_words(level)).with_icon(ic).build().ok();
+    }
+
+    /// The brightness changed, from the menu, the wheel or the slider.
+    fn lit(&mut self, v: u32) {
+        // A tick clicked a second time unticks itself, so they are set every time.
+        for (step, tick) in &self.ticks {
+            tick.set_checked(*step == v);
+        }
+        if let Some(t) = &self.tray {
+            let _ = t.set_tooltip(Some(tray_words(v)));
+        }
+        if self.sh.cfg.lock().unwrap().screen.level != v {
+            self.sh.change(|c| c.screen.level = v);
+        }
+        self.js("screen", &json!({ "level": v, "screens": bright::monitors() }));
     }
 
     fn side_when(&mut self, when: &str) {
@@ -500,7 +563,7 @@ impl App {
                 json!({ "name": d.name, "primary": d.primary, "x": d.rect.left, "y": d.rect.top, "w": w, "h": h, "label": format!("{}: {w} × {h}{}", i + 1, if d.primary { ", main" } else { "" }) })
             })
             .collect();
-        let v = json!({ "presets_sync": presets::PRESETS, "cfg": c, "modes": list, "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
+        let v = json!({ "presets_sync": presets::PRESETS, "screens": bright::monitors(), "cfg": c,"modes": list, "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
             "theirs": sys::run_entry(sys::THEIRS).is_some(), "strip": self.strip_state(), "view": self.view, "library": frost::library(), "frames": frost::frames(),
             "presets": overlay::PRESETS.iter().map(|p| json!({ "id": p.0, "name": p.1, "items": overlay::preset(p.0) })).collect::<Vec<_>>(),
             "fonts": overlay::FONTS.iter().map(|f| json!([f.0, f.1])).collect::<Vec<_>>(), "cool": self.cool_state(),
@@ -617,11 +680,19 @@ impl App {
             News::Key(6) => {
                 glow::toggle_ambience(&self.sh);
                 self.strip.take_back();
+                // The tick at "Water cooling screen" may have changed.
+                self.make_tray();
+            }
+            News::Key(7) => {
+                self.sh.main_glow.fetch_xor(true, Relaxed);
+                return;
             }
             News::Key(k) => self.sh.change(|c| c.brightness = (c.brightness + if k == 3 { 10.0 } else { -10.0 }).clamp(5.0, 100.0)),
             News::ScreensChanged => {
                 self.sh.screens.fetch_add(1, Relaxed);
+                bright::rescan();
             }
+            News::Back => bright::rescan(),
             _ => return,
         }
         self.push();
@@ -763,6 +834,7 @@ impl App {
             "glow_ambience" => {
                 glow::toggle_ambience(&sh);
                 self.strip.take_back();
+                self.make_tray();
                 self.push();
             }
             "glow_find" => *sh.find.lock().unwrap() = Some((text("id"), Instant::now() + Duration::from_secs(4))),
@@ -861,6 +933,19 @@ impl App {
                 // Windows shows its question; waiting for the answer must not freeze the window.
                 let what = if m["v"].as_bool().unwrap_or(false) { "install" } else { "remove" };
                 std::thread::spawn(move || heat::ask(what));
+            }
+            "screen_level" => bright::set(m["v"].as_f64().unwrap_or(100.0).clamp(0.0, 100.0) as u32),
+            "screen_off" => bright::turn_off(),
+            "volume" => {
+                if let Ok(v) = serde_json::from_value::<scroll::VolumeCfg>(m["v"].clone()) {
+                    let was = sh.cfg.lock().unwrap().volume.on;
+                    scroll::apply(&v);
+                    let on = v.on;
+                    sh.change(|c| c.volume = v);
+                    if was != on {
+                        self.make_tray();
+                    }
+                }
             }
             "again" => sh.again.store(true, Relaxed),
             "test" => *sh.test_until.lock().unwrap() = Some(Instant::now() + Duration::from_secs(6)),

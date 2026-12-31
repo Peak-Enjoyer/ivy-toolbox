@@ -64,6 +64,8 @@ pub struct Shared {
     pub side_called: AtomicBool,
     /// the page about the side monitors is open
     pub side_view: AtomicBool,
+    /// the glow lies over the main monitor too
+    pub main_glow: AtomicBool,
     /// SignalRGB is running and would fight over the PC's lights
     pub signalrgb: AtomicBool,
     /// the page of IVY Glow is open

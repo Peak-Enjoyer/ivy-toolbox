@@ -45,6 +45,11 @@ pub struct Config {
     pub frost: crate::frost::FrostCfg,
     pub glow: crate::glow::GlowCfg,
     pub sync: crate::presets::SyncCfg,
+    /// IVY Bright: the brightness of the monitors themselves
+    pub screen: crate::bright::ScreenCfg,
+    pub volume: crate::scroll::VolumeCfg,
+    /// shortcut that lays the side monitors' glow over the main monitor
+    pub main_key: String,
     /// SyncLight's own start-with-Windows entry, kept so it can be put back
     pub old_start: Option<String>,
 }
@@ -77,6 +82,9 @@ impl Default for Config {
             frost: Default::default(),
             glow: Default::default(),
             sync: Default::default(),
+            screen: Default::default(),
+            volume: Default::default(),
+            main_key: "Alt+X".into(),
             old_start: None,
         }
     }
@@ -171,6 +179,7 @@ impl Config {
         }
         self.frost.tidy();
         self.glow.tidy();
+        self.screen.level = self.screen.level.min(100);
         self.favs.retain(|f| crate::modes::def(f).is_some());
         self
     }

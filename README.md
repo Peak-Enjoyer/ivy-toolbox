@@ -59,6 +59,18 @@ draws every mode over time, `cargo run --bin probe -- info|screen|sound` checks 
 `src/presets.rs`: each preset names a light effect and what the cooler plays. A preset's own settings are kept
 as "where in the settings file" to value (`/side/style`), applied when it runs and taken back afterwards.
 
+## IVY Bright and IVY Volume
+
+- `src/bright.rs`: one brightness for every monitor. DDC/CI (VCP code `0x10`) where the monitor answers,
+  otherwise a black layered window that clicks go through, moved on a thread of its own so it glides. Here the
+  portable 1920 x 1080 screen (`RTK0039`) does not answer. A monitor that answered once never gets a layer.
+- `src/scroll.rs`: a low-level mouse hook. Wheel over a taskbar: volume keys (Windows shows its own bar). Wheel
+  over the program's tray icon: brightness. The icon's place comes from the tray events.
+- Alt+X is a third kind of window in `src/side.rs`: the glow over the main monitor, hidden from screen capture
+  so it does not mirror itself.
+- Testing with simulated input: move and turn the wheel in one `mouse_event` call, or a hand on the mouse moves
+  the pointer in between.
+
 ## IVY Frost
 
 - `src/cooler.rs` talks to the screen, `src/frost.rs` plays and holds the library, `src/overlay.rs` draws the numbers,

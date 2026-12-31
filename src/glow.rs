@@ -169,6 +169,11 @@ pub struct Before {
     pub glow_on: bool,
     pub side_called: bool,
     pub side_dismissed: bool,
+    /// what the cooler was doing
+    pub cooler_on: bool,
+    pub cooler_item: String,
+    /// the sync preset that was running, to put back on again
+    pub preset: String,
 }
 
 /// How the PC shows the screen. A value left empty is taken from the side monitors.
@@ -640,26 +645,52 @@ impl Glow {
 
 // ------------------------------------------------------------------ the one shortcut
 
-/// On: side monitors, Screen Sync on the strip and on the PC, together.
-/// Again: everything back exactly as it was.
+/// On: side monitors, Screen Sync on the strip and on the PC, and the screen's colors on
+/// the cooler, together. Again: everything back exactly as it was.
+///
+/// The screen is a sync preset itself: while another one runs, it takes over as a
+/// preset does, and the other one is put back on afterwards.
 pub fn toggle_ambience(sh: &Shared) {
     let (called, dismissed) = (sh.side_called.load(Relaxed), sh.side_dismissed.load(Relaxed));
+    let (before, running) = {
+        let c = sh.cfg.lock().unwrap();
+        (c.glow.before.clone(), crate::presets::active(&c).map(|p| p.id))
+    };
+    let Some(b) = before else {
+        sh.change(|c| c.glow.before = Some(Before { mode: c.mode.clone(), on: c.on, glow_on: c.glow.on, side_called: called, side_dismissed: dismissed, cooler_on: c.frost.on, cooler_item: c.frost.item.clone(), preset: running.unwrap_or("").into() }));
+        if running.is_some() {
+            crate::presets::apply(sh, "screen");
+        } else {
+            sh.change(|c| {
+                c.mode = "sync".into();
+                c.on = true;
+                c.glow.on = true;
+                c.frost.on = true;
+                c.frost.item = crate::frost::SCREEN_ITEM.into();
+            });
+        }
+        sh.side_called.store(true, Relaxed);
+        sh.side_dismissed.store(false, Relaxed);
+        return;
+    };
+    if !b.preset.is_empty() {
+        crate::presets::apply(sh, &b.preset);
+    }
     sh.change(|c| {
-        if let Some(b) = c.glow.before.take() {
+        c.glow.before = None;
+        if b.preset.is_empty() {
             c.mode = b.mode;
             c.on = b.on;
-            c.glow.on = b.glow_on;
-            sh.side_called.store(b.side_called, Relaxed);
-            sh.side_dismissed.store(b.side_dismissed, Relaxed);
-        } else {
-            c.glow.before = Some(Before { mode: c.mode.clone(), on: c.on, glow_on: c.glow.on, side_called: called, side_dismissed: dismissed });
-            c.mode = "sync".into();
-            c.on = true;
-            c.glow.on = true;
-            sh.side_called.store(true, Relaxed);
-            sh.side_dismissed.store(false, Relaxed);
+        }
+        c.glow.on = b.glow_on;
+        // Empty: noted by an older version, which left the cooler alone.
+        if !b.cooler_item.is_empty() {
+            c.frost.on = b.cooler_on;
+            c.frost.item = b.cooler_item;
         }
     });
+    sh.side_called.store(b.side_called, Relaxed);
+    sh.side_dismissed.store(b.side_dismissed, Relaxed);
 }
 
 // ------------------------------------------------------------------ to the hardware
@@ -917,6 +948,34 @@ mod tests {
         let c = sh.cfg.lock().unwrap();
         assert!(c.mode == "aurora" && !c.on && !c.glow.on && c.glow.before.is_none());
         assert!(!sh.side_called.load(Relaxed) && sh.side_dismissed.load(Relaxed));
+    }
+
+    #[test]
+    fn the_shortcut_takes_over_from_a_preset_and_gives_back() {
+        let sh = Shared::default();
+        crate::presets::apply(&sh, "lava");
+        let now = || {
+            let c = sh.cfg.lock().unwrap();
+            (c.mode.clone(), c.frost.item.clone(), crate::presets::active(&c).map(|p| p.id))
+        };
+        let lava = now();
+        assert_eq!(lava, ("lava".into(), "ivy:lava".into(), Some("lava")));
+        toggle_ambience(&sh);
+        assert_eq!(now(), ("sync".into(), crate::frost::SCREEN_ITEM.into(), Some("screen")));
+        toggle_ambience(&sh);
+        assert_eq!(now(), lava);
+        assert!(!sh.side_called.load(Relaxed));
+        // "Back to how it was" still leads to before the first preset.
+        crate::presets::stop(&sh);
+        assert_eq!(now().2, None);
+        assert_eq!(sh.cfg.lock().unwrap().frost.item, Config::default().frost.item);
+
+        // Without a preset the cooler follows the screen as well, and goes back.
+        let item = sh.cfg.lock().unwrap().frost.item.clone();
+        toggle_ambience(&sh);
+        assert_eq!(sh.cfg.lock().unwrap().frost.item, crate::frost::SCREEN_ITEM);
+        toggle_ambience(&sh);
+        assert_eq!(sh.cfg.lock().unwrap().frost.item, item);
     }
 
     #[test]

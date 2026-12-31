@@ -1,4 +1,5 @@
 pub mod audio;
+pub mod bright;
 pub mod capture;
 pub mod color;
 pub mod cooler;
@@ -20,6 +21,7 @@ pub mod overlay;
 pub mod player;
 pub mod presets;
 pub mod ram;
+pub mod scroll;
 pub mod side;
 pub mod strip;
 pub mod sys;

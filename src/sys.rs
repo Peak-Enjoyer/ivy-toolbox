@@ -221,7 +221,8 @@ pub enum News {
     Ending,
     /// somebody started the program a second time
     Show,
-    /// key 1: on/off, 2: next favourite, 3: brighter, 4: darker, 5: side monitors, 6: all the ambience
+    /// key 1: on/off, 2: next favourite, 3: brighter, 4: darker, 5: side monitors, 6: all the
+    /// ambience, 7: the glow over the main monitor
     Key(usize),
     ScreensChanged,
 }
@@ -234,6 +235,7 @@ const WM_SHOW: u32 = WM_APP + 1;
 const WM_KEYS: u32 = WM_APP + 2;
 const WM_SIDE: u32 = WM_APP + 3;
 const WM_GLOW: u32 = WM_APP + 4;
+const WM_MAIN: u32 = WM_APP + 5;
 /// False while another program holds the shortcut for the side monitors.
 pub static SIDE_KEY_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 /// The same for the shortcut for all the ambience.
@@ -282,6 +284,11 @@ pub fn side_key(s: &str) {
 /// Sets the shortcut for all the ambience at once, or takes it away.
 pub fn glow_key(s: &str) {
     post_key(WM_GLOW, s);
+}
+
+/// Sets the shortcut for the glow over the main monitor.
+pub fn main_key(s: &str) {
+    post_key(WM_MAIN, s);
 }
 
 fn post_key(message: u32, s: &str) {
@@ -376,11 +383,17 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 }
             }
         }
-        WM_SIDE | WM_GLOW => {
-            let (id, state) = if m == WM_SIDE { (5, &SIDE_KEY_OK) } else { (6, &GLOW_KEY_OK) };
+        WM_SIDE | WM_GLOW | WM_MAIN => {
+            let (id, state) = match m {
+                WM_SIDE => (5, Some(&SIDE_KEY_OK)),
+                WM_GLOW => (6, Some(&GLOW_KEY_OK)),
+                _ => (7, None),
+            };
             let _ = UnregisterHotKey(Some(h), id);
             let ok = wp.0 == 0 || RegisterHotKey(Some(h), id, HOT_KEY_MODIFIERS(lp.0 as u32) | MOD_NOREPEAT, wp.0 as u32).is_ok();
-            state.store(ok, Relaxed);
+            if let Some(state) = state {
+                state.store(ok, Relaxed);
+            }
         }
         _ => return DefWindowProcW(h, m, wp, lp),
     }

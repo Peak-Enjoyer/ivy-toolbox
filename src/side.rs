@@ -150,6 +150,14 @@ impl Lens {
         Lens { w, h, spots: spots.len(), cells }
     }
 
+    /// For the glow over the main monitor itself: a grid of its own shape, every cell
+    /// looking softly at what is around its own place.
+    fn whole(aspect: f32, blur: f32, spots: &[(f32, f32)]) -> Lens {
+        let (w, h) = (28, ((28.0 / aspect).round() as usize).max(4));
+        let cells = (0..w * h).map(|k| (gather((((k % w) as f32 + 0.5) / w as f32 * aspect, ((k / w) as f32 + 0.5) / h as f32), blur, spots), 1.0)).collect();
+        Lens { w, h, spots: spots.len(), cells }
+    }
+
     /// The same soft look for single lights: each one says where it looks and how blurred.
     pub(crate) fn of_points(points: &[((f32, f32), f32)], spots: &[(f32, f32)]) -> Lens {
         Lens { w: points.len(), h: 1, spots: spots.len(), cells: points.iter().map(|&(at, blur)| (gather(at, blur, spots), 1.0)).collect() }
@@ -207,6 +215,16 @@ impl Ambient {
     }
 }
 
+/// The side monitors as they are to look right now. While a sync preset with an effect of
+/// its own runs, they carry on that effect from the light strip, not the screen.
+fn shown(c: &crate::config::Config) -> SideCfg {
+    let mut side = c.side.clone();
+    if crate::presets::active(c).is_some_and(|p| p.mode != "sync") {
+        side.style = "strip".into();
+    }
+    side
+}
+
 /// The shortcut: away with it if it shows, up with it if it does not. The setting itself stays as it is.
 pub fn toggle(sh: &Shared) {
     let on = sh.side_showing.load(Relaxed);
@@ -237,7 +255,7 @@ pub fn run(sh: Arc<Shared>, latest: Arc<Mutex<Arc<Screen>>>, grids: Grids) {
         // ---- settings and monitors
         let (r, s) = (sh.rev.load(Relaxed), sh.screens.load(Relaxed));
         if r != rev || s != screens {
-            let (new, name) = { let c = sh.cfg.lock().unwrap(); (c.side.clone(), c.display.clone()) };
+            let (new, name) = { let c = sh.cfg.lock().unwrap(); (shown(&c), c.display.clone()) };
             if s != screens || name != main_name {
                 all = capture::displays();
                 main = all.iter().find(|d| d.name == name).or_else(|| all.iter().find(|d| d.primary)).cloned();
@@ -275,40 +293,43 @@ pub fn run(sh: Arc<Shared>, latest: Arc<Mutex<Arc<Screen>>>, grids: Grids) {
         }
         let show = !sh.away.load(Relaxed) && !sh.side_dismissed.load(Relaxed) && (sh.side_called.load(Relaxed) || cfg.when == "on" || cfg.when == "auto" && full);
         let view = sh.side_view.load(Relaxed) && sh.window_open.load(Relaxed);
+        // The main monitor has a switch of its own, and a picture of its own.
+        let over = !sh.away.load(Relaxed) && sh.main_glow.load(Relaxed);
+        let over_name = format!("{}*", m.name);
         sh.side_showing.store(show, Relaxed);
-        sh.side_want.store(show || view, Relaxed);
+        sh.side_want.store(show || view || over, Relaxed);
 
-        // ---- one window per side monitor
+        // ---- one window per monitor
         if tended.elapsed() > Duration::from_millis(150) {
             tended = Instant::now();
             wins.retain(|_, w| !w.thread.is_finished());
-            for d in all.iter().filter(|d| d.name != m.name) {
-                let want = show && !cfg.skip.contains(&d.name);
-                match wins.get(&d.name) {
+            let sides = all.iter().filter(|d| d.name != m.name).map(|d| (d.name.clone(), d, show && !cfg.skip.contains(&d.name)));
+            for (name, d, want) in sides.chain([(over_name.clone(), m, over)]) {
+                match wins.get(&name) {
                     Some(w) if !want || w.rect != d.rect => w.live.store(false, Relaxed),
                     None if want => {
                         let live = Arc::new(AtomicBool::new(true));
-                        let (l, g, sh, d2) = (live.clone(), grids.clone(), sh.clone(), d.clone());
+                        let (l, g, sh, d2, key, main) = (live.clone(), grids.clone(), sh.clone(), d.clone(), name.clone(), name == over_name);
                         let thread = std::thread::Builder::new().name("side window".into()).spawn(move || {
-                            if window(&d2, &l, &g, &sh).is_err() {
+                            if window(&d2, &key, main, &l, &g, &sh).is_err() {
                                 // Not again at once, in case the graphics driver is restarting.
                                 std::thread::sleep(Duration::from_secs(2));
                             }
                         });
                         if let Ok(thread) = thread {
-                            wins.insert(d.name.clone(), Win { live, rect: d.rect, thread });
+                            wins.insert(name, Win { live, rect: d.rect, thread });
                         }
                     }
                     _ => {}
                 }
             }
             for (n, w) in &wins {
-                if !all.iter().any(|d| d.name == *n && d.name != m.name) {
+                if *n != over_name && !all.iter().any(|d| d.name == *n && d.name != m.name) {
                     w.live.store(false, Relaxed);
                 }
             }
         }
-        if !show && !view && wins.is_empty() {
+        if !show && !view && !over && wins.is_empty() {
             last = Instant::now();
             soft.clear();
             std::thread::sleep(Duration::from_millis(80));
@@ -352,6 +373,31 @@ pub fn run(sh: Arc<Shared>, latest: Arc<Mutex<Arc<Screen>>>, grids: Grids) {
                 let cur = soft.entry(d.name.clone()).or_default();
                 glide(cur, &to, dt, (cfg.smooth / 100.0).powi(2) * 2.0);
                 res.insert(d.name.clone(), Grid { w: lens.w, h: lens.h, px: cur.clone() });
+            }
+            if over || wins.contains_key(&over_name) {
+                let strip = !lamps.is_empty();
+                let from = if strip { &lamps } else { &src };
+                if lenses.get(&over_name).is_some_and(|l| l.spots != from.len()) {
+                    lenses.remove(&over_name);
+                }
+                let lens = lenses.entry(over_name.clone()).or_insert_with(|| {
+                    let aspect = (m.rect.right - m.rect.left) as f32 / (m.rect.bottom - m.rect.top).max(1) as f32;
+                    let spread = cfg.spread / 100.0;
+                    if strip {
+                        let c = sh.cfg.lock().unwrap().clone();
+                        let spots: Vec<_> = crate::engine::layout(&c).0.pts.iter().map(|p| (p.x * aspect, p.y)).collect();
+                        Lens::whole(aspect, 0.2 + 0.2 * spread, &spots)
+                    } else {
+                        let blur = if cfg.style == "one" { 50.0 } else { 0.08 + 0.28 * spread };
+                        Lens::whole(aspect, blur, &cell_spots(aspect))
+                    }
+                });
+                if lens.spots == from.len() {
+                    let to = lens.look(from, if strip { 0.0 } else { cfg.vivid / 100.0 * 1.6 }, cfg.brightness / 100.0);
+                    let cur = soft.entry(over_name.clone()).or_default();
+                    glide(cur, &to, dt, (cfg.smooth / 100.0).powi(2) * 2.0);
+                    res.insert(over_name.clone(), Grid { w: lens.w, h: lens.h, px: cur.clone() });
+                }
             }
             *grids.lock().unwrap() = res;
         }
@@ -428,7 +474,8 @@ impl Drop for Closer {
     }
 }
 
-fn window(d: &Display, live: &AtomicBool, grids: &Grids, sh: &Shared) -> Result<()> {
+/// `key` is its picture among `grids`; `main` for the one over the main monitor.
+fn window(d: &Display, key: &str, main: bool, live: &AtomicBool, grids: &Grids, sh: &Shared) -> Result<()> {
     unsafe {
         // ---- the graphics card this monitor is plugged into
         let f: IDXGIFactory2 = CreateDXGIFactory1()?;
@@ -459,6 +506,10 @@ fn window(d: &Display, live: &AtomicBool, grids: &Grids, sh: &Shared) -> Result<
         RegisterClassW(&wc);
         let (rw, rh) = (d.rect.right - d.rect.left, d.rect.bottom - d.rect.top);
         let win = Closer(CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, CLASS, w!("IVY Light side monitor"), WS_POPUP, d.rect.left, d.rect.top, rw, rh, None, None, Some(inst), None)?);
+        if main {
+            // The capture must go on seeing the game behind it, not the glow itself.
+            SetWindowDisplayAffinity(win.0, WDA_EXCLUDEFROMCAPTURE)?;
+        }
         let desc = DXGI_SWAP_CHAIN_DESC1 {
             Width: rw as u32,
             Height: rh as u32,
@@ -504,8 +555,12 @@ fn window(d: &Display, live: &AtomicBool, grids: &Grids, sh: &Shared) -> Result<
                 DispatchMessageW(&m);
             }
             if DOUBLE.take() {
-                sh.side_called.store(false, Relaxed);
-                sh.side_dismissed.store(true, Relaxed);
+                if main {
+                    sh.main_glow.store(false, Relaxed);
+                } else {
+                    sh.side_called.store(false, Relaxed);
+                    sh.side_dismissed.store(true, Relaxed);
+                }
             }
             let dt = last.elapsed().as_secs_f32().min(0.1);
             last = Instant::now();
@@ -518,6 +573,8 @@ fn window(d: &Display, live: &AtomicBool, grids: &Grids, sh: &Shared) -> Result<
             if top.elapsed() > Duration::from_secs(1) {
                 top = Instant::now();
                 let _ = SetWindowPos(win.0, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                // A monitor dimmed by a dark layer stays dimmed.
+                crate::bright::raise();
             }
             // A pointer left lying on it disappears after a moment.
             let p = crate::sys::pointer();
@@ -531,7 +588,7 @@ fn window(d: &Display, live: &AtomicBool, grids: &Grids, sh: &Shared) -> Result<
             }
             hidden = hide;
 
-            let g = grids.lock().unwrap().get(&d.name).cloned();
+            let g = grids.lock().unwrap().get(key).cloned();
             if let Some(g) = g.filter(|g| g.w * g.h > 0 && g.px.len() == g.w * g.h) {
                 if tex.as_ref().is_none_or(|t| (t.1, t.2) != (g.w, g.h)) {
                     let td = D3D11_TEXTURE2D_DESC { Width: g.w as u32, Height: g.h as u32, MipLevels: 1, ArraySize: 1, Format: DXGI_FORMAT_R16G16B16A16_UNORM, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, Usage: D3D11_USAGE_DEFAULT, BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32, ..Default::default() };
@@ -611,6 +668,29 @@ mod tests {
         assert!(v.iter().all(|c| (c.0 - v[0].0).abs() < 0.01 && (c.2 - v[0].2).abs() < 0.01));
         let (l, v) = see("picture", r(-1080, 101, 1080, 1920));
         assert!(v[0].0 > 0.8 && v[l.w - 1].2 > 0.8, "a small copy keeps left and right");
+    }
+    #[test]
+    fn a_preset_lends_its_colors() {
+        let sh = Shared::default();
+        let style = || shown(&sh.cfg.lock().unwrap()).style;
+        assert_eq!(style(), "flow");
+        crate::presets::apply(&sh, "lava");
+        assert_eq!(style(), "strip");
+        // Switching the glow on and off leaves the preset alone.
+        toggle(&sh);
+        assert!(crate::presets::active(&sh.cfg.lock().unwrap()).is_some_and(|p| p.id == "lava"));
+        crate::presets::apply(&sh, "screen");
+        assert_eq!(style(), "flow");
+        crate::presets::stop(&sh);
+        assert_eq!(style(), "flow");
+    }
+    #[test]
+    fn the_main_monitor_glows_in_the_same_colors() {
+        let aspect = 3440.0 / 1440.0;
+        let l = Lens::whole(aspect, 0.3, &cell_spots(aspect));
+        let v = l.look(&boil(&game(), [0; 4]), 0.0, 1.0);
+        assert_eq!(v.len(), l.w * l.h);
+        assert!(l.w > l.h && v[0].0 > 0.8 && v[l.w - 1].2 > 0.8, "left stays red, right blue");
     }
     #[test]
     fn black_bars_are_left_out() {

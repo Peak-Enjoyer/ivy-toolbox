@@ -1,13 +1,13 @@
 IVY TOOLBOX
 ===========
 
-Version 3.1.0
+Version 3.2.0
 
 
 WHAT IT IS
 ----------
 
-One program for the lights and screens of the PC, with four apps in it:
+One program for the lights and screens of the PC, with six apps in it:
 
   IVY Light       light modes for the LED strip behind the main monitor
   Side Monitors   the other monitors glow in the colors of the main one
@@ -15,8 +15,28 @@ One program for the lights and screens of the PC, with four apps in it:
                   water cooler
   IVY Glow        the RGB lights inside the PC (fans, cooler, graphics
                   card, mainboard, memory), in place of SignalRGB
+  IVY Bright      one brightness for all monitors, in place of a brightness
+                  app such as Brightness Control
+  IVY Volume      the mouse wheel over the taskbar turns the volume, in
+                  place of Volume Scroller
 
 The Sync Presets tab sets the strip, the PC and the cooler screen together.
+
+
+NEW IN 3.2
+----------
+
+  - IVY Bright: scroll over the IVY Toolbox icon next to the clock, or
+    right-click it and pick 100, 60, 30, 10 or 0 %. Monitors that take no
+    brightness commands are darkened with a see-through layer.
+  - IVY Volume: scroll on the taskbar, 2 up or down a notch. Ctrl + scroll
+    mutes and unmutes.
+  - The right-click menu is short: the brightness steps, "More settings"
+    with everything else, and Quit.
+  - Alt+X: the main monitor glows like the side monitors.
+  - While a sync preset runs, the side monitors glow in its colors.
+  - Fixed: Alt+C now changes the cooler screen as well while another sync
+    preset runs, and puts that preset back afterwards.
 
 
 NEW IN 3.1
@@ -64,7 +84,8 @@ HOW TO INSTALL
   3. Open "IVY Toolbox.exe". Windows may warn about an unknown program,
      because it is home-made and not signed.
   4. Close SyncLight, TRCC and SignalRGB, the programs it replaces. Two
-     programs cannot drive the same lights.
+     programs cannot drive the same lights. Close Volume Scroller and
+     Brightness Control too, or remove them.
 
 Your settings are kept in the folder app\data (in the zip: data), next to
 the program.
@@ -76,8 +97,22 @@ HOW TO USE IT
   Pick an app on the home screen, or a tab at the top.
 
   Alt+W   switches the side monitors on and off (you can change the key).
-  Alt+C   puts the screen's colors on the strip, the PC and the side
-          monitors. Press it again and everything is as before.
+  Alt+C   puts the screen's colors on the strip, the PC, the cooler and
+          the side monitors. Press it again and everything is as before.
+  Alt+X   lays the side monitors' glow over the main monitor. Press it
+          again, or double-click the glow, to get your screen back.
+
+  While a sync preset with an effect of its own runs, Alt+W and Alt+X glow
+  in that effect's colors instead of the screen's.
+
+  IVY Bright: scroll over the IVY Toolbox icon next to the clock (also
+  when it sits among the hidden icons), or right-click it and pick a step.
+  A click on the icon opens the window, which has a slider and "Turn off
+  screens". A monitor that ignores brightness commands is darkened by a
+  layer; the Start menu can stay bright above it.
+
+  IVY Volume: point at the taskbar and turn the wheel. Hold Ctrl and scroll
+  down to mute, up to unmute.
 
   IVY Glow: click a part in the picture to change just that one. If a color
   looks wrong, change "Color order" at the bottom. For the memory lights,
@@ -101,7 +136,7 @@ HOW TO USE IT
 UPDATE
 ------
 
-Close the program (right-click its icon next to the clock, then quit).
+Close the program (right-click its icon next to the clock, then Quit).
 Copy the new files over the old ones, but keep your "data" folder.
 
 
