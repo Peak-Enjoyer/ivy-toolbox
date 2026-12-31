@@ -627,13 +627,16 @@ fn with_machine(f: impl FnOnce(&mut Machine, u64) -> bool) -> bool {
     eaten
 }
 
+/// Marks what the test types, so it counts like a real key.
+const TAG: usize = 0x1F1;
+
 unsafe extern "system" fn hook(code: i32, wp: windows::Win32::Foundation::WPARAM, lp: windows::Win32::Foundation::LPARAM) -> windows::Win32::Foundation::LRESULT {
     use windows::Win32::Foundation::LRESULT;
     use windows::Win32::UI::WindowsAndMessaging::*;
     if code == HC_ACTION as i32 {
         let k = &*(lp.0 as *const KBDLLHOOKSTRUCT);
         // What programs type, this one included, stays as it is.
-        if !k.flags.contains(LLKHF_INJECTED) {
+        if !k.flags.contains(LLKHF_INJECTED) || cfg!(test) && k.dwExtraInfo == TAG {
             let down = !k.flags.contains(LLKHF_UP);
             let eaten = if k.scanCode == 0x21D {
                 MACHINE.with_borrow_mut(|m| m.made_up_ctrl(down))
@@ -967,6 +970,30 @@ mod tests {
         let mut p = Profile { layers: vec![], ..Default::default() };
         p.tidy(0);
         assert!(p.layers.len() == 1 && p.lost().is_empty() && Plan::of(Some(&p), None).is_empty());
+    }
+    /// The real listener in the real Windows: Scroll Lock is made into Shift, which disturbs nobody.
+    /// `cargo test --lib -- --ignored --nocapture real_listener`
+    #[test]
+    #[ignore]
+    fn real_listener() {
+        use windows::Win32::UI::Input::KeyboardAndMouse::*;
+        let press = |scan: u16, down: bool| unsafe {
+            let ki = KEYBDINPUT { wScan: scan, dwFlags: if down { KEYEVENTF_SCANCODE } else { KEYEVENTF_SCANCODE | KEYEVENTF_KEYUP }, dwExtraInfo: TAG, ..Default::default() };
+            SendInput(&[INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki } }], std::mem::size_of::<INPUT>() as i32);
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        };
+        let is = |vk: VIRTUAL_KEY| unsafe { GetAsyncKeyState(vk.0 as i32) < 0 };
+        let p = profile(&[&[("ScrollLock", only(does("keys", "ShiftLeft")))]]);
+        set(Plan::of(Some(&p), None));
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        println!("listens: {}", STATE.lock().unwrap().listens);
+        press(0x46, true);
+        println!("down: shift {} scroll {}", is(VK_LSHIFT), is(VK_SCROLL));
+        press(0x46, false);
+        println!("up: shift {} scroll {}", is(VK_LSHIFT), is(VK_SCROLL));
+        set(Plan::default());
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        println!("listens: {}", STATE.lock().unwrap().listens);
     }
     #[test]
     fn keys_are_known_by_their_place() {
