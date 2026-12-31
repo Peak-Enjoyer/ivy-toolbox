@@ -204,7 +204,7 @@ notes about this model and was confirmed on the user's keyboard on 2026-12-31.
 | Report | Size | Contents |
 | --- | --- | --- |
 | `0A` light | 42 | mode (0 off, 1 to 18 its own effects, 15 one color, 19 the colors of `0B`), palette 0 to 10, slowness 0 to 4, brightness 0 to 5. Can be read back, a little late. Kept by the keyboard, so it is written only when it changes |
-| `0B` colors | 379 | 126 reds, 126 greens, 126 blues. A lamp sits one place after its number in the key table. Memory that forgets, so often is fine. One takes 52 ms: at most 19 pictures a second |
+| `0B` colors | 379 | 126 reds, 126 greens, 126 blues. A lamp sits one place after its number in the key table. Memory that forgets, so often is fine. One takes 52 ms, and the keyboard needs 50 ms of rest after it, or it shows pieces of several pictures: about nine a second |
 | `09` key table | 505 | 126 x 4 bytes. **Only ever read, never written**: how to change it is written down nowhere |
 | `05`, `0C` | 6, 1921 | firmware, and unknown. **Never touched** |
 

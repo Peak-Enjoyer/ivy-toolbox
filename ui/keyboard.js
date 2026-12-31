@@ -60,6 +60,7 @@ function drawBoardGlow() {
 function keyEffect() {
   const m = mode(KL().effect), own = () => (KL().sets[m.id] ||= structuredClone(mcfg(m.id))), now = p => (KL().sets[m.id] || mcfg(m.id)).vals[p.key] ?? p.def, kids = [];
   kids.push(effectList()(KL().effect, v => { KL().effect = v; saveKeys(); drawKeyboard(); }), el("p", { className: "hint", style: "margin-top:-4px" }, m.about));
+  if (m.needs & 2) kids.push(el("p", { className: "hint", style: "color:var(--warn)" }, "This one listens to the sound your PC plays. While it is quiet, the keys stay dark."));
   const put = (key, v) => { own().vals[key] = v; saveKeys(); }, set = KL().sets[m.id] || mcfg(m.id), list = set.colors.length ? set.colors : m.colors;
   if (m.colors.length && m.id !== "load") { const [min, max] = HOW_MANY[m.id] || [1, 8]; kids.push(colorEditor([...list], min, max, l => { own().colors = [...l]; saveKeys(); })); }
   for (const p of m.params) {

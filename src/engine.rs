@@ -460,7 +460,7 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
             let strip: Vec<C> = out.iter().map(|c| *c * m).collect();
             let (room, mouse) = (*sh.halo_now.lock().unwrap(), sh.mouse_now.lock().unwrap().clone());
             keys.step(&cfg, &lay, &strip, glow.picture(&strip), room, &mouse, &inp, dt, !away);
-            sh.board.put(keys.wire(&cfg, look.gamma));
+            sh.board.put(keys.wire(&cfg));
             if sh.window_open.load(Relaxed) && sh.board_view.load(Relaxed) {
                 *sh.board_preview.lock().unwrap() = keys.preview(&cfg);
             }

@@ -746,7 +746,7 @@ impl App {
                 self.pc_said = p;
             }
         }
-        // The keyboard shows 19 pictures a second, so its likeness needs no more.
+        // The keyboard shows nine pictures a second, so its likeness needs no more.
         if self.sh.board_view.load(Relaxed) && self.keys_at.elapsed() > Duration::from_millis(50) {
             self.keys_at = Instant::now();
             let p = hex(&self.sh.board_preview.lock().unwrap());

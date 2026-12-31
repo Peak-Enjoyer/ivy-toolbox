@@ -45,7 +45,7 @@ pub struct Light {
 }
 impl Default for Light {
     fn default() -> Self {
-        Light { on: true, show: "light".into(), effect: "rainbow".into(), sets: HashMap::new(), keys: BTreeMap::new(), base: "#2a1a5e".into(), bright: 100.0 }
+        Light { on: true, show: "light".into(), effect: "rainbow".into(), sets: HashMap::new(), keys: BTreeMap::new(), base: "#7a2cff".into(), bright: 100.0 }
     }
 }
 impl Light {
@@ -59,7 +59,8 @@ impl Light {
         self.sets.retain(|id, _| def(id).is_some());
         let good = |c: &str| c.is_ascii() && from_hex(c).is_some();
         self.keys.retain(|k, c| KEYS.iter().any(|b| b.code == k) && good(c));
-        if !good(&self.base) {
+        // The first version began with a color far too dark for the keys.
+        if !good(&self.base) || self.base == "#2a1a5e" {
             self.base = Light::default().base;
         }
         self.bright = if self.bright.is_finite() { self.bright.clamp(1.0, 100.0) } else { 100.0 };
@@ -370,9 +371,9 @@ impl Show {
             let k = ease(self.fade);
             now.iter_mut().zip(&self.old).for_each(|(a, o)| *a = mix(*o, *a, k));
         }
-        // The keyboard takes 19 pictures a second. What happens in between is not lost but
+        // The keyboard takes nine pictures a second. What happens in between is not lost but
         // blended in, which looks smoother than single steps.
-        let k = follow(dt, 0.04);
+        let k = follow(dt, 0.12);
         if self.out.len() != now.len() {
             self.out = vec![BLACK; now.len()];
         }
@@ -386,7 +387,9 @@ impl Show {
 
     /// As the keyboard is to be told. Its lamps are far brighter in the middle of their range
     /// than a monitor, which the curve makes up for.
-    pub fn wire(&self, c: &Config, gamma: f32) -> Vec<[u8; 3]> {
+    pub fn wire(&self, c: &Config) -> Vec<[u8; 3]> {
+        // Steeper, and dark colors fall apart into single dots of red, green or blue.
+        let gamma = 1.5;
         let look = Look { brightness: 1.0, gamma, cal: [1.0; 3], limit: false, wire: output::wire("RGB") };
         let v = self.level(c);
         self.out.iter().map(|c| output::lamp(*c * v, &look)).collect()
@@ -491,8 +494,14 @@ impl Dev {
             Dev::Real(b) => b.paint(f),
             #[cfg(test)]
             Dev::Stand => {
+                static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+                let early = LAST.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_millis(50));
                 std::thread::sleep(Duration::from_millis(52));
+                *LAST.lock().unwrap() = Some(Instant::now());
                 STAND_IN.lock().unwrap().as_mut().is_some_and(|s| {
+                    if early {
+                        s.1.push("too early".into());
+                    }
                     s.1.push(format!("keys {:?}", f[0]));
                     true
                 })
@@ -506,6 +515,9 @@ pub fn tend(sh: Arc<Shared>, state: Arc<Mutex<State>>, news: Arc<AtomicBool>) {
     /// a slider someone may still be moving; its own settings go into the keyboard's memory
     const SETTLED: Duration = Duration::from_millis(500);
     const CHECK: Duration = Duration::from_millis(2500);
+    /// what the notes about this keyboard ask for after every picture, and a little more
+    const REST: Duration = Duration::from_millis(60);
+    let (mut painted, mut sure) = (Instant::now(), true);
     let mut dev: Option<Dev> = None;
     let mut searched: Option<Instant> = None;
     // the last report sent, and when; the picture it has
@@ -517,6 +529,9 @@ pub fn tend(sh: Arc<Shared>, state: Arc<Mutex<State>>, news: Arc<AtomicBool>) {
     let mut changed_at = Instant::now();
     let mut by_hand = false;
     loop {
+        // It works through a picture after it has got it, reds first and from the left. Another
+        // one during that time leaves it with pieces of both.
+        std::thread::sleep(REST.saturating_sub(painted.elapsed()));
         let (frame, stop) = {
             let g = sh.board.0.lock().unwrap();
             let (g, _) = sh.board.1.wait_timeout_while(g, Duration::from_millis(250), |s| s.seq == seq && !s.stop).unwrap();
@@ -577,16 +592,19 @@ pub fn tend(sh: Arc<Shared>, state: Arc<Mutex<State>>, news: Arc<AtomicBool>) {
         let Some(d) = &dev else { continue };
         let mut ok = true;
         if live {
-            if let Some(f) = frame.filter(|f| sent.as_ref() != Some(f)) {
+            // The last picture goes out twice: it stays, so it has to be right.
+            if let Some(f) = frame.filter(|f| sent.as_ref() != Some(f) || !sure && painted.elapsed() > REST * 3) {
+                sure = sent.as_ref() == Some(&f);
                 ok = d.paint(&f);
-                sent = Some(f);
+                (sent, painted) = (Some(f), Instant::now());
             }
             if ok && sent.is_some() && set.is_none_or(|s| s.mode != board::OWN) {
                 std::thread::sleep(Duration::from_millis(50));
                 let now = d.light().unwrap_or_default();
                 let r = Report { mode: board::OWN, bright: 5, ..now };
                 ok = d.set(r);
-                (set, set_at) = (Some(r), Instant::now());
+                (set, set_at, sure) = (Some(r), Instant::now(), false);
+                painted = Instant::now();
             }
         } else if cfg.on && !by_hand {
             let own = cfg.own.map(|o| if cfg.light.on { o } else { Report { mode: 0, ..o } });
@@ -667,8 +685,25 @@ mod tests {
                 step(&c, &mut show, 90, &[]);
                 assert_eq!(show.out.len(), 69);
                 assert!(show.out.iter().all(|c| [c.0, c.1, c.2].iter().all(|v| (0.0..=1.0).contains(v))), "{}", d.id);
-                assert!(show.wire(&c, 2.1).len() == 69 && show.preview(&c).len() == 69 * 3);
+                assert!(show.wire(&c).len() == 69 && show.preview(&c).len() == 69 * 3);
             }
+        }
+    }
+
+    /// Every effect that needs nothing from outside lights the keys.
+    #[test]
+    fn no_effect_stays_dark() {
+        for d in modes::MODES.iter().filter(|d| !on_chip(d.id) && d.id != "paint" && d.needs & modes::AUDIO == 0) {
+            let mut c = Config::default();
+            c.keyboard.light = Light { show: "effect".into(), effect: d.id.into(), ..Default::default() };
+            // The strip does something else, or is off.
+            c.on = false;
+            let (mut show, mut most) = (Show::default(), 0u8);
+            for _ in 0..8 {
+                step(&c, &mut show, 30, &[]);
+                most = most.max(show.wire(&c).into_iter().flatten().max().unwrap_or(0));
+            }
+            assert!(most > 40, "{}: {most}", d.id);
         }
     }
 
@@ -696,7 +731,7 @@ mod tests {
         assert!((126..=128).contains(&show.preview(&c)[1]));
         c.keyboard.light.on = false;
         step(&c, &mut show, 60, &red);
-        assert!(show.wire(&c, 1.0).iter().all(|k| *k == [0; 3]));
+        assert!(show.wire(&c).iter().all(|k| *k == [0; 3]));
     }
 
     #[test]
@@ -746,7 +781,11 @@ mod tests {
             std::thread::sleep(Duration::from_millis(17));
         }
         wait("the last picture", &|| log().last().is_some_and(|l| l == "keys [19, 0, 0]"));
-        assert_eq!(log().iter().filter(|l| !l.starts_with("keys")).count(), 1, "its memory is written once");
+        assert_eq!(log().iter().filter(|l| !l.starts_with("keys")).count(), 1, "its memory is written once, and no picture comes too early: {:?}", log());
+        let same = || log().iter().filter(|l| *l == "keys [19, 0, 0]").count();
+        wait("the last one twice", &|| same() == 2);
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(same(), 2);
         // Somebody turns the light off with the Fn keys: left alone until something is set here.
         STAND_IN.lock().unwrap().as_mut().unwrap().0.mode = 0;
         wait("by hand", &|| state.lock().unwrap().by_hand);
