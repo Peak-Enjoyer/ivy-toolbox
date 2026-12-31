@@ -86,7 +86,7 @@ const KPAGES = {
     const list = Object.entries((p.layers[kLayer] || p.layers[0]).keys);
     if (list.length) kids.push(el("h2", { className: "group" }, "Changed on this layer"), el("div", { className: "mlist" }, ...list.map(([k, b]) => el("button", { "aria-pressed": k === kAt, onclick: () => { kAt = k; drawKeyboard(); } }, el("b", {}, fullName(k)), el("span", {}, keyWords(b)), el("i")))));
     const t = el("input", { type: "text", className: "text", placeholder: "Type here to try your keys", "aria-label": "Try your keys", style: "width:min(100%,420px)" });
-    kids.push(el("h2", { className: "group" }, "Try it"), t);
+    kids.push(el("h2", { className: "group" }, "Try it"), el("p", { className: "hint", id: "kused" }), t);
     return kids;
   },
   light() {
@@ -186,6 +186,8 @@ function drawKeyboardState() {
   if (view !== "keyboard") return; const b = S.board || {}, ks = b.keys || {};
   notice(ks.out ? ["Esc was held for five seconds: changed keys and game mode are off.", "Changed keys on again", () => { K().remap = true; saveKeys(); S.board.keys.out = false; drawKeyboard(); }]
     : kTab !== "light" || !b.found ? null : b.by_hand ? ["The light was changed with the Fn keys, so IVY Keyboard leaves it alone.", "Color the keys again", () => send("board_again")] : null);
+  const used = $("#kused"), done = ks.last && [...KP().layers.slice(1).reverse(), KP().layers[0]].map(l => l.keys[ks.last]).find(Boolean);
+  if (used) used.textContent = ks.listens === false ? "No key is changed, so IVY Toolbox is not listening." : ks.last ? "Last: " + fullName(ks.last) + (done ? " → " + keyWords(done) : "") + " (" + ks.times + (ks.times === 1 ? " press)" : " presses)") : "Press a changed key: what it does shows up here.";
   const at = kTab === "keys" && ks.layer; for (const c of document.querySelectorAll("#kbody > .tools .chips button")) c.classList.toggle("now", !!at && c.textContent === layerName(ks.layer));
 }
 function drawKeyboard() {

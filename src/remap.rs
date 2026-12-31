@@ -517,8 +517,11 @@ pub struct State {
     pub game: bool,
     /// the way out was taken
     pub out: bool,
+    /// the changed key pressed last and how often one was, to try them out. Other keys never count.
+    pub last: Option<&'static str>,
+    pub times: u32,
 }
-pub static STATE: Mutex<State> = Mutex::new(State { listens: false, layer: 0, profile: 0, game: false, out: false });
+pub static STATE: Mutex<State> = Mutex::new(State { listens: false, layer: 0, profile: 0, game: false, out: false, last: None, times: 0 });
 
 static NEXT: Mutex<Option<Plan>> = Mutex::new(None);
 static THREAD: AtomicU32 = AtomicU32::new(0);
@@ -655,6 +658,12 @@ unsafe extern "system" fn hook(code: i32, wp: windows::Win32::Foundation::WPARAM
                 }))
             };
             if eaten {
+                if let Some(i) = by_scan(k.scanCode, k.flags.contains(LLKHF_EXTENDED)).filter(|_| down) {
+                    // Never waits: the key matters more than the note about it.
+                    if let Ok(mut s) = STATE.try_lock() {
+                        (s.last, s.times) = (Some(KEYS[i].code), s.times.wrapping_add(1));
+                    }
+                }
                 return LRESULT(1);
             }
         }
@@ -1001,7 +1010,7 @@ mod tests {
         unsafe extern "system" fn ear(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             let k = &*(lp.0 as *const KBDLLHOOKSTRUCT);
             if code == 0 {
-                let name = match (k.scanCode, k.flags.contains(LLKHF_EXTENDED), k.vkCode) { (0x19, false, _) => "P", (0x49, true, _) => "PgUp", (0x01, false, _) => "Esc", (0x5B, true, _) => "Win", (_, _, 0xAF) => "louder", (0x12, false, _) if k.flags.contains(LLKHF_INJECTED) => "E typed by a program", _ => "" };
+                let name = match (k.scanCode, k.flags.contains(LLKHF_EXTENDED), k.vkCode) { (0x19, false, _) => "P", (0x49, true, _) => "PgUp", (0x01, false, _) => "Esc", (0x5B, true, _) => "Win", (_, _, 0xAF) => "louder", (_, _, 0xAE) => "quieter", (0x12, false, _) if k.flags.contains(LLKHF_INJECTED) => "E typed by a program", _ => "" };
                 if !name.is_empty() {
                     SEEN.lock().unwrap().push(format!("{name} flags {:02x} scan {:x} vk {:x} extra {:x} front {:?}", k.flags.0, k.scanCode, k.vkCode, k.dwExtraInfo, gear::in_front()));
                 }
@@ -1013,7 +1022,7 @@ mod tests {
             let h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(ear), None, 0).unwrap();
             SetTimer(None, 0, 200, None);
             let (t, mut m) = (now(), MSG::default());
-            while GetMessageW(&mut m, None, 0, 0).as_bool() && now() - t < 100_000 && !std::path::Path::new(&stop).exists() {}
+            while GetMessageW(&mut m, None, 0, 0).as_bool() && now() - t < 50_000 && !std::path::Path::new(&stop).exists() {}
             let _ = UnhookWindowsHookEx(h);
         }
         let mut last = (String::new(), 0);
