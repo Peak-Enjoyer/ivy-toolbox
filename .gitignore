@@ -42,3 +42,6 @@ app/data/web/
 # Macros may hold a recorded password; what is in the mouse is of no use elsewhere
 app/data/macros.json
 app/data/mouse.json
+
+# IVY Touch: scrcpy (fetched from its makers) and which phone is paired
+app/data/touch/

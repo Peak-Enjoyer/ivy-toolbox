@@ -63,6 +63,7 @@ const PATHS = {
   side: '<rect x="6.700" y="5.500" width="10.600" height="10" rx="1.300"/><path d="M4 7L1.500 5.500v10L4 14M20 7l2.500-1.500v10L20 14M9 19.500h6"/>', glow: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.800"/><path d="M12 10.200C11 7 13 5 15.500 5.600M13.600 12.900c3.300-.700 5 1.600 3.900 3.900M10.400 12.900C8.200 15.400 5.400 14.700 4.800 12.200"/>',
   halo: '<path d="M3 5h18M3 5v11M21 5v11"/><path d="M6 8.500v6M18 8.500v6M9 8h6" opacity=".55"/><path d="M8 20h8"/>', frost: '<path d="M12 2.500v19M3.800 7.200l16.400 9.600M20.200 7.200L3.800 16.800M9.500 4.500L12 7l2.500-2.500M9.500 19.500L12 17l2.500 2.500"/>',
   screen: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/>', volume: '<path d="M4 9.500h3.500L12 5.500v13l-4.500-4H4z"/><path d="M15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11"/>',
+  touch: '<rect x="6.500" y="2.500" width="11" height="19" rx="2.500"/><path d="M10.500 5h3M10 18.500h4"/>',
   keyboard: '<rect x="2" y="6" width="20" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/>',
   mouse: '<rect x="6.500" y="2.500" width="11" height="19" rx="5.500"/><path d="M12 6.500v3.500M6.500 11.500h11" />', sync: '<path d="M12 3l9 4.800-9 4.800-9-4.800z"/><path d="M3 12.300l9 4.700 9-4.700M3 16.500l9 4.700 9-4.700"/>',
   themes: '<path d="M12 3a9 9 0 1 0 0 18c1.500 0 2-1 1.600-2.200-.5-1.500.4-2.800 2-2.800H18a3 3 0 0 0 3-3c0-5.500-4-10-9-10z"/><circle cx="7.800" cy="11" r=".9"/><circle cx="11" cy="7.300" r=".9"/><circle cx="15.800" cy="8.500" r=".9"/>', settings: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.600"/><circle cx="8" cy="17" r="2.600"/>',
@@ -170,6 +171,7 @@ const APPS = {
   mouse: { name: "IVY Mouse", group: "Sound and devices", icon: "mouse", about: "Your mouse: buttons, DPI, macros and light", find: "gear dpi macro button polling", words: () => mouseWords() },
   keyboard: { name: "IVY Keyboard", group: "Sound and devices", icon: "keyboard", about: "Your keyboard: light for every key, other keys, layers and game mode", find: "gear remap layer macro rgb key game mode wasd", words: () => keyboardWords(), on: () => K().on && KL().on, turn: v => { if (v) K().on = true; KL().on = v; saveKeys(); },
     level: () => KL().show === "own" ? ((K().own || {}).bright ?? 5) * 20 : KL().bright, dim: v => { if (KL().show === "own" && K().own) K().own.bright = Math.round(v / 20); else KL().bright = v; saveKeys(); } },
+  touch: { name: "IVY Touch", group: "Sound and devices", icon: "touch", about: "Your phone in a window: tap with the mouse, type with the keyboard", find: "phone android mirror scrcpy poco xiaomi screen wireless debugging adb screenshot record", words: () => touchWords() },
   sync: { name: "Sync Presets", group: "Everything together", icon: "sync", about: "One click sets the light strip, the PC's lights and the cooler together", find: "my presets personal scene" },
   themes: { name: "Themes", icon: "themes", about: "Colors and sizes of this window", find: "color look pony dark light day night zoom size" },
   settings: { name: "Settings", icon: "settings", about: "The program, your light strip and all shortcuts", find: "options start windows" },
@@ -212,10 +214,10 @@ function notice(say) {
 
 /* ---- pages */
 let view = "home", lightTab = null; const past = [];
-const LARGE = ["light", "side", "glow", "halo", "mouse", "keyboard", "frost"]; // pages with a panel on the right
+const LARGE = ["light", "side", "glow", "halo", "mouse", "keyboard", "touch", "frost"]; // pages with a panel on the right
 const PAGES = {
   home: () => drawHome(true), light: () => { drawTabs(); drawGrid(); drawSide(); place(); drawTop(); }, side: () => { drawGrid(); drawSide(); }, frost: () => { drawShelves(); drawItems(); drawKnobs(); }, glow: () => drawGlowPage(), halo: () => drawHalo(),
-  screen: () => drawScreen(), volume: () => drawVolume(), mouse: () => { if (!mRec) drawMouse(); }, keyboard: () => { if (!mRec) drawKeyboard(); }, sync: () => drawSync(), themes: () => drawThemes(), settings: () => drawSettings(),
+  screen: () => drawScreen(), volume: () => drawVolume(), mouse: () => { if (!mRec) drawMouse(); }, keyboard: () => { if (!mRec) drawKeyboard(); }, touch: () => drawTouch(), sync: () => drawSync(), themes: () => drawThemes(), settings: () => drawSettings(),
 };
 function go(v, back) {
   if (!PAGES[v] || S && !there(v)) v = "home";
@@ -253,6 +255,8 @@ function everything() {
   for (const t of THEMES) if (t.id) add(t.name, "Theme", "themes", () => setTheme(t.id), t.about + " pony color");
   add(UI.day ? "Night colors" : "Day colors", "Theme", UI.day ? "moon" : "sun", () => setTheme(UI.theme, !UI.day), "dark light mode day night");
   add("Everything bigger", "Size", "plus", () => zoomBy(1), "zoom in"); add("Everything smaller", "Size", "minus", () => zoomBy(-1), "zoom out"); add("Usual size", "Size", "search", () => setZoom(1), "zoom reset 100%");
+  if (TS().paired) add(TS().step === "closed" ? "Open the phone" : "Close the phone", "Action", "touch", () => touchDo(TS().step === "closed" ? "open" : "close"), "window mirror mobile");
+  for (const w of ["Picture quality", "Keep the phone awake", "Phone sound on the PC", "Phone screen dark", "Pair a phone"]) add(w, "IVY Touch", "touch", () => go("touch"), "resolution frame rate always on top");
   if (K().active) add(K().game.on ? "Game mode: turn off" : "Game mode: turn on", "Action", "keyboard", () => { K().game.on = !K().game.on; saveKeys(); again(); toast(K().game.on ? "Game mode is on" : "Game mode is off"); }, "windows key alt tab");
   if (K().active) for (const [k, t] of KTABS) if (k !== "macros") add("Keyboard: " + t, "IVY Keyboard", "keyboard", () => { kTab = k; go("keyboard"); }, "layer remap rgb");
   for (const [t, name, words] of SETTINGS) add(name, "Setting", "settings", () => { setTab = t; go("settings"); }, words);
@@ -320,6 +324,7 @@ const fade = l => l.length > 1 ? `linear-gradient(135deg,${l.join(",")})` : l[0]
 const SEES = {
   light: () => [el("canvas", { id: "homeglow" }), el("span", { className: "mon" })], side: () => [el("span", { id: "homedesk" })], glow: () => [el("canvas", { id: "homepc" })], halo: () => [el("i", { className: "led", id: "homehalo" })],
   frost: () => [el("span", { className: "pump" }, el("img", { id: "homecool", alt: "" }))], screen: () => [el("span", { className: "big", id: "homelevel" })], volume: () => [icon("volume")], mouse: () => { const s = el("span", { style: "display:contents" }); s.innerHTML = mousePic(null); return [s]; }, keyboard: () => { setTimeout(drawBoardGlow); return [el("canvas", { id: "homekeys", width: 480, height: 150 })]; },
+  touch: () => { const s = el("span", { className: "phonepic", id: "homephone" }); s.innerHTML = PHONEPIC; return [s]; },
 };
 function drawTiles() {
   const kids = [];
@@ -334,7 +339,7 @@ let homeKey = "";
 function drawHome(whole) {
   if (!$("#h_light")) drawTiles();
   for (const v in APPS) { const a = APPS[v], e = $("#h_" + v); if (!e) continue; const w = a.words(); e.firstElementChild.className = "dot " + (w[0] === null ? "" : w[0] ? "ok" : "bad"); e.lastElementChild.textContent = w[1]; e.title = w[1]; const t = $("#t_" + v); if (t) t.checked = a.on(); }
-  haloLamp($("#homehalo")); $("#homelevel").textContent = S.cfg.screen.level + "%";
+  haloLamp($("#homehalo")); $("#homelevel").textContent = S.cfg.screen.level + "%"; $("#homephone").classList.toggle("on", TS().step === "open");
   const [name, , what] = nowOn(), used = S.mine.places.flatMap((p, i) => p.used ? [i] : []), key = JSON.stringify([name, what, S.mine, S.cfg.sync.before != null]);
   if (key !== homeKey) {
     homeKey = key;
@@ -1442,13 +1447,13 @@ function drawSettings() {
         field("Monitor", S.displays.map(d => [d.name, d.label]), S.displays.some(d => d.name === c.display) ? c.display : (S.displays.find(d => d.primary) || {}).name, v => set("display", v)),
         field("Color order", ["RGB", "RBG", "GRB", "GBR", "BRG", "BGR"].map(x => [x, x]), c.wire, v => set("wire", v)),
         slider("Detail", 8, Math.max(9, fits), Math.min(c.max_segs, fits), v => v + " zones", v => set("max_segs", v)), button("Show test colors", () => send("test")), el("p", { className: "hint" }, "Left turns red, the top green, right blue."))],
-    keys: () => [setBox("Everywhere", keyRow(c.side.key, "side_key", k => c.side.key = k, "The glow on and off.", "Side monitors"), keyRow(c.glow.key, "glow_key", k => c.glow.key = k, "Side monitors, strip and PC at once.", "All the ambience"), keyRow(c.halo.key, "halo_key", k => c.halo.key = k, "On and off.", "Room lights"),
+    keys: () => [setBox("Everywhere", keyRow(c.side.key, "side_key", k => c.side.key = k, "The glow on and off.", "Side monitors"), keyRow(c.glow.key, "glow_key", k => c.glow.key = k, "Side monitors, strip and PC at once.", "All the ambience"), keyRow(c.halo.key, "halo_key", k => c.halo.key = k, "On and off.", "Room lights"), keyRow(c.touch.key || "Alt+T", "touch_key", k => c.touch.key = k, "Its window opens and closes.", "Phone"),
         el("div", { className: "keys" }, key(nice(c.main_key), "Glow over the main monitor")),
         flip("More shortcuts for the light strip", c.hotkeys, v => { set("hotkeys", v); drawSettings(); }, "Ctrl + Alt + Shift with one more key:"), el("div", { className: "keys" + (c.hotkeys ? "" : " off3") }, key("L", "Light strip on or off"), key("N", "Next favorite"), key("↑ ↓", "Brighter, darker"))),
       setBox("In this window", el("div", { className: "keys" }, key("Ctrl + K", "Search"), key("Ctrl + and Ctrl −", "Everything bigger or smaller"), key("Ctrl + mouse wheel", "The same with the wheel"), key("Ctrl + 0", "Back to 100%"), key("Ctrl + B", "Small or wide menu"), key("Ctrl + ,", "Settings"), key("Alt + ←", "Back to the page before"))),
       setBox("With the mouse", el("div", { className: "keys" }, key("Wheel over the tray icon", "Brightness of all monitors"), key("Wheel on the taskbar", "Volume"), key("Double-click", "Clear a glowing monitor")))],
-    about: () => [setBox("IVY Toolbox " + (UI.version || ""), el("p", { className: "hint", style: "margin-top:0" }, "One program for the lights around your monitor, in your PC and in your room, for the cooler's screen, your monitors, the volume and your mouse."),
-        el("p", { className: "hint" }, "Everything stays on this PC. Nothing is sent anywhere.")),
+    about: () => [setBox("IVY Toolbox " + (UI.version || ""), el("p", { className: "hint", style: "margin-top:0" }, "One program for the lights around your monitor, in your PC and in your room, for the cooler's screen, your monitors, the volume, your mouse and your phone."),
+        el("p", { className: "hint" }, "Everything stays on this PC. Nothing is sent anywhere. IVY Touch gets scrcpy from GitHub once and otherwise talks to your phone only.")),
       setBox("How everything is doing", el("div", { className: "keys" }, ...Object.keys(APPS).filter(v => APPS[v].words && there(v)).map(v => { const w = APPS[v].words(), d = key("", APPS[v].name); d.lastElementChild.replaceWith(el("span", { className: "state" }, el("i", { className: "dot " + (w[0] === null ? "" : w[0] ? "ok" : "bad") }), el("span", {}, w[1]))); return d; })))],
   };
   box.replaceChildren(el("div", { className: "tabs", role: "tablist" }, ...SETTABS.map(([k, n]) => el("button", { role: "tab", "aria-selected": k === setTab, onclick: () => { setTab = k; drawSettings(); box.scrollTop = 0; } }, n))), el("div", { className: "boxes" }, ...pages[setTab]()));
@@ -1840,6 +1845,8 @@ window.ivy = {
   state(s) { const first = !S; S = pour(S, s); drawSaving(); if (K().active !== !!$("#menu [data-go=keyboard]")) { drawMenu(); if ($("#h_light")) drawTiles(); } if (first) return go(s.view || "home"); if (busyField()) { late = true; return; } again(); },
   mouse(m) { if (!S) return; const was = S.mouse || {}; S.mouse = m; dots(); if (view === "mouse" && !mRec && (!GE().mouse && was.found !== m.found || mTab === "power" && was.battery !== m.battery)) drawMouse(); else { drawMouseState(); if (view === "mouse" && mTab === "light" && String(was.shows) !== String(m.shows)) drawTones(); } },
   keys(s) { kf = bytes(s); drawBoardGlow(); },
+  touch(t) { if (S) touchNews(t); },
+  go(v) { if (S) go(v); },
   board(b) { if (!S) return; const was = S.board || {}; S.board = b; dots(); if (view !== "keyboard" || mRec) return; if (was.found !== b.found) drawKeyboard(); else drawKeyboardState(); },
   picked([what, path]) { if (what === "wrong") return alert("This is not a profile or a macro file of IVY Mouse or IVY Keyboard, nor a profile of the original program."); const f = mPick; mPick = null; if (f) f(path); },
   room(r) { if (!S) return; const was = S.room || {}; S.room = r; if (view === "home") haloLamp($("#homehalo")); if (was.link !== r.link || was.left !== r.left) dots(); drawHaloState(); if (view === "halo" && was.key_ok !== r.key_ok) drawHaloSide(); },

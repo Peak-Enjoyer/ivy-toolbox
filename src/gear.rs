@@ -1791,6 +1791,7 @@ mod tests {
         let Some(to) = std::env::var_os("IVY_SAMPLE") else { return };
         // The settings of this copy, so the pictures show what the user sees.
         let mut c = std::fs::read("app/data/config.json").ok().and_then(|b| serde_json::from_slice::<Config>(&b).ok()).unwrap_or_else(cfg).tidy();
+        let c_ui = c.ui.clone();
         let mine = crate::mine::summary(&c);
         c.mine = Default::default();
         c.gear.mouse = std::env::var_os("IVY_NEW").is_none();
@@ -1808,12 +1809,16 @@ mod tests {
         c.keyboard.profiles[0].layers = vec![layer("Normal", vec![("CapsLock", key(Action::with("keys", "Escape"), Action::with("layer", "1"))), ("Backquote", key(Action::with("macro", "a"), Default::default())), ("PageUp", key(Action::of("louder"), Default::default()))]), layer("Arrows", vec![("KeyI", key(Action::with("keys", "ArrowUp"), Default::default()))])];
         let v = json!({ "keyboard": crate::keyboard::about(), "board": crate::keyboard::State { found: true, ..Default::default() }, "gear": about(), "macros": [m], "mouse": State { found: true, battery: Some(85), ..Default::default() }, "presets_sync": crate::presets::PRESETS, "mine": mine, "modes": crate::modes::about(), "view": "home",
             "displays": [{ "name": "a", "primary": true, "x": 0, "y": 0, "w": 3440, "h": 1440, "label": "1: 3440 × 1440, main" }, { "name": "b", "primary": false, "x": -1440, "y": -500, "w": 1440, "h": 2560, "label": "2: 1440 × 2560" }, { "name": "c", "primary": false, "x": 3440, "y": 0, "w": 2560, "h": 1440, "label": "3: 2560 × 1440" }],
-            "screens": [{ "name": "Main monitor", "real": true }, { "name": "Second monitor", "real": true }, { "name": "Third monitor", "real": false }], "auto": true, "theirs": false, "rgb_auto": false,
+            "screens": [{ "name": "Main monitor", "real": true }, { "name": "Second monitor", "real": true }, { "name": "Third monitor", "real": false }], "auto": true, "theirs": false, "touch": crate::touch::State { engine: true, paired: true, name: "POCO X8 Pro".into(), step: "closed".into(), here: Some(true), input: Some(true), ..Default::default() }, "touch_about": crate::touch::about(), "rgb_auto": false,
             "strip": { "connected": true, "lamps": 71, "waited": true, "heat": true, "temp": 47, "gpu": { "busy": 0.31, "temp": 52, "vram": 0.4, "gb": 9.6, "vram_temp": 60 }, "load": [18, 42], "key_ok": true, "main_key_ok": true, "side": true, "pc": { "board": true, "ram_helper": true, "pawnio": true, "key_ok": true, "ram": { "leds": [10, 10] } } },
             "library": library, "frames": [], "presets": crate::overlay::PRESETS.iter().map(|p| json!({ "id": p.0, "name": p.1, "items": crate::overlay::preset(p.0) })).collect::<Vec<_>>(), "fonts": crate::overlay::FONTS.iter().map(|f| json!([f.0, f.1])).collect::<Vec<_>>(),
             "cool": { "on": true, "heat": true }, "spots": c.glow.parts.iter().map(crate::glow::spots).collect::<Vec<_>>(), "rings": c.glow.parts.iter().map(crate::glow::circle).collect::<Vec<_>>(), "halo": crate::halo::about(), "room": { "link": "on", "lit": true, "now": "#9742ff", "key_ok": true }, "aspect": 2.39,
             "gauge": { "vals": (["cgreen", "cred", "ggreen", "gred", "mgreen", "mred"].iter().map(|k| (k.to_string(), crate::glow::gauge_point(&c, k))).collect::<std::collections::HashMap<_, _>>()), "colors": crate::glow::gauge_scale(&c).iter().map(|c| c.hex()).collect::<Vec<_>>() }, "cfg": c });
-        std::fs::write(to, v.to_string()).unwrap();
+        std::fs::write(&to, v.to_string()).unwrap();
+        // The whole page with it, to open in a browser.
+        let ui = c_ui;
+        let page = crate::page::html().replacen("<script>", &format!("<script>window.ipc={{postMessage(){{}}}};{}</script><script>", crate::page::look(&ui, "sample")), 1).replacen("</body>", &format!("<script>ivy.state({v});</script></body>"), 1);
+        std::fs::write(std::path::Path::new(&to).with_extension("html"), page).unwrap();
     }
 
     #[test]

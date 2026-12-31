@@ -119,6 +119,8 @@ pub struct Config {
     /// IVY Bright: the brightness of the monitors themselves
     pub screen: crate::bright::ScreenCfg,
     pub volume: crate::scroll::VolumeCfg,
+    /// IVY Touch: the phone in a window. Which phone it is stands elsewhere, see touch.rs
+    pub touch: crate::touch::TouchCfg,
     /// personal sync presets
     pub mine: crate::mine::MineCfg,
     pub ui: UiCfg,
@@ -161,6 +163,7 @@ impl Default for Config {
             sync: Default::default(),
             screen: Default::default(),
             volume: Default::default(),
+            touch: Default::default(),
             mine: Default::default(),
             ui: Default::default(),
             main_key: "Alt+X".into(),
@@ -262,6 +265,7 @@ impl Config {
         self.halo.tidy();
         self.gear.tidy();
         self.keyboard.tidy();
+        self.touch.tidy();
         self.screen.level = self.screen.level.min(100);
         self.mine.tidy();
         // Settings a preset may no longer bring along.

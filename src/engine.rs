@@ -138,6 +138,12 @@ impl Shared {
         }
     }
 
+    /// The same for settings that have nothing to do with lights, like those of IVY Touch.
+    pub fn aside(&self, f: impl FnOnce(&mut Config)) {
+        f(&mut self.cfg.lock().unwrap());
+        self.look_rev.fetch_add(1, Relaxed);
+    }
+
     pub fn change(&self, f: impl FnOnce(&mut Config)) {
         {
             let mut c = self.cfg.lock().unwrap();

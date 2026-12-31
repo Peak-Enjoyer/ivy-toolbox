@@ -4,7 +4,7 @@
 use ivy::config::{self, Config};
 use ivy::engine::{self, Shared};
 use ivy::modes::{self, MODES};
-use ivy::{bright, gear, glow, gpu, halo, heat, keyboard, presets, ram, remap, scroll, side};
+use ivy::{adb, bright, gear, glow, gpu, halo, heat, keyboard, presets, ram, remap, scroll, side, touch};
 use ivy::strip::Strip;
 use ivy::sys::{self, News};
 use ivy::{audio, capture, frost, icon, media, mine, overlay, page};
@@ -38,6 +38,8 @@ enum Ev {
     Picked(String, String),
     /// a profile or macros out of a file
     GearFile(Option<gear::Export>),
+    /// something about the phone changed
+    Touch,
 }
 
 struct App {
@@ -52,6 +54,8 @@ struct App {
     board_said: Value,
     keys_said: String,
     keys_at: Instant,
+    touch: touch::Touch,
+    touch_said: Value,
     cap_error: Arc<Mutex<Option<String>>>,
     grids: side::Grids,
     side_at: Instant,
@@ -93,6 +97,7 @@ fn main() {
     sys::glow_key(&cfg.glow.key);
     sys::main_key(&cfg.main_key);
     sys::halo_key(&cfg.halo.key);
+    sys::touch_key(&cfg.touch.key);
     let sh = Arc::new(Shared { cfg: Mutex::new(cfg), ..Default::default() });
     sh.other_app.store(!sys::find_processes("SyncLight.exe").is_empty(), Relaxed);
     // The ambience shortcut or the screen preset was on when the program closed: the side
@@ -135,6 +140,12 @@ fn main() {
             let _ = p.lock().unwrap().send_event(Ev::Act(a));
         })
     };
+    let touch = {
+        let p = Mutex::new(proxy.clone());
+        touch::Touch::start(sh.clone(), move || {
+            let _ = p.lock().unwrap().send_event(Ev::Touch);
+        })
+    };
     let (board, board_news): (Arc<Mutex<keyboard::State>>, Arc<AtomicBool>) = Default::default();
     {
         let g = gear.clone();
@@ -144,7 +155,7 @@ fn main() {
         std::thread::Builder::new().name("key plans".into()).spawn(move || remap::tend(d, e)).unwrap();
     }
     {
-        let (p, sh, strip, pc, room, gear) = (proxy.clone(), sh.clone(), strip.clone(), pc.clone(), room.clone(), gear.clone());
+        let (p, sh, strip, pc, room, gear, touch) = (proxy.clone(), sh.clone(), strip.clone(), pc.clone(), room.clone(), gear.clone(), touch.clone());
         sys::listen(Box::new(move |n| {
             match n {
                 // Straight on, not through the window: a click should not wait.
@@ -161,6 +172,7 @@ fn main() {
                 }
                 News::Back => {
                     pc.reopen();
+                    touch.send(touch::Cmd::Wake);
                     sh.away.store(false, Relaxed);
                     room.poke.store(true, Relaxed);
                 }
@@ -173,6 +185,7 @@ fn main() {
                     room.settle();
                     strip.stop();
                     pc.stop();
+                    touch.stop();
                 }
                 _ => {}
             }
@@ -197,7 +210,7 @@ fn main() {
         _ => {}
     }));
 
-    let mut app = App { sh, strip, pc, halo: room, gear, gear_said: Value::Null, board, board_news, board_said: Value::Null, keys_said: String::new(), keys_at: Instant::now(), cap_error, grids, side_at: Instant::now(), pc_at: Instant::now(), dots_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), room_said: Value::Null, cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ticks: vec![], ready: false, said: String::new(), started: Instant::now() };
+    let mut app = App { sh, strip, pc, halo: room, gear, gear_said: Value::Null, board, board_news, board_said: Value::Null, keys_said: String::new(), keys_at: Instant::now(), touch, touch_said: Value::Null, cap_error, grids, side_at: Instant::now(), pc_at: Instant::now(), dots_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), room_said: Value::Null, cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ticks: vec![], ready: false, said: String::new(), started: Instant::now() };
     ev.run(move |e, target, flow| {
         match e {
             Event::NewEvents(StartCause::Init) => {
@@ -226,6 +239,14 @@ fn main() {
             Event::UserEvent(Ev::Act(a)) => app.act(&a),
             Event::UserEvent(Ev::Picked(what, path)) => app.js("picked", &json!([what, path])),
             Event::UserEvent(Ev::GearFile(f)) => app.gear_file(f),
+            Event::UserEvent(Ev::Touch) => {
+                app.touched();
+                if app.touch.help.swap(false, Relaxed) {
+                    app.view = "touch".into();
+                    app.open(target);
+                    app.js("go", &json!("touch"));
+                }
+            }
             Event::UserEvent(Ev::Files(f)) => app.bring(f),
             Event::UserEvent(Ev::Library(good, bad)) => app.brought(good, bad),
             Event::UserEvent(Ev::TrayClick) | Event::UserEvent(Ev::News(News::Show)) => app.open(target),
@@ -235,6 +256,7 @@ fn main() {
                     let _ = app.sh.cfg.lock().unwrap().save();
                     app.sh.quit.store(true, Relaxed);
                     app.tray = None;
+                    app.touch.stop();
                     app.close();
                     app.halo.settle();
                     app.strip.stop();
@@ -252,6 +274,7 @@ fn main() {
                 }
                 "side:off" | "side:auto" | "side:on" => app.side_when(&id[5..]),
 
+                "touch" => app.touch.send(touch::Cmd::Toggle),
                 "screens_off" => bright::turn_off(),
                 "volume" => {
                     app.sh.change(|c| c.volume.on = !c.volume.on);
@@ -496,7 +519,8 @@ impl App {
         let cool = CheckMenuItem::with_id("frost", "Water cooling screen", true, c.frost.on, None);
         let room = CheckMenuItem::with_id("halo", "Room lights (IVY Halo)", true, c.halo.on, None);
         let volume = CheckMenuItem::with_id("volume", "Scroll on taskbar for volume", true, c.volume.on, None);
-        let _ = more.append_items(&[&PredefinedMenuItem::separator(), &sides, &cool, &room, &volume, &PredefinedMenuItem::separator(), &MenuItem::with_id("screens_off", "Turn off screens", true, None)]);
+        let phone = MenuItem::with_id("touch", "Phone (IVY Touch)", true, None);
+        let _ = more.append_items(&[&PredefinedMenuItem::separator(), &sides, &cool, &room, &volume, &phone, &PredefinedMenuItem::separator(), &MenuItem::with_id("screens_off", "Turn off screens", true, None)]);
 
         let menu = Menu::new();
         self.ticks = bright::STEPS.iter().map(|&v| (v, CheckMenuItem::with_id(format!("bright:{v}"), format!("{v}%"), true, v == level, None))).collect();
@@ -621,6 +645,7 @@ impl App {
         self.sh.halo_view.store(false, Relaxed);
         self.sh.gear_view.store(false, Relaxed);
         self.sh.board_view.store(false, Relaxed);
+        self.touch.send(touch::Cmd::View(false));
         remap::capture(false);
         *self.sh.halo_test.lock().unwrap() = None;
         self.page_view = None;
@@ -678,7 +703,7 @@ impl App {
         let mine = mine::summary(&c);
         // The window needs the names and little pictures, not all that each place keeps.
         let c = Config { mine: Default::default(), ..c };
-        let v = json!({ "presets_sync": presets::PRESETS, "halo": halo::about(), "room": self.room_state(), "gear": gear::about(), "macros": self.gear.macros.lock().unwrap().list(), "mouse": *self.gear.state.lock().unwrap(), "keyboard": keyboard::about(), "board": self.board_state(), "screens": bright::monitors(), "mine": mine, "cfg": c, "modes": modes::about(), "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
+        let v = json!({ "presets_sync": presets::PRESETS, "halo": halo::about(), "room": self.room_state(), "gear": gear::about(), "macros": self.gear.macros.lock().unwrap().list(), "mouse": *self.gear.state.lock().unwrap(), "keyboard": keyboard::about(), "board": self.board_state(), "screens": bright::monitors(), "touch": self.touch_state(), "touch_about": touch::about(), "mine": mine, "cfg": c, "modes": modes::about(), "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
             "theirs": sys::run_entry(sys::THEIRS).is_some(), "strip": self.strip_state(), "view": self.view, "library": frost::library(), "frames": frost::frames(),
             "presets": overlay::PRESETS.iter().map(|p| json!({ "id": p.0, "name": p.1, "items": overlay::preset(p.0) })).collect::<Vec<_>>(),
             "fonts": overlay::FONTS.iter().map(|f| json!([f.0, f.1])).collect::<Vec<_>>(), "cool": self.cool_state(),
@@ -686,6 +711,23 @@ impl App {
             "gauge": { "vals": (["cgreen", "cred", "ggreen", "gred", "mgreen", "mred"].iter().map(|k| (k.to_string(), glow::gauge_point(&c, k))).collect::<std::collections::HashMap<_, _>>()),
                 "colors": glow::gauge_scale(&c).iter().map(|c| c.hex()).collect::<Vec<_>>() } });
         self.js("state", &v);
+    }
+
+    fn touch_state(&self) -> Value {
+        let mut v = json!(*self.touch.state.lock().unwrap());
+        v["key_ok"] = json!(sys::TOUCH_KEY_OK.load(Relaxed));
+        v
+    }
+
+    /// Tells the page how the phone is doing, if that is news.
+    fn touched(&mut self) {
+        if self.ready {
+            let t = self.touch_state();
+            if t != self.touch_said {
+                self.js("touch", &t);
+                self.touch_said = t;
+            }
+        }
     }
 
     fn board_state(&self) -> Value {
@@ -853,6 +895,7 @@ impl App {
                 self.sh.change(|c| c.halo.on = !c.halo.on);
                 self.make_tray();
             }
+            News::Key(9) => return self.touch.send(touch::Cmd::Toggle),
             News::Key(7) => {
                 self.sh.main_glow.fetch_xor(true, Relaxed);
                 return;
@@ -1124,6 +1167,36 @@ impl App {
                     }
                 }
             }
+            // IVY Touch. Nothing here is written into presets, and no light has to know.
+            "touch" => match text("do").as_str() {
+                "set" => {
+                    if let Ok(mut t) = serde_json::from_value::<touch::TouchCfg>(m["v"].clone()) {
+                        sh.aside(|c| {
+                            // Where its window is, the page does not know.
+                            (t.x, t.y, t.h) = (c.touch.x, c.touch.y, c.touch.h);
+                            t.tidy();
+                            c.touch = t;
+                        });
+                        self.touch.send(touch::Cmd::Changed);
+                    }
+                }
+                "folder" => {
+                    let f = touch::folder(if text("v") == "Videos" { "Videos" } else { "Pictures" });
+                    let _ = std::fs::create_dir_all(&f);
+                    let _ = std::process::Command::new("explorer.exe").arg(f).spawn();
+                }
+                "licence" => {
+                    let _ = std::process::Command::new("explorer.exe").arg(std::path::Path::new(&adb::place()).join("LICENSE.txt")).spawn();
+                }
+                what => self.touch.page(what, &text("v"), &text("at")),
+            },
+            "touch_key" => {
+                let v = text("v");
+                if sys::parse_key(&v).is_some() {
+                    sh.aside(|c| c.touch.key = v.clone());
+                }
+                sys::touch_key(&v);
+            }
             "halo_key" => {
                 let v = text("v");
                 if sys::parse_key(&v).is_some() {
@@ -1269,6 +1342,8 @@ impl App {
                 sh.gear_view.store(self.view == "mouse", Relaxed);
                 self.board_said = Value::Null;
                 self.keys_said.clear();
+                self.touch_said = Value::Null;
+                self.touch.send(touch::Cmd::View(self.view == "touch"));
                 remap::capture(false);
                 sh.board_view.store({ let k = &sh.cfg.lock().unwrap().keyboard; k.active && (self.view == "keyboard" || self.view == "home" && k.on) }, Relaxed);
                 if self.view != "halo" {
@@ -1287,6 +1362,7 @@ impl App {
                     w.set_theme(Some(if u.day { Theme::Light } else { Theme::Dark }));
                     sys::frame_color(w.hwnd() as isize, &u.bar, u.day);
                 }
+                self.touch.send(touch::Cmd::Changed);
             }
             "zoom" => {
                 let z = (m["v"].as_f64().unwrap_or(1.0) as f32).clamp(config::ZOOM.0, config::ZOOM.1);
