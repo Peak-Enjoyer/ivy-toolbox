@@ -84,6 +84,8 @@ pub struct Shared {
     pub frost_gauges: AtomicBool,
     /// the cooler shows the color of the reading its own lights show
     pub frost_level: AtomicBool,
+    /// the cooler shows the turning light of "Spin"
+    pub frost_spin: AtomicBool,
     pub frost_screen: Mutex<Vec<C>>,
     /// light a sync preset throws on the cooler screen, 0xRRGGBB
     pub frost_wash: AtomicU32,
@@ -93,7 +95,12 @@ pub struct Shared {
 
 impl Shared {
     pub fn change(&self, f: impl FnOnce(&mut Config)) {
-        f(&mut self.cfg.lock().unwrap());
+        {
+            let mut c = self.cfg.lock().unwrap();
+            f(&mut c);
+            // A personal preset in use takes every change with it.
+            crate::mine::keep(&mut c);
+        }
         self.rev.fetch_add(1, Relaxed);
     }
 }
@@ -294,6 +301,11 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
             *sh.frost_screen.lock().unwrap() = vec![color];
         } else {
             level = None;
+        }
+
+        glow.spin(&cfg, dt);
+        if sh.frost_spin.load(Relaxed) {
+            *sh.frost_screen.lock().unwrap() = glow.spin_ring(&cfg, frost::SPIN_PLACES);
         }
 
         // The load gauges for the cooler: the strip's own while it shows them.

@@ -238,7 +238,8 @@ const WM_GLOW: u32 = WM_APP + 4;
 const WM_MAIN: u32 = WM_APP + 5;
 /// False while another program holds the shortcut for the side monitors.
 pub static SIDE_KEY_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-/// The same for the shortcut for all the ambience.
+/// The same for the glow over the main monitor, and for all the ambience.
+pub static MAIN_KEY_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 pub static GLOW_KEY_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// "Alt+W" -> what Windows wants to hear. A plain letter alone is refused: it would be lost for typing.
@@ -385,15 +386,13 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
         }
         WM_SIDE | WM_GLOW | WM_MAIN => {
             let (id, state) = match m {
-                WM_SIDE => (5, Some(&SIDE_KEY_OK)),
-                WM_GLOW => (6, Some(&GLOW_KEY_OK)),
-                _ => (7, None),
+                WM_SIDE => (5, &SIDE_KEY_OK),
+                WM_GLOW => (6, &GLOW_KEY_OK),
+                _ => (7, &MAIN_KEY_OK),
             };
             let _ = UnregisterHotKey(Some(h), id);
             let ok = wp.0 == 0 || RegisterHotKey(Some(h), id, HOT_KEY_MODIFIERS(lp.0 as u32) | MOD_NOREPEAT, wp.0 as u32).is_ok();
-            if let Some(state) = state {
-                state.store(ok, Relaxed);
-            }
+            state.store(ok, Relaxed);
         }
         _ => return DefWindowProcW(h, m, wp, lp),
     }

@@ -15,6 +15,7 @@ pub mod icon;
 pub mod layout;
 pub mod loops;
 pub mod media;
+pub mod mine;
 pub mod modes;
 pub mod output;
 pub mod overlay;

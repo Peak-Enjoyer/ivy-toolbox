@@ -120,6 +120,8 @@ pub static MODES: &[ModeDef] = modes![
         [s("speed", "Speed", 45.0), s("spread", "Colors at once", 45.0), t("mirror", "Mirror from the centre", false), t("back", "Other direction", false)], [];
     "comet", "Comets", "Motion", 0, "Bright heads with long glowing tails.",
         [s("speed", "Speed", 50.0), r("count", "Comets", 1, 8, 3.0), s("tail", "Tail length", 50.0), t("back", "Other direction", false)], ["#00e5ff", "#ff2bd6", "#ffb300"];
+    "spin", "Spin", "Motion", 0, "One light turning round and round. Inside the PC it circles in every fan and runs along everything else.",
+        [s("speed", "Speed", 50.0), s("tail", "Tail length", 60.0), s("base", "Glow behind it", 0.0)], ["#0050ff"];
     "scanner", "Scanner", "Motion", 0, "One eye that sweeps from end to end.",
         [s("speed", "Speed", 50.0), s("tail", "Tail length", 45.0), s("size", "Eye size", 35.0)], ["#ff0010"];
     "fireworks", "Fireworks", "Motion", 0, "Rockets climb the sides and burst over the top.",
@@ -305,6 +307,31 @@ impl Ctx<'_> {
 /// 0..100 slider -> time factor, 50 = normal speed.
 pub fn pace(v: f32) -> f32 {
     2f32.powf((v - 50.0) / 22.0)
+}
+
+/// Turns a second of the light in "Spin", at the middle of its speed slider.
+pub const SPIN_TURNS: f64 = 0.75;
+
+/// How bright place `i` of `n` in a circle is while a light goes round: `turn` is where its
+/// head is, 0..1, and `tail` how much of the circle it draws behind it, 0..1.
+pub fn spin_light(i: usize, n: usize, turn: f32, tail: f32) -> f32 {
+    let n = n.max(1) as f32;
+    let behind = (turn - i as f32 / n).rem_euclid(1.0);
+    let long = (0.12 + 0.88 * tail).max(1.5 / n);
+    let trail = (1.0 - behind / long).max(0.0).powi(2);
+    // The next light comes up as the head draws near, so it glides instead of hopping.
+    let ahead = (1.0 - (1.0 - behind) * n).max(0.0);
+    trail.max(ahead)
+}
+
+/// The same for things in a row: there and back, with the tail following round the turn.
+pub fn sweep_light(i: usize, n: usize, turn: f32, tail: f32) -> f32 {
+    let all = 2 * n.max(1);
+    spin_light(i, all, turn, tail * 0.5).max(spin_light(all - 1 - i, all, turn, tail * 0.5))
+}
+
+pub fn spin_color(col: C, light: f32, base: f32) -> C {
+    col * (light + (1.0 - light) * base * 0.4)
 }
 
 pub trait Fx: Send {
@@ -1196,6 +1223,13 @@ pub fn make(id: &str, seed: u64) -> Box<dyn Fx> {
                     let v = if ahead < 1.0 { 1.0 - ahead } else { (-d / tail * 3.2).exp() };
                     *a = a.max(mix(col, WHITE, (1.0 - d / 2.0).max(0.0) * 0.6) * v);
                 }
+            }
+        }),
+        "spin" => fx(move |c, o| {
+            let n = o.len();
+            let col = c.pal.first().copied().unwrap_or(WHITE);
+            for (i, a) in o.iter_mut().enumerate() {
+                *a = spin_color(col, spin_light(i, n, (c.ph * SPIN_TURNS).fract() as f32, c.p("tail")), c.p("base"));
             }
         }),
         "scanner" => {

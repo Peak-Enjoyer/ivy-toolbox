@@ -1,7 +1,7 @@
 IVY TOOLBOX
 ===========
 
-Version 3.2.0
+Version 3.3.0
 
 
 WHAT IT IS
@@ -21,6 +21,22 @@ One program for the lights and screens of the PC, with six apps in it:
                   place of Volume Scroller
 
 The Sync Presets tab sets the strip, the PC and the cooler screen together.
+
+
+NEW IN 3.3
+----------
+
+  - My presets: Sync Presets has fifteen places of your own. Click an empty
+    one to start it from what is on now. While it is on, everything you
+    change in IVY Light, Side Monitors, IVY Frost and IVY Glow is saved
+    into it. "Done" stops the saving.
+  - Spin: one light in your color turns in every fan and on the cooler's
+    screen, and runs along the memory, board and graphics card.
+  - Thirteen more ready-made sync presets, from Spin to Black Hole.
+  - Alt+W switches "Glow with this preset" of the running sync preset and
+    remembers it with that preset.
+  - Fixed: the side monitors' look chosen in a preset's settings was
+    ignored; a dimmed screen could flash when a game changed resolution.
 
 
 NEW IN 3.2
@@ -104,6 +120,10 @@ HOW TO USE IT
 
   While a sync preset with an effect of its own runs, Alt+W and Alt+X glow
   in that effect's colors instead of the screen's.
+
+  Spin: choose it in IVY Glow or as a sync preset. If more or less than one
+  light turns in a fan, move "lights in one turn" in IVY Glow until it is
+  exactly one.
 
   IVY Bright: scroll over the IVY Toolbox icon next to the clock (also
   when it sits among the hidden icons), or right-click it and pick a step.

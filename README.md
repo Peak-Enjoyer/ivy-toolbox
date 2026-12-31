@@ -56,6 +56,10 @@ draws every mode over time, `cargo run --bin probe -- info|screen|sound` checks 
 
 ## Sync presets
 
+`src/mine.rs`: the fifteen personal places. `Shared::change` writes every change into the place in use; not while
+a ready-made preset or the ambience shortcut has taken over. What belongs to the PC (LED counts, color order, how
+the cooler is mounted, shortcuts) stays when a place is loaded.
+
 `src/presets.rs`: each preset names a light effect and what the cooler plays. A preset's own settings are kept
 as "where in the settings file" to value (`/side/style`), applied when it runs and taken back afterwards.
 

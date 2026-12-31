@@ -288,6 +288,13 @@ body[data-view=sync] :is(#stage, #work) { display: none; }
 .app.all { max-width: 520px; margin-bottom: 18px; border-color: #6a6d74; }
 #sync .more summary { cursor: pointer; margin-bottom: 14px; color: var(--faint); }
 #sync .more summary:hover { color: var(--text); }
+#sync .switch { max-width: 320px; }
+#sync .blank { align-items: center; justify-content: center; text-align: center; min-height: 224px; padding: 16px; border-style: dashed; }
+#sync .blank .plus { font-size: 30px; color: var(--soft); }
+#sync .nopic { display: grid; place-items: center; height: 130px; background: var(--wall); color: var(--faint); font-size: 13px; }
+#sync .changing { align-items: center; margin: 0 0 16px; }
+#sync .changing span { color: var(--soft); margin-right: 4px; }
+#top #saving { background: var(--raise); color: var(--text); font-size: 13px; max-width: 230px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---- settings */
 #settings { display: none; grid-column: 1 / -1; overflow-y: auto; padding: 18px 24px 32px; }
@@ -314,6 +321,7 @@ body.set #left, body.set #side { display: none; }
   <button class="go" data-go="screen">IVY Bright</button>
   <button class="go" data-go="volume">IVY Volume</button>
   <button class="go" data-go="sync">Sync Presets</button>
+  <button id="saving" style="display:none" title="What you change in the apps is saved into this preset"></button>
   <span class="space"></span>
   <button id="gear" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg>Settings</button>
 </nav>
@@ -383,7 +391,7 @@ const SETS = [["#ff5f6d","#ffc371"],["#00e5ff","#0066ff","#9d4dff"],["#ff2bd6","
 let S = null, tab = null, brush = "#ff7a2f", pts = [], stepX = 8, stepY = 8, frame = null, thumbs = {};
 
 const SIDE = "Side Monitors";
-const HOW_MANY = { solid: [1, 1], candle: [1, 1], cinema: [1, 1], heart: [1, 1], drift: [2, 2] }; // fewest and most colors, otherwise 1 to 8
+const HOW_MANY = { solid: [1, 1], spin: [1, 1], candle: [1, 1], cinema: [1, 1], heart: [1, 1], drift: [2, 2] }; // fewest and most colors, otherwise 1 to 8
 const UNIT = { "temp.green": " °C", "temp.red": " °C", "load.cgreen": " °C", "load.cred": " °C", "load.ggreen": " °C", "load.gred": " °C", "load.mgreen": " °C", "load.mred": " °C", "timer.minutes": " min" };
 const PAIRS = { "temp.green": "red", "temp.red": "green", "load.cgreen": "cred", "load.cred": "cgreen", "load.ggreen": "gred", "load.gred": "ggreen", "load.mgreen": "mred", "load.mred": "mgreen" };
 let push = 0;
@@ -459,7 +467,11 @@ function drawScreen() {
   const c = S.cfg.screen;
   // While the slider is being dragged, the page is not rebuilt under the pointer.
   const i = $("#pscreen input[type=range]");
-  if (i && document.activeElement === i) { i.value = c.level; i.oninput.shown(c.level); return; }
+  if (i && document.activeElement === i) {
+    i.value = c.level; i.oninput.shown(c.level);
+    for (const b of document.querySelectorAll("#pscreen .chips button")) b.setAttribute("aria-pressed", b.textContent === c.level + "%");
+    return;
+  }
   const bar = slider("Brightness of all monitors", 0, 100, c.level, v => v + "%", setLevel);
   const range_ = bar.querySelector("input"), move = range_.oninput;
   move.shown = v => { range_.style.setProperty("--v", v + "%"); bar.querySelector("output").textContent = v + "%"; };
@@ -599,6 +611,7 @@ function drawKnobs() {
   if (knob === "pic") {
     if (f.item === "screen:ambience") kids.push(field("Look", [["", "Same as IVY Glow"], ...SCREEN_LOOKS], f.screen_look, v => { f.screen_look = v; frostSave(); }),
       el("p", { className: "hint" }, "Softness, color boost and calm are the ones of IVY Glow's screen ambience."));
+    if (f.item === "screen:spin") kids.push(el("p", { className: "hint" }, "One light turning in step with your fans. Its color, speed and tail are the ones of Spin."));
     const save = () => { frostSave(); };
     if (!e.still && !f.item.startsWith("screen:")) kids.push(el("h3", { style: "margin-top:4px" }, "Where the loop starts over"), chips([["auto", "Automatic", "Blends only if there would be a jump"], ["blend", "Blend", "The end melts into the beginning"], ["back", "There and back", "Forwards, then backwards"], ["plain", "Hard cut", "Exactly as in the file"]], l.ends, k => { l.ends = k; save(); drawKnobs(); }),
       slider("Speed", 25, 300, Math.round(l.speed * 100), pc, v => { l.speed = v / 100; save(); }));
@@ -765,6 +778,19 @@ function loadKnobs(put, redraw, inPreset) {
   if (uses("vram_temp")) kids.push(point("mgreen", "Video memory cool at", 20, 100), point("mred", "Video memory hot at", 30, 115));
   return kids;
 }
+// "Spin" goes once round every fan, so it has to know how many lights one fan has.
+function ringKnobs(only) {
+  const done = [], kids = [], same = (a, b) => a.channel === b.channel && a.first < b.first + b.count && b.first < a.first + a.count;
+  G().parts.forEach((p, k) => {
+    // Of parts on the same wires, the first one decides.
+    if (!p.on || !p.channel.startsWith("header") || S.rings[k] == null || done.some(o => same(o, p))) return;
+    done.push(p);
+    if (only && !same(p, only)) return;
+    kids.push(slider(G().parts.filter(o => o.on && same(o, p)).map(o => o.name).join(" + ") + ": lights in one turn", 3, 40, S.rings[k], v => String(v), v => { p.ring = S.rings[k] = v; saveGlow(); }));
+  });
+  if (kids.length) kids.push(el("p", { className: "hint", style: "margin-top:0" }, "Look at your PC and slide until exactly one light turns in every fan."));
+  return kids;
+}
 function allKnobs() {
   const c = G(), st = PC(), follow = followsStrip(), m = everyMode(), kids = [];
   const pc = v => Math.round(v) + "%";
@@ -789,6 +815,7 @@ function allKnobs() {
       else if (q.kind === "toggle") kids.push(flip(q.label, v > .5, on => put(q.key, on ? 1 : 0)));
       else kids.push(slider(q.label, q.min, q.max, v, x => q.kind === "range" ? x + (UNIT[m.id + "." + q.key] || "") : x + "%", x => put(q.key, x)));
     }
+    if (m.id === "spin") kids.push(...ringKnobs());
     if (m.colors.length && m.id !== "load") {
       const own = pcSettings(m.id).colors, list = [...(own.length ? own : m.colors)];
       const [min, max] = HOW_MANY[m.id] || [1, 8];
@@ -845,6 +872,7 @@ function partKnobs(p) {
       kids.push(flip("Own speed", p.speed != null, on => { p.speed = on ? 50 : null; saveGlow(); drawPcSide(); }));
       if (p.speed != null) kids.push(slider("Speed", 0, 100, Math.round(p.speed), pc, v => { p.speed = v; saveGlow(); }));
     }
+    if (m.id === "spin") kids.push(...ringKnobs(p)); else
     kids.push(flip("Shows the whole effect by itself", p.alone, v => { p.alone = v; saveGlow(); }, "Instead of its place in the whole picture."));
     }
   }
@@ -1020,13 +1048,64 @@ function coolerPick(p) {
   };
   return el("div", { className: "chips quick", role: "group", "aria-label": "Cooler screen" }, el("span", {}, "Cooler:"), ...COOLER_LOADS.map(([v, n]) => el("button", { "aria-pressed": now === v, onclick: () => pick(v) }, n)));
 }
+/* ---- personal presets: fifteen places of one's own */
+let syncTab = "ready", renaming = -1, deleting = -1;
+const mineName = i => S.mine.places[i].name || "My preset " + (i + 1);
+const mine = (what, i, more) => send("mine", { do: what, i, ...more });
+function syncSwitch() {
+  return el("div", { className: "two switch", role: "tablist" }, ...[["ready", "Ready-made"], ["mine", "My presets"]].map(([k, name]) =>
+    el("button", { role: "tab", "aria-selected": syncTab === k, onclick: () => { syncTab = k; renaming = deleting = -1; drawSync(); } }, name)));
+}
+function renameBox(i) {
+  const box = el("input", { className: "text", value: mineName(i), maxLength: 40, "aria-label": "Name" });
+  let over = false;
+  const end = keep => { if (over) return; over = true; renaming = -1; if (keep) { S.mine.places[i].name = box.value.trim(); mine("rename", i, { name: box.value }); } else drawSync(); };
+  box.onkeydown = e => { if (e.key === "Enter") end(true); if (e.key === "Escape") end(false); };
+  box.onblur = () => end(true);
+  setTimeout(() => { box.focus(); box.select(); });
+  return box;
+}
+function placeCard(p, i) {
+  if (!p.used) return el("div", { className: "pbox" }, el("button", { className: "preset blank", onclick: () => mine("load", i) },
+    el("span", { className: "plus" }, "+"), el("b", {}, mineName(i)), el("small", {}, "Empty. Click to start it from what is on now.")));
+  const colors = p.colors || [], on = S.mine.at === i;
+  const chip = (text, run) => button(text, run, "");
+  return el("div", { className: "pbox" },
+    el("button", { className: "preset", "aria-pressed": on, onclick: () => mine("load", i) },
+      p.cooler ? el("img", { src: url("thumb", p.cooler), alt: "" }) : el("span", { className: "nopic" }, "Cooler screen off"),
+      el("span", { className: "bar", style: colors.length > 1 ? `background:linear-gradient(90deg,${colors.join(",")})` : colors.length ? `background:${colors[0]}` : "" }),
+      el("span", { className: "words" }, el("b", {}, mineName(i)), el("small", {}, (p.effect || "") + (on ? " · on now" : "")))),
+    renaming === i ? renameBox(i) : el("div", { className: "chips quick" },
+      chip("Rename", () => { renaming = i; deleting = -1; drawSync(); }),
+      ...(on ? [] : [chip("Save what's on here", () => mine("save", i))]),
+      chip(deleting === i ? "Really delete?" : "Delete", () => { if (deleting === i) { deleting = -1; mine("delete", i); } else { deleting = i; drawSync(); } })));
+}
+function drawMine() {
+  const at = S.mine.at;
+  const apps = [["light", "IVY Light"], ["side", "Side Monitors"], ["frost", "IVY Frost"], ["glow", "IVY Glow"]];
+  $("#sync").replaceChildren(syncSwitch(),
+    el("div", { className: "head" }, el("div", {}, el("h2", {}, "My presets"), el("p", {}, "Fifteen places of your own. While one is on, what you change in IVY Light, Side Monitors, IVY Frost and IVY Glow is saved into it.")),
+      el("div", { className: "tools" }, ...(at === null ? [] : [button("Done", () => mine("done"))]), ...(S.mine.back ? [button("Back to how it was", () => mine("back"))] : []))),
+    ...(at === null ? [] : [el("div", { className: "chips changing" }, el("span", {}, "Change " + mineName(at) + " in:"), ...apps.map(([v, name]) => button(name, () => go(v), "")))]),
+    el("div", { className: "cards" }, ...S.mine.places.map(placeCard)));
+}
+/* the label at the top while a place takes every change */
+function drawSaving() {
+  const b = $("#saving"), at = S.mine ? S.mine.at : null;
+  b.style.display = at === null || at === undefined ? "none" : "";
+  if (at !== null && at !== undefined) b.textContent = "Saving to " + mineName(at);
+}
 let editing = null; // the preset whose settings are open
 function drawSync() {
   const p = S.presets_sync.find(x => x.id === editing);
   if (p) return drawPreset(p);
+  if (syncTab === "mine") return drawMine();
   const on = S.presets_sync.find(presetOn);
   const card = p => {
-    const own = (S.cfg.modes[p.mode] || {}).colors || [], colors = own.length ? own : mode(p.mode).colors;
+    const kept = ((((S.cfg.sync.tweaks || {})[p.id] || {})["/modes/" + p.mode]) || {}).colors || [];
+    // Another preset with the same effect may be on with its own palette.
+    const own = on && on !== p && on.mode === p.mode ? [] : (S.cfg.modes[p.mode] || {}).colors || [];
+    const colors = kept.length ? kept : p.colors.length ? p.colors : own.length ? own : mode(p.mode).colors;
     return el("div", { className: "pbox" },
       el("button", { className: "preset", "aria-pressed": on === p, onclick: () => send("preset", { id: p.id }) },
         el("img", { src: url("thumb", p.cooler), alt: "" }),
@@ -1035,7 +1114,7 @@ function drawSync() {
       el("button", { className: "edit", title: "Change its settings", "aria-label": "Edit " + p.name, onclick: () => openPreset(p) }, "Edit"),
       ...(p.id === "load" ? [quickPick(p), coolerPick(p)] : []));
   };
-  $("#sync").replaceChildren(
+  $("#sync").replaceChildren(syncSwitch(),
     el("div", { className: "head" }, el("div", {}, el("h2", {}, "Sync Presets"), el("p", {}, "One click sets the light strip, the PC's lights and the cooler screen together.")),
       ...(S.cfg.sync.before ? [button("Back to how it was", () => send("preset_off"))] : [])),
     el("div", { className: "cards" }, ...S.presets_sync.map(card)));
@@ -1074,8 +1153,6 @@ function drawPreset(p) {
   const along = own["/side_on"] ?? p.side;
   const sideSwitch = label => flip(label, along, v => {
     set("/side_on", v);
-    // Beside a light effect, the monitors do what the strip does unless told otherwise.
-    if (v && p.mode !== "sync" && own["/side/style"] == null) set("/side/style", "strip");
     drawSync();
   });
 
@@ -1120,8 +1197,10 @@ function drawPreset(p) {
   // ---- Side Monitors
   const side = [sideSwitch("Glow with this preset")];
   if (along) {
-    side.push(pick("Colors", "/side/style", [["flow", "Flow out of the screen"], ["strip", "Same as the light strip"], ["picture", "Blurred picture"], ["one", "One color"]], sd.style), s("Brightness", "/side/brightness", sd.brightness));
-    if (sd.style !== "strip") side.push(s("Vividness", "/side/vivid", sd.vivid));
+    // Beside a light effect the monitors do what the strip does, unless told otherwise.
+    const style = own["/side/style"] ?? (p.mode === "sync" ? sd.style : "strip");
+    side.push(pick("Colors", "/side/style", [["flow", "Flow out of the screen"], ["strip", "Same as the light strip"], ["picture", "Blurred picture"], ["one", "One color"]], style), s("Brightness", "/side/brightness", sd.brightness));
+    if (style !== "strip") side.push(s("Vividness", "/side/vivid", sd.vivid));
     side.push(s("Smoothness", "/side/smooth", sd.smooth));
     if (sd.style !== "one") side.push(s(sd.style === "picture" ? "Blur" : "How far it spreads", "/side/spread", sd.spread));
     if (S.displays.length < 2) side.push(hint("There is only one monitor right now."));
@@ -1217,7 +1296,7 @@ function drawDeskSide() {
   };
   kids.push(el("div", { className: "flip", style: "cursor:default" }, el("span", {}, "Shortcut", el("small", { id: "keynote" }, "Turns the glow on and off at any time.")), key));
   kids.push(el("p", { className: "hint" }, "Double-click a glowing monitor to clear it."));
-  kids.push(el("p", { className: "hint" }, nice(S.cfg.main_key) + " lays the same glow over your main monitor, and takes it away again."));
+  kids.push(el("p", { className: "hint" }, (S.strip || {}).main_key_ok === false ? "Another program already uses " + nice(S.cfg.main_key) + ", so it cannot lay the glow over your main monitor." : nice(S.cfg.main_key) + " lays the same glow over your main monitor, and takes it away again."));
   kids.push(el("p", { className: "hint" }, "While a sync preset with an effect of its own runs, the glow is in that effect's colors."));
   $("#side").replaceChildren(...kids);
   keyNote();
@@ -1463,12 +1542,13 @@ function drawTop() {
 }
 $("#bright").oninput = e => { S.cfg.brightness = +e.target.value; send("bright", { v: S.cfg.brightness }); drawTop(); };
 $("#power").onclick = () => { S.cfg.on = !S.cfg.on; send("on", { v: S.cfg.on }); drawTop(); };
+$("#saving").onclick = () => { syncTab = "mine"; editing = null; go("sync"); };
 $("#gear").onclick = () => { const on = !document.body.classList.contains("set"); if (view !== "light") go("light"); document.body.classList.toggle("set", on); $("#gear").setAttribute("aria-pressed", on); if (on) drawSettings(); };
 
 /* ---- news from the program */
 const bytes = s => { const b = new Uint8Array(s.length / 2); for (let i = 0; i < b.length; i++) b[i] = parseInt(s.substr(i * 2, 2), 16); return b; };
 window.ivy = {
-  state(s) { const first = !S; S = s; if (first) return go(s.view || "home");
+  state(s) { const first = !S; S = s; drawSaving(); if (first) return go(s.view || "home");
     if (view === "light" || view === "side") { drawTabs(); drawGrid(); drawSide(); if (document.body.classList.contains("set")) drawSettings(); place(); }
     if (view === "frost") { drawShelves(); drawItems(); drawKnobs(); } if (view === "home") drawHome(); if (view === "glow") drawGlowPage(); if (view === "sync") drawSync(); if (view === "screen") drawScreen(); if (view === "volume") drawVolume(); drawTop(); },
   screen(o) { if (!S) return; S.cfg.screen.level = o.level; S.screens = o.screens; if (view === "screen") drawScreen(); else if (view === "home") drawHome(); },

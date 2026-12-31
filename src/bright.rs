@@ -4,7 +4,7 @@
 //! A monitor that does not is darkened with a see-through black window that lets every
 //! click through.
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 use std::thread::Thread;
@@ -240,8 +240,9 @@ unsafe fn veil(r: RECT) -> Option<HWND> {
     Some(h)
 }
 
-/// `had`: monitors that have answered before. One that is only asleep must not get a layer.
-unsafe fn scan(had: &mut HashSet<String>) -> Vec<Mon> {
+/// `had`: monitors that have answered before, and what 100 % means to them. One that is
+/// only asleep must not get a layer.
+unsafe fn scan(had: &mut HashMap<String, u32>) -> Vec<Mon> {
     let mut found: Vec<HMONITOR> = vec![];
     let _ = EnumDisplayMonitors(None, None, Some(collect), LPARAM(&mut found as *mut _ as isize));
     let text = |w: &[u16]| String::from_utf16_lossy(&w[..w.iter().position(|c| *c == 0).unwrap_or(w.len())]);
@@ -262,10 +263,10 @@ unsafe fn scan(had: &mut HashSet<String>) -> Vec<Mon> {
         let (mut hard, mut now) = (None, None);
         match (handle, says) {
             (Some(h), Some((v, max))) => {
-                had.insert(id);
+                had.insert(id, max);
                 (hard, now) = (Some((h, max)), Some((v * 100 + max / 2) / max));
             }
-            (Some(h), None) if had.contains(&id) => hard = Some((h, 100)),
+            (Some(h), None) if had.contains_key(&id) => hard = Some((h, had[&id])),
             (Some(h), None) => {
                 let _ = DestroyPhysicalMonitor(h);
             }
@@ -280,20 +281,30 @@ unsafe fn scan(had: &mut HashSet<String>) -> Vec<Mon> {
     mons
 }
 
-/// Turns the monitors' own backlights.
-unsafe fn apply(mons: &[Mon], level: u32) {
-    for m in mons {
-        if let Some((h, max)) = m.hard {
-            // A monitor misses a command now and then.
-            for _ in 0..3 {
-                if SetVCPFeature(h, 0x10, (level * max + 50) / 100) != 0 {
-                    break;
-                }
+/// Turns the monitors' own backlights. False if one of them no longer takes commands.
+unsafe fn apply(mons: &[Mon], level: u32) -> bool {
+    let mut all = true;
+    for (h, max) in mons.iter().filter_map(|m| m.hard) {
+        // A monitor misses a command now and then.
+        all &= (0..3).any(|_| {
+            let ok = SetVCPFeature(h, 0x10, (level * max + 50) / 100) != 0;
+            if !ok {
                 std::thread::sleep(Duration::from_millis(60));
             }
-        }
+            ok
+        });
     }
-    raise();
+    all
+}
+
+/// Looks for the monitors again. The old dark layers go only when the new ones lie there,
+/// so a dimmed screen does not flash.
+unsafe fn renew(mons: &mut Vec<Mon>, had: &mut HashMap<String, u32>) {
+    let old = std::mem::replace(mons, scan(had));
+    wake();
+    if old.iter().any(|m| m.veil.is_some()) {
+        std::thread::sleep(Duration::from_millis(60));
+    }
 }
 
 /// `saved` is used if no monitor can say how bright it is. `tell` hears every change.
@@ -310,17 +321,23 @@ pub fn start(saved: u32, tell: impl Fn(u32) + Send + Sync + 'static) {
             let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst.into(), lpszClassName: CLASS, hbrBackground: HBRUSH(GetStockObject(BLACK_BRUSH).0), ..Default::default() };
             RegisterClassW(&wc);
             let Ok(control) = CreateWindowExW(WS_EX_TOOLWINDOW, CLASS, w!("IVY Bright"), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst.into()), None) else { return };
-            let mut had = HashSet::new();
+            // From here on a change of the level is heard, even while the monitors are looked for.
+            CONTROL.store(control.0 as isize, Relaxed);
+            let asked = level();
+            let mut had = HashMap::new();
             let mut mons = scan(&mut had);
-            // The monitors remember their brightness themselves: believe the main one.
-            if let Some(v) = mons.iter().find(|m| m.primary).and_then(|m| m.now).or_else(|| mons.iter().find_map(|m| m.now)) {
-                noted(v);
+            // The monitors remember their brightness themselves: believe the main one, unless
+            // somebody has just asked for another.
+            let mut done = mons.iter().find(|m| m.primary).and_then(|m| m.now).or_else(|| mons.iter().find_map(|m| m.now)).unwrap_or(asked);
+            if level() == asked {
+                noted(done);
             }
             wake();
             raise();
-            CONTROL.store(control.0 as isize, Relaxed);
             SetTimer(Some(control), 1, 500, None);
-            let mut done = level();
+            // Right after Windows has started, a monitor may be too slow to answer.
+            let mut again = mons.iter().any(|m| m.veil.is_some()).then(|| Instant::now() + Duration::from_secs(20));
+            let mut looked = Instant::now();
             let mut m = MSG::default();
             while GetMessageW(&mut m, None, 0, 0).as_bool() {
                 match m.message {
@@ -328,7 +345,10 @@ pub fn start(saved: u32, tell: impl Fn(u32) + Send + Sync + 'static) {
                         // Turning the wheel sends many of these; only the newest level counts.
                         while level() != done {
                             done = level();
-                            apply(&mons, done);
+                            // A handle goes stale when the graphics driver restarts.
+                            if !apply(&mons, done) && looked.elapsed() > Duration::from_secs(30) {
+                                post(RESCAN);
+                            }
                         }
                     }
                     RESCAN => {
@@ -336,11 +356,11 @@ pub fn start(saved: u32, tell: impl Fn(u32) + Send + Sync + 'static) {
                         std::thread::sleep(Duration::from_secs(2));
                         let mut more = MSG::default();
                         while PeekMessageW(&mut more, Some(control), RESCAN, RESCAN, PM_REMOVE).as_bool() {}
-                        mons.clear();
-                        mons = scan(&mut had);
+                        renew(&mut mons, &mut had);
+                        looked = Instant::now();
                         done = level();
                         apply(&mons, done);
-                        // Also wakes the fade, for the new dark layers.
+                        // The window lists the monitors.
                         noted(done);
                     }
                     OFF => {
@@ -348,7 +368,21 @@ pub fn start(saved: u32, tell: impl Fn(u32) + Send + Sync + 'static) {
                         std::thread::sleep(Duration::from_millis(700));
                         DefWindowProcW(control, WM_SYSCOMMAND, WPARAM(SC_MONITORPOWER as usize), LPARAM(2));
                     }
-                    WM_TIMER => raise(),
+                    WM_TIMER => {
+                        if level() < 100 {
+                            raise();
+                        }
+                        if again.is_some_and(|t| Instant::now() > t) {
+                            again = None;
+                            let layers = |mons: &[Mon]| mons.iter().filter(|m| m.veil.is_some()).count();
+                            let before = layers(&mons);
+                            renew(&mut mons, &mut had);
+                            if layers(&mons) < before {
+                                apply(&mons, done);
+                                noted(level());
+                            }
+                        }
+                    }
                     _ => {
                         DispatchMessageW(&m);
                     }

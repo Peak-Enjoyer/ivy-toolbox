@@ -66,11 +66,13 @@ pub struct Part {
     pub shows: String,
     /// shows the whole effect along itself instead of its slice of the picture
     pub alone: bool,
+    /// "Spin": how many LEDs make one circle, such as those of a single fan; 0 = guess
+    pub ring: usize,
 }
 
 impl Default for Part {
     fn default() -> Self {
-        Part { id: String::new(), name: "New part".into(), kind: "strip".into(), channel: "header1".into(), first: 0, count: 12, x: 0.5, y: 0.5, size: 0.2, turn: 0.0, on: true, bright: 100.0, flip: false, mode: String::new(), colors: vec![], speed: None, shows: String::new(), alone: false }
+        Part { id: String::new(), name: "New part".into(), kind: "strip".into(), channel: "header1".into(), first: 0, count: 12, x: 0.5, y: 0.5, size: 0.2, turn: 0.0, on: true, bright: 100.0, flip: false, mode: String::new(), colors: vec![], speed: None, shows: String::new(), alone: false, ring: 0 }
     }
 }
 
@@ -293,6 +295,7 @@ impl GlowCfg {
             p.size = p.size.clamp(0.02, 1.0);
             p.turn = p.turn.rem_euclid(360.0);
             p.bright = p.bright.clamp(0.0, 100.0);
+            p.ring = p.ring.min(cap);
             p.speed = p.speed.map(|s| s.clamp(0.0, 100.0));
         }
     }
@@ -301,6 +304,21 @@ impl GlowCfg {
 /// Two parts that hang on some of the same LEDs.
 pub fn shares(a: &Part, b: &Part) -> bool {
     a.channel == b.channel && a.first < b.first + b.count && b.first < a.first + a.count
+}
+
+/// LEDs of one fan, as long as nobody has said how many there are.
+const FAN: usize = 12;
+
+/// How many LEDs a light takes for one circle in this part; None = it is a row, where
+/// the light runs there and back: memory, graphics card, mainboard.
+pub fn circle(p: &Part) -> Option<usize> {
+    // A header that nobody has measured holds a chain of fans, not one with 60 lights.
+    let guess = if p.count >= fusion::HEADER_LEDS { FAN } else { p.count };
+    match p.kind.as_str() {
+        "ram" | "gpu" | "board" => None,
+        "strip" if p.ring == 0 && p.count < fusion::HEADER_LEDS => None,
+        _ => Some(if p.ring > 0 { p.ring } else { guess }),
+    }
 }
 
 // ------------------------------------------------------------------ geometry
@@ -367,6 +385,9 @@ pub struct Glow {
     seed: u64,
     /// what the screen's ambience is at every LED, all parts one after another
     screen: side::Ambient,
+    /// where the light of "Spin" is, for everything and for parts with a speed of their own
+    pub turn: f64,
+    turns: HashMap<String, f64>,
     /// colors of every part, in the order of the settings
     pub parts: Vec<Vec<C>>,
 }
@@ -437,6 +458,32 @@ fn wants_own(c: &Config, p: &Part) -> bool {
     presets::active(c).is_none() && !matches!(playing(c, p), "" | AMBIENCE) && (!p.mode.is_empty() || !p.colors.is_empty() || p.speed.is_some())
 }
 
+/// The effect of a part with wishes of its own, and its settings.
+fn own_settings<'a>(c: &'a Config, p: &'a Part) -> (&'a str, ModeCfg) {
+    let id = if p.mode.is_empty() { mode_of_everything(c) } else { &p.mode };
+    let mut m = if p.mode.is_empty() && follows_strip(c) { c.modes.get(id).cloned().unwrap_or_default() } else { settings(c, id) };
+    if !p.colors.is_empty() {
+        m.colors = p.colors.clone();
+    }
+    if let Some(s) = p.speed {
+        m.vals.insert("speed".into(), s);
+    }
+    (id, m)
+}
+
+/// "Spin" as it is set for everything in the PC.
+fn spin_settings(c: &Config) -> ModeCfg {
+    if follows_strip(c) || mode_of_everything(c) != "spin" { c.modes.get("spin").cloned().unwrap_or_default() } else { settings(c, "spin") }
+}
+
+/// Color, tail and glow of a "Spin", and how many turns it makes a second.
+fn spin_look(m: &ModeCfg) -> (C, f32, f32, f64) {
+    let d = def("spin").unwrap_or(&MODES[0]);
+    let v = |key: &str| m.vals.get(key).copied().or_else(|| d.params.iter().find(|p| p.key == key).map(|p| p.def)).unwrap_or(50.0);
+    let col = m.colors.first().map(String::as_str).or(d.colors.first().copied()).and_then(from_hex).unwrap_or(WHITE);
+    (col, v("tail") / 100.0, v("base") / 100.0, modes::pace(v("speed")) as f64 * modes::SPIN_TURNS)
+}
+
 fn player_for(old: Option<Player>, id: &str, m: ModeCfg, seed: u64) -> Player {
     match old {
         Some(mut p) if p.def.id == id => {
@@ -475,14 +522,7 @@ impl Glow {
         };
         let mut old = std::mem::take(&mut self.own);
         for (i, p) in c.glow.parts.iter().enumerate().filter(|(_, p)| wants_own(c, p)) {
-            let id = if p.mode.is_empty() { mode_of_everything(c) } else { &p.mode };
-            let mut m = if p.mode.is_empty() && follows_strip(c) { c.modes.get(id).cloned().unwrap_or_default() } else { settings(c, id) };
-            if !p.colors.is_empty() {
-                m.colors = p.colors.clone();
-            }
-            if let Some(s) = p.speed {
-                m.vals.insert("speed".into(), s);
-            }
+            let (id, m) = own_settings(c, p);
             let was = old.remove(&p.id);
             self.own.insert(p.id.clone(), player_for(was, id, m, 200 + i as u64));
         }
@@ -505,6 +545,22 @@ impl Glow {
     /// True while there is light, or it is still fading out.
     pub fn busy(&self, lit: bool) -> bool {
         lit || self.master > 0.0
+    }
+
+    /// Moves the light of "Spin" on. Also while only the cooler's screen shows it.
+    pub fn spin(&mut self, c: &Config, dt: f32) {
+        self.turn = (self.turn + dt as f64 * spin_look(&spin_settings(c)).3).fract();
+        for (id, at) in &mut self.turns {
+            if let Some(p) = c.glow.parts.iter().find(|p| p.id == *id) {
+                *at = (*at + dt as f64 * spin_look(&own_settings(c, p).1).3).fract();
+            }
+        }
+    }
+
+    /// A circle of `n` places for the cooler's screen, in step with the PC.
+    pub fn spin_ring(&self, c: &Config, n: usize) -> Vec<C> {
+        let (col, tail, base, _) = spin_look(&spin_settings(c));
+        (0..n).map(|i| modes::spin_color(col, modes::spin_light(i, n, self.turn as f32, tail), base)).collect()
     }
 
     /// Works out every LED. `strip` is the light strip's picture of this moment.
@@ -548,6 +604,18 @@ impl Glow {
                     self.gauge(c, p, &p.shows, !p.shows.ends_with("temp") && p.count >= 4, inp, dt, &mut out);
                 } else if on_parts(c, p) {
                     self.gauge(c, p, load_reading(c, p), false, inp, dt, &mut out);
+                } else if playing(c, p) == "spin" {
+                    let own = wants_own(c, p);
+                    let (col, tail, base, _) = spin_look(&if own { own_settings(c, p).1 } else { spin_settings(c) });
+                    // Without a speed of its own a part stays in step with the others.
+                    let turn = if own && p.speed.is_some() { *self.turns.entry(p.id.clone()).or_insert(self.turn) } else { self.turn } as f32;
+                    let n = out.len();
+                    for (i, a) in out.iter_mut().enumerate() {
+                        *a = modes::spin_color(col, match circle(p) {
+                            Some(r) => modes::spin_light(i % r.max(1), r, turn, tail),
+                            None => modes::sweep_light(i, n, turn, tail),
+                        }, base);
+                    }
                 } else {
                     let frame = match (self.own.get(&p.id), &self.all) {
                         (Some(own), _) => &own.out[..],
@@ -948,6 +1016,38 @@ mod tests {
         let c = sh.cfg.lock().unwrap();
         assert!(c.mode == "aurora" && !c.on && !c.glow.on && c.glow.before.is_none());
         assert!(!sh.side_called.load(Relaxed) && sh.side_dismissed.load(Relaxed));
+    }
+
+    #[test]
+    fn spin_turns_in_every_fan_and_runs_along_the_rest() {
+        let mut c = Config::default();
+        c.glow.on = true;
+        c.glow.mode = "spin".into();
+        c.glow.modes.insert("spin".into(), ModeCfg { colors: vec!["#ff0000".into()], ..Default::default() });
+        c.glow.parts[0].ring = 10;
+        let lay = Layout::new(c.left, c.top, c.right, c.bottom, c.reverse, 2.39);
+        let mut g = Glow::default();
+        g.tune(&c);
+        // Follows the brightest LED of the first two fans and of a memory stick for a while.
+        let top = |v: &[C]| (0..v.len()).max_by(|a, b| v[*a].0.total_cmp(&v[*b].0)).unwrap();
+        let (mut fan, mut ram) = (vec![], vec![]);
+        for _ in 0..240 {
+            g.spin(&c, 0.016);
+            g.step(&c, &lay, &[], &Inputs::default(), 0.016, true, None);
+            let f = &g.parts[0];
+            assert!(f.iter().all(|c| c.1 == 0.0 && c.2 == 0.0), "only the chosen color");
+            assert_eq!(top(&f[..10]), top(&f[10..20]), "every fan turns alike");
+            fan.push(top(&f[..10]));
+            ram.push(top(&g.parts[4]));
+        }
+        let mut steps: Vec<_> = fan.windows(2).filter(|w| w[0] != w[1]).map(|w| (w[1] + 10 - w[0]) % 10).collect();
+        assert!(steps.len() > 15, "it turns");
+        steps.retain(|s| *s != 1);
+        assert!(steps.is_empty(), "round in one direction, LED by LED: {steps:?}");
+        // The stick: up to one end and back down to the other.
+        assert!(ram.contains(&0) && ram.contains(&7));
+        assert!(ram.windows(2).all(|w| w[0].abs_diff(w[1]) <= 1), "no jumps: {ram:?}");
+        assert!(ram.windows(2).any(|w| w[1] > w[0]) && ram.windows(2).any(|w| w[1] < w[0]));
     }
 
     #[test]

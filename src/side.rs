@@ -219,15 +219,33 @@ impl Ambient {
 /// its own runs, they carry on that effect from the light strip, not the screen.
 fn shown(c: &crate::config::Config) -> SideCfg {
     let mut side = c.side.clone();
-    if crate::presets::active(c).is_some_and(|p| p.mode != "sync") {
+    // The same for a personal preset whose effect is not made of the screen, unless it
+    // picked a look of its own for the side monitors.
+    let mine = c.mine.at.is_some() && c.glow.before.is_none() && side.style == "flow" && crate::modes::def(&c.mode).is_some_and(|d| crate::modes::needs(d, &c.modes.get(&c.mode).cloned().unwrap_or_default().vals) & crate::modes::SCREEN == 0);
+    // A look chosen in a ready-made preset's own settings counts, too.
+    let ready = crate::presets::active(c).is_some_and(|p| p.mode != "sync" && !c.sync.tweaks.get(p.id).is_some_and(|t| t.contains_key("/side/style")));
+    if mine || ready {
         side.style = "strip".into();
     }
     side
 }
 
-/// The shortcut: away with it if it shows, up with it if it does not. The setting itself stays as it is.
+/// The shortcut: away with it if it shows, up with it if it does not. While a sync preset
+/// runs, it is that preset's own "Glow with this preset" switch and is remembered with it.
+/// Otherwise the setting itself stays as it is.
 pub fn toggle(sh: &Shared) {
     let on = sh.side_showing.load(Relaxed);
+    let (preset, place) = {
+        let c = sh.cfg.lock().unwrap();
+        // The ambience shortcut is only for a while, so nothing is remembered then.
+        let free = c.glow.before.is_none();
+        (crate::presets::active(&c).filter(|_| free).map(|p| p.id), free && c.mine.at.is_some() && c.side.when != "auto")
+    };
+    if let Some(id) = preset {
+        crate::presets::edit(sh, id, "/side_on", serde_json::json!(!on));
+    } else if place {
+        sh.change(|c| c.side.when = if on { "off" } else { "on" }.into());
+    }
     sh.side_called.store(!on, Relaxed);
     sh.side_dismissed.store(on, Relaxed);
 }
@@ -683,6 +701,28 @@ mod tests {
         assert_eq!(style(), "flow");
         crate::presets::stop(&sh);
         assert_eq!(style(), "flow");
+    }
+    #[test]
+    fn the_shortcut_is_the_presets_own_switch() {
+        let sh = Shared::default();
+        crate::presets::apply(&sh, "lava");
+        let kept = |id: &str| sh.cfg.lock().unwrap().sync.tweaks.get(id).and_then(|t| t.get("/side_on").cloned());
+        toggle(&sh);
+        assert!(sh.side_called.load(Relaxed) && kept("lava") == Some(true.into()));
+        // It comes back with the preset.
+        crate::presets::apply(&sh, "snow");
+        assert!(!sh.side_called.load(Relaxed) && kept("snow").is_none());
+        crate::presets::apply(&sh, "lava");
+        assert!(sh.side_called.load(Relaxed));
+        // While the ambience shortcut has taken over, nothing is remembered.
+        crate::glow::toggle_ambience(&sh);
+        sh.side_showing.store(true, Relaxed);
+        toggle(&sh);
+        assert!(sh.side_dismissed.load(Relaxed) && kept("screen").is_none());
+        // A look picked in the preset's own settings is the one that shows.
+        crate::glow::toggle_ambience(&sh);
+        crate::presets::edit(&sh, "lava", "/side/style", serde_json::json!("picture"));
+        assert_eq!(shown(&sh.cfg.lock().unwrap()).style, "picture");
     }
     #[test]
     fn the_main_monitor_glows_in_the_same_colors() {

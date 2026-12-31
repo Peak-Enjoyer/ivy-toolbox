@@ -21,28 +21,43 @@ pub struct Preset {
     pub flash: bool,
     /// the side monitors glow along
     pub side: bool,
+    /// a palette of its own for that effect; empty = the usual one
+    pub colors: &'static [&'static str],
 }
 
 macro_rules! presets {
-    ($($id:literal, $name:literal, $mode:literal, $cooler:expr, $flash:literal, $side:literal, $about:literal;)*) => {
-        &[$(Preset { id: $id, name: $name, mode: $mode, cooler: $cooler, flash: $flash, side: $side, about: $about }),*]
+    ($($id:literal, $name:literal, $mode:literal, $cooler:expr, $flash:literal, $side:literal, [$($color:literal),*], $about:literal;)*) => {
+        &[$(Preset { id: $id, name: $name, mode: $mode, cooler: $cooler, flash: $flash, side: $side, colors: &[$($color),*], about: $about }),*]
     };
 }
 
 pub const PRESETS: &[Preset] = presets![
-    "screen", "Screen Ambience", "sync", crate::frost::SCREEN_ITEM, false, true, "The colors of your screen on the strip, the PC, the cooler and the side monitors.";
-    "load", "PC Load & Heat", "load", crate::frost::LOAD_ITEM, false, false, "One reading, such as processor temperature, on the strip, the PC and the cooler at once.";
-    "storm", "Thunderstorm", "storm", "ivy:ripples", true, false, "Dark clouds, and lightning that hits the strip, the PC and the cooler at once.";
-    "rain", "Rainy Night", "rain", "ivy:ripples", false, false, "Drops running down, and rings on water on the cooler.";
-    "fire", "Fireplace", "fire", "ivy:fire", false, false, "Warm flames everywhere.";
-    "snow", "Snowfall", "snow", "ivy:snow", false, false, "Flakes drifting down and settling.";
-    "aurora", "Northern Lights", "aurora", "ivy:aurora", false, false, "Slow curtains of green and violet.";
-    "ocean", "Ocean", "ocean", "ivy:water", false, false, "Rolling waves and sunlit water.";
-    "galaxy", "Galaxy", "galaxy", "ivy:galaxy", false, false, "Deep clouds of color drifting through space.";
-    "lava", "Lava Lamp", "lava", "ivy:lava", false, false, "Slow blobs that rise, sink and melt together.";
-    "ivy", "Ivy & Butterflies", "ivy", "ivy:ivy", false, false, "Vines and butterflies.";
-    "fireworks", "Fireworks", "fireworks", "ivy:kaleido", true, false, "Rockets and bursts; the cooler lights up with every one.";
-    "party", "Party", "dance", "ivy:pulse", true, false, "Colors that jump with your music.";
+    "screen", "Screen Ambience", "sync", crate::frost::SCREEN_ITEM, false, true, [], "The colors of your screen on the strip, the PC, the cooler and the side monitors.";
+    "load", "PC Load & Heat", "load", crate::frost::LOAD_ITEM, false, false, [], "One reading, such as processor temperature, on the strip, the PC and the cooler at once.";
+    "storm", "Thunderstorm", "storm", "ivy:ripples", true, false, [], "Dark clouds, and lightning that hits the strip, the PC and the cooler at once.";
+    "rain", "Rainy Night", "rain", "ivy:ripples", false, false, [], "Drops running down, and rings on water on the cooler.";
+    "fire", "Fireplace", "fire", "ivy:fire", false, false, [], "Warm flames everywhere.";
+    "snow", "Snowfall", "snow", "ivy:snow", false, false, [], "Flakes drifting down and settling.";
+    "aurora", "Northern Lights", "aurora", "ivy:aurora", false, false, [], "Slow curtains of green and violet.";
+    "ocean", "Ocean", "ocean", "ivy:water", false, false, [], "Rolling waves and sunlit water.";
+    "galaxy", "Galaxy", "galaxy", "ivy:galaxy", false, false, [], "Deep clouds of color drifting through space.";
+    "lava", "Lava Lamp", "lava", "ivy:lava", false, false, [], "Slow blobs that rise, sink and melt together.";
+    "ivy", "Ivy & Butterflies", "ivy", "ivy:ivy", false, false, [], "Vines and butterflies.";
+    "fireworks", "Fireworks", "fireworks", "ivy:kaleido", true, false, [], "Rockets and bursts; the cooler lights up with every one.";
+    "party", "Party", "dance", "ivy:pulse", true, false, [], "Colors that jump with your music.";
+    "spin", "Spin", "spin", crate::frost::SPIN_ITEM, false, false, [], "One light in your color, turning in every fan, on the cooler and round the screen.";
+    "stars", "Starry Night", "stars", "ivy:orbits", false, false, [], "Twinkling stars, now and then a shooting one.";
+    "fireflies", "Firefly Night", "fireflies", "ivy:claude-ivy", false, false, [], "A few soft lights wandering between the leaves.";
+    "warp", "Hyperspace", "comet", "ivy:warp", false, false, ["#ffffff", "#8fc0ff", "#2f6bff"], "White and blue streaks shooting past.";
+    "hole", "Black Hole", "galaxy", "ivy:blackhole", false, false, ["#0a0002", "#ff5a00", "#ffb347", "#5a1200"], "Glowing orange dust circling the dark.";
+    "ice", "Deep Freeze", "aurora", "ivy:frost", false, false, ["#dff8ff", "#6fd8ff", "#2f7bff", "#b9ecff"], "Pale blue light moving slowly through ice.";
+    "code", "Code Rain", "rain", "ivy:code", false, false, ["#00ff66", "#00a844", "#b6ffce"], "Green drops running down like lines of code.";
+    "reactor", "Reactor", "breathe", "ivy:reactor", false, false, ["#00e5ff", "#0057ff"], "A blue core that breathes.";
+    "neon", "Neon City", "neon", "ivy:synth", false, false, [], "Pink and blue signs with a bad connection.";
+    "sunset", "Sunset", "drift", "ivy:liquid", false, false, ["#ff6a2b", "#c0136e"], "Orange and pink melting into each other.";
+    "rainbow", "Rainbow", "rainbow", "ivy:tunnel", false, false, [], "All the colors, going round everything.";
+    "heart", "Heartbeat", "heart", "ivy:pulse", true, false, [], "Two red beats and a pause, felt everywhere.";
+    "sound", "Sound Mountains", "eq", "ivy:ridges", false, false, [], "Your music as colored towers: bass below, treble on top.";
 ];
 
 /// How things were before a preset was chosen.
@@ -61,6 +76,8 @@ pub struct Before {
     pub side_touched: bool,
     /// what the preset's own settings replaced
     pub extra: Tweaks,
+    /// the personal preset that was in use
+    pub mine: Option<usize>,
 }
 
 /// Settings a preset brings along, each named by where it sits in the settings file
@@ -156,9 +173,11 @@ pub fn apply(sh: &Shared, id: &str) {
         let running = active(c).is_some();
         // The last preset's settings go first, so they do not carry over.
         release(c);
+        // A personal preset in use keeps its look and is picked up again afterwards.
+        let mine = crate::mine::leave(c);
         // Going from one preset to the next keeps what was there before the first.
         if !running || c.sync.before.is_none() {
-            c.sync.before = Some(Before { mode: c.mode.clone(), on: c.on, glow_on: c.glow.on, together: c.glow.together, cooler_on: c.frost.on, cooler_item: c.frost.item.clone(), side_called, side_dismissed, ..Default::default() });
+            c.sync.before = Some(Before { mode: c.mode.clone(), on: c.on, glow_on: c.glow.on, together: c.glow.together, cooler_on: c.frost.on, cooler_item: c.frost.item.clone(), side_called, side_dismissed, mine, ..Default::default() });
         }
         c.sync.preset = p.id.into();
         c.mode = p.mode.into();
@@ -169,6 +188,11 @@ pub fn apply(sh: &Shared, id: &str) {
         c.frost.item = p.cooler.into();
         let mut glow_along = p.side.then_some(true);
         let mut own = c.sync.tweaks.get(p.id).cloned().unwrap_or_default();
+        if !p.colors.is_empty() {
+            let mut fx = crate::config::ModeCfg::default();
+            fx.colors = p.colors.iter().map(|c| c.to_string()).collect();
+            own.entry(format!("/modes/{}", p.mode)).or_insert_with(|| json!(fx));
+        }
         if p.id == "load" {
             one_reading(c, &mut own);
         }
@@ -269,6 +293,9 @@ pub fn stop(sh: &Shared) {
             c.glow.together = b.together;
             c.frost.on = b.cooler_on;
             c.frost.item = b.cooler_item;
+            if let Some(i) = b.mine {
+                crate::mine::back_to(c, i);
+            }
         }
         c.sync.preset.clear();
     });
@@ -282,7 +309,7 @@ mod tests {
     fn every_preset_uses_things_that_exist() {
         for p in PRESETS {
             assert!(crate::modes::def(p.mode).is_some_and(|d| !crate::modes::on_chip(d.id)), "{}: effect", p.id);
-            assert!(p.cooler == crate::frost::SCREEN_ITEM || p.cooler == crate::frost::LOAD_ITEM || crate::loops::LOOPS.iter().any(|l| p.cooler == format!("ivy:{}", l.id)), "{}: cooler", p.id);
+            assert!(p.cooler == crate::frost::SCREEN_ITEM || p.cooler == crate::frost::LOAD_ITEM || p.cooler == crate::frost::SPIN_ITEM || crate::loops::LOOPS.iter().any(|l| p.cooler == format!("ivy:{}", l.id)), "{}: cooler", p.id);
         }
     }
 
@@ -347,6 +374,21 @@ mod tests {
         edit(&sh, "fire", "/brightness", json!(30));
         stop(&sh);
         assert_eq!(settings(&sh), start);
+    }
+
+    #[test]
+    fn a_palette_comes_and_goes_with_its_preset() {
+        let sh = Shared::default();
+        let colors = |mode: &str| sh.cfg.lock().unwrap().modes.get(mode).map(|m| m.colors.clone()).unwrap_or_default();
+        apply(&sh, "ice");
+        assert_eq!(colors("aurora")[0], "#dff8ff");
+        apply(&sh, "aurora");
+        assert!(colors("aurora").is_empty(), "Northern Lights stays green and violet");
+        edit(&sh, "ice", "/modes/aurora", json!({ "vals": {}, "colors": ["#123456"] }));
+        apply(&sh, "ice");
+        assert_eq!(colors("aurora"), ["#123456"]);
+        stop(&sh);
+        assert!(colors("aurora").is_empty());
     }
 
     #[test]

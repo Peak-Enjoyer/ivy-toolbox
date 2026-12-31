@@ -229,6 +229,40 @@ pub fn heat_picture(colors: &[C]) -> Img {
     Img { w: n, h: n, px }
 }
 
+/// The light of "Spin" on the cooler: one ring, turning in step with the fans.
+pub const SPIN_ITEM: &str = "screen:spin";
+/// Places around that ring. Their colors run into each other, so none can be seen.
+pub const SPIN_PLACES: usize = 72;
+
+pub fn spin_picture(ring: &[C]) -> Img {
+    // Where every dot of the screen looks on the ring, and how much of its light it gets.
+    static SPOTS: std::sync::OnceLock<Vec<(f32, f32)>> = std::sync::OnceLock::new();
+    let n = SIDE;
+    let spots = SPOTS.get_or_init(|| {
+        let mid = n as f32 / 2.0;
+        (0..n * n)
+            .map(|k| {
+                let (x, y) = ((k % n) as f32 + 0.5 - mid, (k / n) as f32 + 0.5 - mid);
+                let r = x.hypot(y) / mid;
+                // Clockwise from the top, like a clock.
+                let turn = (x.atan2(-y) / std::f32::consts::TAU).rem_euclid(1.0);
+                let glow = if r < 0.8 { 0.34 * (r / 0.8).powi(3) } else { 0.34 * (1.0 - (r - 0.8) / 0.5).max(0.0) };
+                (turn, crate::color::bump(r - 0.8, 0.15).max(glow))
+            })
+            .collect()
+    });
+    let mut px = vec![0u8; n * n * 3];
+    if !ring.is_empty() {
+        for (p, &(turn, light)) in px.chunks_exact_mut(3).zip(spots) {
+            let at = turn * ring.len() as f32;
+            let (i, k) = (at as usize % ring.len(), at.fract());
+            let col = ring[i] * (1.0 - k) + ring[(i + 1) % ring.len()] * k;
+            p.copy_from_slice(&(col * light).clamp().bytes());
+        }
+    }
+    Img { w: n, h: n, px }
+}
+
 /// The numbers that go with the gauges, after what IVY Light was told to show on each side.
 pub fn load_overlay(c: &Config) -> OverlayCfg {
     let m = c.modes.get("load").cloned().unwrap_or_default();
@@ -262,6 +296,7 @@ pub fn library() -> Vec<Entry> {
     v.insert(0, Entry { id: SCREEN_ITEM.into(), name: "Screen Ambience".into(), group: "IVY Loops", still: false });
     v.insert(1, Entry { id: LOAD_ITEM.into(), name: "PC Load & Heat".into(), group: "IVY Loops", still: false });
     v.insert(2, Entry { id: HEAT_ITEM.into(), name: "PC Load & Heat 2".into(), group: "IVY Loops", still: false });
+    v.insert(3, Entry { id: SPIN_ITEM.into(), name: "Spin".into(), group: "IVY Loops", still: false });
     let mut mine: Vec<Entry> = vec![];
     for f in std::fs::read_dir(mine_dir()).into_iter().flatten().flatten().map(|f| f.path()) {
         let ext = f.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
@@ -630,10 +665,11 @@ pub fn run(sh: Arc<Shared>) {
         sh.frost_on.store(dev.is_some(), Relaxed);
         let view = sh.frost_view.load(Relaxed) && sh.window_open.load(Relaxed);
         // Showing the screen: the engine has to look at it for us.
-        let (live, gauges, level) = (cfg.item == SCREEN_ITEM, cfg.item == LOAD_ITEM, cfg.item == HEAT_ITEM);
+        let (live, gauges, level, spin) = (cfg.item == SCREEN_ITEM, cfg.item == LOAD_ITEM, cfg.item == HEAT_ITEM, cfg.item == SPIN_ITEM);
         sh.frost_live.store(live && (dev.is_some() || view), Relaxed);
         sh.frost_gauges.store(gauges && (dev.is_some() || view), Relaxed);
         sh.frost_level.store(level && (dev.is_some() || view), Relaxed);
+        sh.frost_spin.store(spin && (dev.is_some() || view), Relaxed);
         if dev.is_none() && !view {
             last = Instant::now();
             std::thread::sleep(Duration::from_millis(150));
@@ -643,7 +679,7 @@ pub fn run(sh: Arc<Shared>) {
         // ---- the picture
         let look = cfg.looks.get(&cfg.item).cloned().unwrap_or_default();
         let want = (cfg.item.clone(), look.ends.clone());
-        if (live || gauges || level) && want != have {
+        if (live || gauges || level || spin) && want != have {
             (have, waiting) = (want.clone(), None);
             (play, stream_next) = (Play::Still(Img::default()), None);
             lit_grid.clear();
@@ -718,12 +754,12 @@ pub fn run(sh: Arc<Shared>) {
             }
         }
 
-        if live || gauges || level {
+        if live || gauges || level || spin {
             let grid = sh.frost_screen.lock().unwrap().clone();
             // Only when there is something to see, not for the last tiny steps of a fade.
             let moved = grid.len() != lit_grid.len() || grid.iter().zip(&lit_grid).any(|(a, b)| (a.0 - b.0).abs().max((a.1 - b.1).abs()).max((a.2 - b.2).abs()) > 0.002);
             if moved || fresh {
-                img = if live { blow_up(&grid) } else if gauges { gauge_picture(&grid) } else { heat_picture(&grid) };
+                img = if live { blow_up(&grid) } else if gauges { gauge_picture(&grid) } else if spin { spin_picture(&grid) } else { heat_picture(&grid) };
                 lit_grid = grid;
                 new = true;
             }

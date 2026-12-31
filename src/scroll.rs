@@ -11,7 +11,7 @@ use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::System::Threading::{GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -115,13 +115,23 @@ pub fn start(bright: impl Fn(i32) + Send + 'static) {
         .spawn(move || unsafe {
             let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             let inst = GetModuleHandleW(None).unwrap_or_default();
-            if SetWindowsHookExW(WH_MOUSE_LL, Some(hook), Some(inst.into()), 0).is_err() {
-                return;
-            }
+            // Every move of the mouse passes through here, so nothing may hold it up.
+            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+            let listen = || SetWindowsHookExW(WH_MOUSE_LL, Some(hook), Some(inst.into()), 0);
+            let mut ear = listen().ok();
+            // Windows drops a listener without a word if the PC was too busy to let it answer.
+            SetTimer(None, 0, 60_000, None);
             let (mut volume, mut light) = (0, 0);
             let mut m = MSG::default();
             while GetMessageW(&mut m, None, 0, 0).as_bool() {
                 match m.message {
+                    WM_TIMER => {
+                        if let Ok(new) = listen() {
+                            if let Some(old) = ear.replace(new) {
+                                let _ = UnhookWindowsHookEx(old);
+                            }
+                        }
+                    }
                     TURN_BRIGHT => {
                         let n = notches(&mut light, m.lParam.0 as i32);
                         if n != 0 {

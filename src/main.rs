@@ -7,7 +7,7 @@ use ivy::modes::{self, Kind, MODES};
 use ivy::{bright, glow, gpu, heat, presets, ram, scroll, side};
 use ivy::strip::Strip;
 use ivy::sys::{self, News};
-use ivy::{audio, capture, frost, icon, media, overlay};
+use ivy::{audio, capture, frost, icon, media, mine, overlay};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex};
@@ -247,6 +247,10 @@ const HEAT_CARD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320" 
 <defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#00e05a"/><stop offset=".5" stop-color="#ffc800"/><stop offset="1" stop-color="#ff1a2e"/></linearGradient></defs>
 <rect width="320" height="320" fill="url(#g)"/></svg>"##;
 
+/// A ring with a light running round it: the card of the cooler's Spin.
+const SPIN_CARD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320"><rect width="320" height="320" fill="#050608"/>
+<g fill="none" stroke="#1c5cff" stroke-width="30" stroke-linecap="round"><circle cx="160" cy="160" r="112" stroke-opacity=".12"/><path d="M160 272A112 112 0 0 1 63 104" stroke-opacity=".3"/><path d="M63 216A112 112 0 0 1 104 63" stroke-opacity=".55"/><path d="M63 104A112 112 0 0 1 216 63"/></g><circle cx="216" cy="63" r="15" fill="#cfe0ff"/></svg>"##;
+
 /// The two gauges and numbers: the card of the cooler's PC Load & Heat.
 const LOAD_CARD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320">
 <defs><linearGradient id="g" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#00e0a0"/><stop offset=".55" stop-color="#ffc400"/><stop offset="1" stop-color="#ff1f3d"/></linearGradient></defs>
@@ -284,10 +288,11 @@ fn serve(r: wry::http::Request<Vec<u8>>) -> wry::http::Response<std::borrow::Cow
     let name = String::from_utf8_lossy(&name).to_string();
     let Some((what, id)) = name.split_once('/') else { return none() };
     // The live screen has no file, so its card in the library is drawn here.
-    if what == "thumb" && (id == frost::SCREEN_ITEM || id == frost::LOAD_ITEM || id == frost::HEAT_ITEM) {
+    if what == "thumb" && (id == frost::SCREEN_ITEM || id == frost::LOAD_ITEM || id == frost::HEAT_ITEM || id == frost::SPIN_ITEM) {
         let card = match id {
             frost::LOAD_ITEM => LOAD_CARD,
             frost::HEAT_ITEM => HEAT_CARD,
+            frost::SPIN_ITEM => SPIN_CARD,
             _ => SCREEN_CARD,
         };
         return wry::http::Response::builder().header("Content-Type", "image/svg+xml").header("Access-Control-Allow-Origin", "*").body(std::borrow::Cow::from(card.as_bytes())).unwrap();
@@ -512,7 +517,7 @@ impl App {
         let s = self.strip.state.lock().unwrap().clone();
         json!({ "connected": s.connected, "lamps": s.lamps, "button": s.button, "firmware": s.firmware, "fps": s.fps.round(),
             "other": self.sh.other_app.load(Relaxed), "error": *self.cap_error.lock().unwrap(),
-            "side": self.sh.side_showing.load(Relaxed), "away": self.sh.side_dismissed.load(Relaxed), "key_ok": sys::SIDE_KEY_OK.load(Relaxed),
+            "side": self.sh.side_showing.load(Relaxed), "away": self.sh.side_dismissed.load(Relaxed), "key_ok": sys::SIDE_KEY_OK.load(Relaxed), "main_key_ok": sys::MAIN_KEY_OK.load(Relaxed),
             "heat": heat::installed(), "temp": *self.sh.temp.lock().unwrap(),
             "gpu": *self.sh.gpu.lock().unwrap(), "load": if self.sh.cfg.lock().unwrap().mode == "load" { let (c, m) = *self.sh.cpu_mem.lock().unwrap(); json!([(c * 100.0).round(), (m * 100.0).round()]) } else { json!(null) },
             "pc": self.pc_state(),
@@ -563,11 +568,14 @@ impl App {
                 json!({ "name": d.name, "primary": d.primary, "x": d.rect.left, "y": d.rect.top, "w": w, "h": h, "label": format!("{}: {w} × {h}{}", i + 1, if d.primary { ", main" } else { "" }) })
             })
             .collect();
-        let v = json!({ "presets_sync": presets::PRESETS, "screens": bright::monitors(), "cfg": c,"modes": list, "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
+        let mine = mine::summary(&c);
+        // The window needs the names and little pictures, not all that each place keeps.
+        let c = Config { mine: Default::default(), ..c };
+        let v = json!({ "presets_sync": presets::PRESETS, "screens": bright::monitors(), "mine": mine, "cfg": c, "modes": list, "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
             "theirs": sys::run_entry(sys::THEIRS).is_some(), "strip": self.strip_state(), "view": self.view, "library": frost::library(), "frames": frost::frames(),
             "presets": overlay::PRESETS.iter().map(|p| json!({ "id": p.0, "name": p.1, "items": overlay::preset(p.0) })).collect::<Vec<_>>(),
             "fonts": overlay::FONTS.iter().map(|f| json!([f.0, f.1])).collect::<Vec<_>>(), "cool": self.cool_state(),
-            "spots": c.glow.parts.iter().map(glow::spots).collect::<Vec<_>>(), "rgb_auto": sys::run_entry(sys::SIGNALRGB).is_some(),
+            "spots": c.glow.parts.iter().map(glow::spots).collect::<Vec<_>>(), "rings": c.glow.parts.iter().map(glow::circle).collect::<Vec<_>>(), "rgb_auto": sys::run_entry(sys::SIGNALRGB).is_some(),
             "gauge": { "vals": (["cgreen", "cred", "ggreen", "gred", "mgreen", "mred"].iter().map(|k| (k.to_string(), glow::gauge_point(&c, k))).collect::<std::collections::HashMap<_, _>>()),
                 "colors": glow::gauge_scale(&c).iter().map(|c| c.hex()).collect::<Vec<_>>() } });
         self.js("state", &v);
@@ -675,7 +683,8 @@ impl App {
             }),
             News::Key(5) => {
                 side::toggle(&self.sh);
-                return;
+                // The window shows the switch, and the menu when it is on.
+                self.make_tray();
             }
             News::Key(6) => {
                 glow::toggle_ambience(&self.sh);
@@ -824,6 +833,21 @@ impl App {
                 }
                 self.push();
             }
+            "mine" => {
+                let i = m["i"].as_u64().unwrap_or(u64::MAX) as usize;
+                match m["do"].as_str().unwrap_or("") {
+                    "load" => mine::load(&sh, i),
+                    "save" => mine::save(&sh, i),
+                    "delete" => mine::delete(&sh, i),
+                    "rename" => mine::rename(&sh, i, &text("name")),
+                    "done" => mine::done(&sh),
+                    "back" => mine::back(&sh),
+                    _ => return,
+                }
+                self.strip.take_back();
+                self.make_tray();
+                self.push();
+            }
             "glow_key" => {
                 let v = text("v");
                 if sys::parse_key(&v).is_some() {
@@ -898,6 +922,7 @@ impl App {
                     if c.frost.item == id {
                         c.frost.item = "ivy:ivy".into();
                     }
+                    mine::forget_item(c, &id, "ivy:ivy");
                 });
                 self.push();
             }
