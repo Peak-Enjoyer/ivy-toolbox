@@ -413,6 +413,16 @@ mod tests {
         assert_eq!(macro_button(3, Run::UntilAgain), [0x90, 0x43, 0]);
         assert_eq!(macro_button(3, Run::Times(5)), [0x90, 0x23, 5]);
     }
+    /// Asks the real mouse for its battery, which changes nothing in it:
+    /// `cargo test --lib -- --ignored --nocapture real_mouse`
+    #[test]
+    #[ignore]
+    fn real_mouse() {
+        let mut m = Mouse::connect().expect("the receiver is not plugged in");
+        println!("status: {:?}", m.status());
+        let ear = find(|c| c.UsagePage == 1 && c.InputReportByteLength as usize == SIZE);
+        println!("DPI news channel: {}", ear.and_then(|p| open(&p, GENERIC_READ.0)).is_some());
+    }
     #[test]
     fn answers() {
         // As the user's mouse answered.

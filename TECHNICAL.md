@@ -9,6 +9,7 @@ One program with these parts:
   (USB `87AD:70DB`, calls itself `SSCRM-V2`, model 32).
 - **IVY Glow** replaces SignalRGB for the RGB lights inside the PC.
 - **IVY Halo** replaces the phone app HappyLighting for the LED strip on the walls (Bluetooth, `QHM-9A1C`).
+- **IVY Gear** (IVY Mouse) replaces "Inphic IN9 GM.exe" for the Inphic IN9 mouse (USB `248A:5B2F`).
 
 - `app/IVY Toolbox.exe` is the program. Its settings are in `app/data/config.json`,
   files added to IVY Frost in `app/data/frost/`.
@@ -118,6 +119,52 @@ No brightness command is known, so the color is scaled. **The strip is not addre
   default) lets red and green mix and shows blue alone, so there it is right or dark, and dips to dark in between. Each
   of the three can be set to mix, alone or never.
 - A sync preset can carry `/screen/level` (IVY Bright).
+
+## IVY Gear: the mouse
+
+Inphic IN9, sensor PixArt PMW3325, receiver USB `248A:5B2F`. All of this was read out of the code of its original program
+(nothing guessed, no code copied). Its firmware commands and the channel `FFEF` (MI_02) are left alone.
+
+Channel: HID feature report `0C`, 33 bytes, usage `FF00:0001` on MI_01. A message is `0C 01 command 00 counter` and then:
+
+| Command | Contents |
+| --- | --- |
+| `04` button | `01 04 place b0 b1 b2`; places: left 0, right 1, wheel 2, **back 3, forward 4**, DPI 5 |
+| `05` DPI | `01 12`, (stage in use + 1) * 16 + number of stages, on/off bits, then per stage the number of the step, 2 bytes, low first. Steps are the 59 values in `mouse.rs` times 50, counted from 1. The stage in use is counted among the ones that are on |
+| `06` DPI colors | `01 18`, 8 x R G B |
+| `07` polling | `01 01`, 8 / 4 / 2 / 1 for 125 / 250 / 500 / 1000 Hz |
+| `08` light | `01`, length, mode, (brightness 1-4) * 16 + (speed 1-3), then colors or direction. Modes: 0 off, 1 streaming, 2 breathing (count, colors), 3 steady, 4 neon, 5 snake, 6 color bands (7 colors), 7 flicker (2), 8 stars, 9 wave |
+| `09` lift-off | `01 02`, 1 or 2 mm |
+| `0A` debounce | `01 01`, ms, even, 0 to 30 |
+| `0B` sleep | `01 02`, minutes, light off while moving |
+| `0C` wake by moving | `01 01`, 0 or 1 |
+| `0E` macro | part * 16 + number of parts, length + 1, slot from 1, 25 bytes. Three bytes a step: kind (`30` key, `20` Ctrl/Shift/Alt/Win as a bit, `10` mouse button as a bit) + `80` when let go + top 4 bits of the pause, pause in ms, code |
+| `0F` factory settings | `01 01 FF` |
+| `20` status | nothing. Read the report back after 10 ms: byte 15 sensor, 18 battery %, 19 charging (1) or full (2); byte 6 is 0 when the mouse does not answer |
+
+What a button does, three bytes: `10 bit 00` clicks (1 left, 2 right, 4 middle, 8 back, 16 forward), `30 pause times` rapid fire
+(0 times = while held; triple click is `30 32 03`), `40 01/02/03` DPI round / up / down, `50 n` DPI (n + 1) * 100 while held,
+`70 modifiers key` a shortcut in USB numbers, `80 low high` a media key by its consumer usage, `90 kind*16+slot times` a macro
+(kind 1 while held, 4 until pressed again, 2 a number of times), `00 00 00` nothing.
+
+The mouse tells by itself when its DPI button was pressed: input report `05 06 .. polling stage` on usage `0001:0000`.
+Nothing reads the settings back, so `app/data/mouse.json` remembers what was sent, and only what differs is sent. Each
+message is followed by 60 ms of rest, as in the original.
+
+- `src/mouse.rs`: the bytes above. `src/gear.rs`: settings, profiles, actions, macros, when to send. `src/keys.rs`: keys by place.
+- What the mouse can do alone is kept in it. A button that needs the program (double press, hold, open, Toolbox actions,
+  long macros) sends one of four media keys: mail `018A`, media player `0183`, My Computer `0194`, calculator `0192`, one for each
+  of the wheel, forward, back and DPI buttons. `sys.rs` takes these four with RegisterHotKey, only while a button uses them.
+  So there is no keyboard hook and no new mouse hook, and no added delay for clicks.
+- `Profile::tidy` and `plan` make sure one button is always a plain left click, whatever the settings file says.
+- Before anything is sent: the original program must be closed and the mouse awake (status). Changes wait until they have
+  been still for a second; a light that follows IVY Light, IVY Glow or IVY Halo changes at most every 5 seconds.
+- Macros are in `app/data/macros.json`, which Git ignores, because people record passwords. The recorder is part of the
+  page and hears only what is typed into the window between Record and Stop.
+- `cargo test --lib -- --ignored --nocapture real_mouse` asks the real mouse for its battery; `-- --ignored carriers` presses the
+  four media keys; `IVY_SAMPLE=file cargo test --lib -- --ignored sample` writes what the page gets.
+
+The keyboard (CIY X79, over its cable `258A:0049`) has been looked into but not built yet.
 
 ## IVY Frost
 

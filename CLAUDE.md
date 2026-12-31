@@ -1,6 +1,6 @@
 # IVY Toolbox
 
-Windows program (Rust) with seven apps: IVY Light, Side Monitors, IVY Frost, IVY Glow, IVY Halo, IVY Bright and IVY Volume. `TECHNICAL.md` has the technical notes, `README.md` is the front page on GitHub, `README.txt` the full guide.
+Windows program (Rust) with eight apps: IVY Light, Side Monitors, IVY Frost, IVY Glow, IVY Halo, IVY Bright, IVY Volume and IVY Gear (IVY Mouse; IVY Keyboard is planned). `TECHNICAL.md` has the technical notes, `README.md` is the front page on GitHub, `README.txt` the full guide.
 
 ## Backup rules (set by the user, always follow them)
 
@@ -15,5 +15,6 @@ Windows program (Rust) with seven apps: IVY Light, Side Monitors, IVY Frost, IVY
 
 - This is the main copy. After every change run `tools/sync-apps.ps1`. It copies the source to `ivy_light_app`, `ivy_side_monitors` and `ivy_frost` next to this folder. Then commit and push all four, and release a new version in all four.
 - Never upload `app/media/trcc` (artwork by Thermalright) or `app/data/web` (browser cache with login databases). `.gitignore` keeps them out.
+- Never send the mouse or keyboard a command that is not in `TECHNICAL.md`, and never a firmware command. Never write to them for animations.
 - Release zips hold the two programs, `media/ivy` and `README.txt`, never `data`.
 - The installed program runs from `app/`. Do not move this folder: the desktop shortcut and the start with Windows point at it. Tell the user before closing the program.

@@ -7,7 +7,7 @@ Version 3.5.0
 WHAT IT IS
 ----------
 
-One program for the lights and screens of the PC, with seven apps in it:
+One program for the lights, screens and mouse of the PC, with eight apps in it:
 
   IVY Light       light modes for the LED strip behind the main monitor
   Side Monitors   the other monitors glow in the colors of the main one
@@ -21,8 +21,23 @@ One program for the lights and screens of the PC, with seven apps in it:
                   app such as Brightness Control
   IVY Volume      the mouse wheel at the bottom of any monitor turns the
                   volume, in place of Volume Scroller
+  IVY Gear        your mouse (IVY Mouse): buttons, DPI, macros, profiles and
+                  light, in place of the program that came with it
 
 The Sync Presets tab sets the strip, the PC and the cooler screen together.
+
+
+NEW IN 3.6
+----------
+
+  - IVY Gear with IVY Mouse, for the Inphic IN9: every button, up to six
+    DPI stages with a color each, polling rate, lift-off, debounce, sleep,
+    battery, light, macros and profiles. It takes over your settings from
+    the original program.
+  - A button can do three things: press, press twice, hold.
+  - Buttons can also open programs and websites, start a sync preset,
+    change the brightness or switch the lights.
+  - Sync presets and My presets can bring a light for the mouse.
 
 
 NEW IN 3.5
@@ -133,6 +148,9 @@ WHAT YOU NEED FIRST
   - IVY Halo: Bluetooth in the PC, and a strip that works with HappyLighting.
     Made and tested with one whose Bluetooth name is QHM-9A1C.
 
+  - IVY Gear: the Inphic IN9 mouse with its wireless receiver plugged in
+    (USB 248A:5B2F). Other mice are left alone.
+
 You can use one app without having the hardware of the others.
 
 
@@ -147,7 +165,8 @@ HOW TO INSTALL
      because it is home-made and not signed.
   4. Close SyncLight, TRCC and SignalRGB, the programs it replaces. Two
      programs cannot drive the same lights. Close Volume Scroller and
-     Brightness Control too, or remove them.
+     Brightness Control too, or remove them. The same goes for the
+     "Inphic IN9 Gaming Mouse" program once IVY Mouse has taken over.
 
 Your settings are kept in the folder app\data (in the zip: data), next to
 the program.
@@ -209,6 +228,41 @@ HOW TO USE IT
   alone: white becomes yellow, purple blue, cyan green. If your strip has
   other damage, open "Repair the strip" and set red, green and blue to
   Mixes, Alone or Never. If it has none, switch Repair mode off.
+
+  IVY Gear, the first time: open it and press "Start with my settings".
+  That copies buttons, DPI and light from the mouse's original program.
+  Before that, nothing is sent to the mouse. Afterwards keep the original
+  program closed; if it is open, IVY Mouse waits and says so.
+
+  What you change goes into the mouse about a second later and stays there,
+  also after a restart, without the receiver or on another PC. If the mouse
+  sleeps, move it. The mouse cannot be asked for its settings, so a change
+  made with another program does not show up here. "Write everything into
+  the mouse again" (under Profiles) puts it right.
+
+  Buttons marked "Toolbox" only work while IVY Toolbox runs: everything
+  with "press twice" or "hold", opening things, and the Toolbox's own
+  actions. "Pause marked actions" switches them off for a game. When IVY
+  Toolbox is closed, such a button opens the calculator, mail, media
+  player or File Explorer instead. Left and right click always work in
+  the mouse itself, and one button always stays the left click.
+
+  Games: macros, rapid fire and keys pressed by a program can be against
+  the rules of online games. Use them offline, or pause them.
+
+  Macros: press Record, then type and click in the box. Only then, and only
+  in this window, are keys recorded. Up to 125 steps fit into the mouse;
+  longer macros are played by IVY Toolbox. Macros are kept in
+  data\macros.json on this PC and are not part of the backup on GitHub.
+
+  Light: the mouse can take the main color of IVY Light, IVY Glow or IVY
+  Halo. It changes when you switch, not live with the picture, because
+  every change is written into the mouse.
+
+  Left out of the original program: the Windows sliders for pointer speed,
+  double-click and scrolling (they are in Windows' own settings), the
+  language switch, moving the pointer in macros, and "Switch effect" and
+  "Switch polling rate" as button actions.
 
   Sync Presets: click a card to start it. "Edit" on a card changes its
   settings for all four apps; they are remembered for that preset only.

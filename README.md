@@ -1,10 +1,10 @@
 # IVY Toolbox
 
-One Windows program for the lights and screens of the PC and the room, in place of SyncLight, TRCC, SignalRGB, HappyLighting, a brightness app and a volume scroller.
+One Windows program for the lights, screens and mouse of the PC and the lights of the room, in place of SyncLight, TRCC, SignalRGB, HappyLighting, a brightness app, a volume scroller and the program of the mouse.
 
 **[Download the newest version](../../releases/latest)** · [Full guide](README.txt) · [Technical notes](TECHNICAL.md)
 
-## The seven apps
+## The eight apps
 
 | App | What it does |
 | --- | --- |
@@ -15,6 +15,7 @@ One Windows program for the lights and screens of the PC and the room, in place 
 | **IVY Halo** | The LED strip in the room, over Bluetooth, with a repair mode for damaged strips |
 | **IVY Bright** | One brightness for all monitors |
 | **IVY Volume** | The mouse wheel at the bottom of a monitor turns the volume |
+| **IVY Gear** | The mouse (IVY Mouse): buttons, DPI, macros, profiles, battery and light |
 
 **Sync Presets** set the light strip, the PC, the cooler screen and the side monitors together with one click. IVY Halo stands on its own.
 
@@ -30,6 +31,7 @@ One Windows program for the lights and screens of the PC and the room, in place 
 | IVY Frost | Thermalright Frozen Warframe Pro 360 with its 320 x 320 screen |
 | IVY Glow | a Gigabyte mainboard with RGB Fusion 2; memory lights also need the free PawnIO driver |
 | IVY Halo | Bluetooth in the PC and a strip that works with HappyLighting (`QHM-9A1C`) |
+| IVY Gear | the Inphic IN9 mouse with its wireless receiver (USB `248A:5B2F`) |
 
 ## Install
 
