@@ -120,11 +120,13 @@ fn part(id: &str, name: &str, kind: &str, channel: &str, count: usize, x: f32, y
 
 pub fn default_parts() -> Vec<Part> {
     vec![
-        part("h1", "Header 1", "strip", "header1", fusion::HEADER_LEDS, 0.5, 0.1, 0.62, 0.0),
-        part("h2", "Header 2", "strip", "header2", fusion::HEADER_LEDS, 0.5, 0.9, 0.62, 0.0),
-        part("board", "Motherboard", "board", "board", fusion::ZONES, 0.3, 0.45, 0.16, 0.0),
-        part("ram1", "RAM stick 1", "ram", "ram1", 8, 0.63, 0.4, 0.22, 90.0),
-        part("ram2", "RAM stick 2", "ram", "ram2", 8, 0.69, 0.4, 0.22, 90.0),
+        // As found in this PC: the fans on header 1; the cooler and the graphics card on header 2.
+        part("fans", "Fans", "strip", "header1", fusion::HEADER_LEDS, 0.5, 0.1, 0.62, 0.0),
+        part("cooler", "Cooler", "pump", "header2", fusion::HEADER_LEDS, 0.36, 0.45, 0.17, 0.0),
+        part("gpu", "Graphics card", "gpu", "header2", fusion::HEADER_LEDS, 0.5, 0.78, 0.6, 0.0),
+        part("board", "Motherboard", "board", "board", fusion::ZONES, 0.16, 0.45, 0.14, 0.0),
+        part("ram1", "RAM 1", "ram", "ram1", 8, 0.63, 0.42, 0.22, 90.0),
+        part("ram2", "RAM 2", "ram", "ram2", 8, 0.72, 0.42, 0.22, 90.0),
     ]
 }
 
@@ -173,6 +175,11 @@ impl GlowCfg {
             p.speed = p.speed.map(|s| s.clamp(0.0, 100.0));
         }
     }
+}
+
+/// Two parts that hang on some of the same LEDs.
+pub fn shares(a: &Part, b: &Part) -> bool {
+    a.channel == b.channel && a.first < b.first + b.count && b.first < a.first + a.count
 }
 
 // ------------------------------------------------------------------ geometry
@@ -356,6 +363,7 @@ impl Glow {
             p.step(lay, inp, dt);
         }
         let ambience = c.glow.before.is_some();
+        let found = find.and_then(|id| c.glow.parts.iter().find(|p| p.id == id));
         let m = ease(self.master);
         for (k, p) in c.glow.parts.iter().enumerate() {
             let mut out = std::mem::take(&mut self.parts[k]);
@@ -388,12 +396,24 @@ impl Glow {
                 }
             }
             // "Find it": the part blinks white, so it can be told apart.
-            if let Some(id) = find {
+            if find.is_some() {
                 let white = if (self.t * 3.0) as u64 % 2 == 0 { 0.7 } else { 0.0 };
-                let v = if p.id == id { WHITE * white } else { BLACK };
+                let v = if found.is_some_and(|f| f.id == p.id || shares(f, p)) { WHITE * white } else { BLACK };
                 out.iter_mut().for_each(|a| *a = v);
             }
             self.parts[k] = out;
+        }
+        // Parts on the same wires can only show the same: the one that comes first decides.
+        for k in 1..c.glow.parts.len() {
+            let p = &c.glow.parts[k];
+            let (first, rest) = self.parts.split_at_mut(k);
+            for (o, theirs) in c.glow.parts[..k].iter().zip(first.iter()).rev().filter(|(o, _)| shares(o, p)) {
+                for (i, a) in rest[0].iter_mut().enumerate() {
+                    if let Some(col) = (p.first + i).checked_sub(o.first).and_then(|j| theirs.get(j)) {
+                        *a = *col;
+                    }
+                }
+            }
         }
     }
 
@@ -664,6 +684,25 @@ mod tests {
         assert!(w.header[0].iter().all(|x| *x == [0; 3]));
         let lit: Vec<usize> = (0..60).filter(|&i| w.header[1][i] != [0; 3]).collect();
         assert_eq!(lit, (10..15).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn parts_on_the_same_wires_show_the_same() {
+        let mut c = Config::default();
+        c.glow.parts = vec![
+            Part { id: "a".into(), channel: "header2".into(), count: 10, shows: "mem".into(), ..Default::default() },
+            Part { id: "b".into(), channel: "header2".into(), first: 4, count: 10, mode: "static".into(), colors: vec!["#00ff00".into()], ..Default::default() },
+        ];
+        let mut g = Glow::default();
+        g.tune(&c);
+        let lay = Layout::new(15, 41, 15, 0, true, 2.39);
+        for _ in 0..90 {
+            g.step(&c, &lay, &[], &Inputs { mem: 1.0, ..Default::default() }, 1.0 / 60.0, true, None);
+        }
+        assert_eq!(g.parts[0][4..], g.parts[1][..6]);
+        // Blinking one of them blinks what hangs on the same wires, and only that.
+        g.step(&c, &lay, &[], &Inputs::default(), 1.0 / 60.0, true, Some("b"));
+        assert_eq!(g.parts[0][4..], g.parts[1][..6]);
     }
 
     #[test]

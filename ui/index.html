@@ -39,7 +39,7 @@ body[data-view=side] #work { grid-row: 2 / -1; }
 body[data-view=side] #grid { padding-top: 22px; }
 
 /* ---- home */
-#home { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; padding: 26px 26px 30px; align-items: stretch; overflow-y: auto; }
+#home { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; padding: 26px 26px 30px; align-items: stretch; overflow-y: auto; }
 .tile { display: flex; flex-direction: column; padding: 0; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; min-height: 400px; }
 .tile:hover { border-color: #6a6d74; }
 .tile .see { flex: 1; position: relative; display: grid; place-items: center; background: var(--wall); overflow: hidden; }
@@ -99,7 +99,8 @@ body[data-view=side] #grid { padding-top: 22px; }
 .chips button[aria-pressed=true] { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
 #knobs h3 { font-size: 14px; font-weight: 600; margin: 20px 0 2px; }
 .off3 { opacity: .4; pointer-events: none; }
-@media (max-width: 1000px) { #frost { grid-template-columns: 250px minmax(0, 1fr) 276px; } #home { grid-template-columns: 1fr; } .tile { min-height: 300px; } }
+@media (max-width: 1150px) { #home { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tile { min-height: 340px; } .tile .pump { width: min(34%, 170px); } }
+@media (max-width: 1000px) { #frost { grid-template-columns: 250px minmax(0, 1fr) 276px; } .tile { min-height: 300px; } }
 
 /* ---- the wall with the monitor on it */
 #stage { position: relative; height: clamp(250px, 41vh, 400px); background: var(--wall); overflow: hidden; border-bottom: 1px solid var(--line); }
@@ -215,6 +216,32 @@ button.scr:hover { border-color: var(--text); }
 .pickone button:hover { border-color: #55585f; }
 .pickone button[aria-checked=true] { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
 
+/* ---- IVY Glow */
+#pc { display: none; grid-row: 2 / -1; min-height: 0; grid-template-columns: minmax(0, 1fr) 330px; }
+body[data-view=glow] #pc { display: grid; }
+body[data-view=glow] :is(#stage, #work) { display: none; }
+#pcmain { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--wall); }
+#pcstage { flex: 1; position: relative; min-height: 0; overflow: hidden; }
+#pcstage canvas { position: absolute; left: 0; top: 0; }
+#pchalo { filter: blur(18px) saturate(1.3); mix-blend-mode: screen; pointer-events: none; }
+#pcdraw { touch-action: none; cursor: pointer; }
+#pcmon { position: absolute; right: 14px; top: 14px; width: 176px; height: 92px; border: 0; background: none; padding: 0; }
+#pcmon canvas { position: absolute; inset: 0; }
+#pcchips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px 14px; border-top: 1px solid var(--line); background: var(--bg); }
+#pcchips button { background: var(--raise); border: 1px solid var(--line); border-radius: 8px; padding: 5px 11px; font-size: 13px; display: flex; align-items: center; gap: 7px; }
+#pcchips button:hover { border-color: #6a6d74; }
+#pcchips button[aria-pressed=true] { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
+#pcchips button.off { color: var(--faint); }
+#pcchips i { width: 9px; height: 9px; border-radius: 50%; background: #333; }
+#pcside { border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; padding: 14px 18px 28px; }
+#pcside h2 { font-size: 15px; font-weight: 600; }
+#pcside h3 { font-size: 14px; font-weight: 600; margin: 20px 0 6px; }
+#pcnote { display: none; align-items: center; gap: 12px; margin: 0 16px 10px; background: #101113; border: 1px solid #4a4433; border-radius: 12px; padding: 9px 10px 9px 16px; }
+#pcnote.show { display: flex; }
+#pcnote span { flex: 1; }
+.text { width: 100%; margin-top: 4px; background: var(--bg); border: 1px solid #3b3e44; border-radius: 8px; padding: 7px 9px; font-size: 14px; color: var(--text); }
+@media (max-width: 1000px) { #pc { grid-template-columns: minmax(0, 1fr) 280px; } #pcmon { display: none; } }
+
 /* ---- settings */
 #settings { display: none; grid-column: 1 / -1; overflow-y: auto; padding: 18px 24px 32px; }
 body.set #settings { display: block; }
@@ -236,6 +263,7 @@ body.set #left, body.set #side { display: none; }
   <button class="go" data-go="light">IVY Light</button>
   <button class="go" data-go="side">Side Monitors</button>
   <button class="go" data-go="frost">IVY Frost</button>
+  <button class="go" data-go="glow">IVY Glow</button>
   <span class="space"></span>
   <button id="gear" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg>Settings</button>
 </nav>
@@ -246,6 +274,16 @@ body.set #left, body.set #side { display: none; }
     <span class="words"><h2>Side Monitors</h2><p>Your other monitors carry on the colors of the game.</p><span class="state" id="hs2"><i class="dot"></i><span></span></span></span></button>
   <button class="tile" data-go="frost"><span class="see"><span class="pump"><img id="homecool" alt=""></span></span>
     <span class="words"><h2>IVY Frost</h2><p>Loops, pictures and live numbers on your water cooler.</p><span class="state" id="hs3"><i class="dot"></i><span></span></span></span></button>
+  <button class="tile" data-go="glow"><span class="see"><canvas id="homepc"></canvas></span>
+    <span class="words"><h2>IVY Glow</h2><p>The lights inside your PC: fans, cooler, graphics card, RAM.</p><span class="state" id="hs4"><i class="dot"></i><span></span></span></span></button>
+</section>
+<section id="pc">
+  <div id="pcmain">
+    <div id="pcstage"><canvas id="pchalo"></canvas><canvas id="pcdraw" aria-label="Your PC"></canvas><button id="pcmon" title="The monitor strip belongs to IVY Light"><canvas></canvas></button></div>
+    <div id="pcnote" role="alert"><span></span><button class="btn main"></button></div>
+    <div id="pcchips" role="tablist"></div>
+  </div>
+  <aside id="pcside"></aside>
 </section>
 <section id="frost">
   <div id="cool">
@@ -351,6 +389,7 @@ function go(v, quiet) {
   tab = v === "side" ? SIDE : lightTab;
   if (v === "light" || v === "side") { drawTabs(); drawGrid(); drawSide(); place(); drawTop(); }
   if (v === "frost") { drawShelves(); drawItems(); drawKnobs(); }
+  if (v === "glow") drawGlowPage();
   if (v === "home") drawHome();
 }
 for (const b of document.querySelectorAll("[data-go]")) b.addEventListener("click", () => go(b.dataset.go));
@@ -362,6 +401,7 @@ function drawHome() {
   say("#hs1", !c.on ? null : st.connected && !st.other, !c.on ? "Off" : st.other ? "SyncLight has the light" : st.connected ? mode(c.mode).name : "Light not found");
   say("#hs2", c.side.when === "off" && !st.side ? null : true, st.side ? "Glowing now" : c.side.when === "off" ? "Off" : "Ready for the next full-screen game");
   const k = coolWords(); say("#hs3", k[0], k[1]);
+  const g = pcWords(); say("#hs4", g[0], g[1]);
   const ds = S.displays, box = $("#homedesk"), l = Math.min(...ds.map(d => d.x)), t = Math.min(...ds.map(d => d.y)), r = Math.max(...ds.map(d => d.x + d.w)), b = Math.max(...ds.map(d => d.y + d.h));
   const see = box.parentElement, z = Math.min(see.clientWidth * .82 / (r - l), see.clientHeight * .78 / (b - t));
   box.style.width = (r - l) * z + "px"; box.style.height = (b - t) * z + "px"; maps = {};
@@ -518,6 +558,266 @@ function drawKnobs() {
     else { const l = look(), s = 1.6 / Math.max(l.zoom, .5); const d = (a, b) => Math.max(-1, Math.min(1, a - b / 160 * s)); l.x = d(hold.x, p[0] - hold.p[0]); l.y = d(hold.y, p[1] - hold.p[1]); frostSave(); } };
   pic.onpointerup = pic.onpointercancel = () => { hold = null; };
   pic.onwheel = e => { e.preventDefault(); const p = spot(e), k = hit(p), up = e.deltaY < 0 ? 1.06 : 1 / 1.06; if (k >= 0) { const i = O().items[k]; i.size = Math.max(10, Math.min(300, i.size * up)); O().preset = ""; } else { const l = look(); l.zoom = Math.max(.5, Math.min(4, l.zoom * up)); } frostSave(); clearTimeout(push); push = setTimeout(drawKnobs, 250); };
+}
+
+/* ---- IVY Glow */
+const G = () => S.cfg.glow;
+const PC = () => (S.strip && S.strip.pc) || {};
+const OUTPUTS = [["header1", "Fan header 1", 60], ["header2", "Fan header 2", 60], ["board", "Motherboard lights", 8], ["ram1", "RAM stick 1", 16], ["ram2", "RAM stick 2", 16]];
+const KINDS = [["fan", "Fan"], ["pump", "Cooler pump"], ["strip", "Light strip"], ["gpu", "Graphics card"], ["board", "Motherboard"], ["ram", "RAM stick"]];
+const SHOWS = [["", "The effect"], ["cpu_temp", "CPU temperature"], ["cpu", "CPU usage"], ["gpu_temp", "GPU temperature"], ["gpu", "GPU usage"], ["mem", "Memory in use"], ["vram", "Video memory in use"]];
+let chosen = null, pcf = null, pcDrag = null;
+const saveGlow = push => send("glow", { v: G(), push: !!push });
+const followsStrip = () => PC().ambience || G().together && mode(S.cfg.mode).group !== "Original";
+const everyMode = () => followsStrip() ? mode(S.cfg.mode) : mode(G().mode);
+// The settings an effect has on the PC. Screen Sync is always set up like the strip's.
+const pcSettings = id => (!followsStrip() && id !== "sync" && G().modes[id]) || S.cfg.modes[id] || { vals: {}, colors: [] };
+// How many parts before this one share an LED with it.
+const sharedWith = p => G().parts.filter(o => o !== p && o.channel === p.channel && o.first < p.first + p.count && p.first < o.first + o.count);
+
+function pcWords() {
+  const p = PC(), c = G();
+  if (!c.on) return [null, "Off"];
+  if (p.signalrgb) return [false, "SignalRGB has the lights"];
+  if (p.ambience) return [true, "Ambience on"];
+  if (!p.board) return [false, "Lighting controller not found"];
+  return [true, c.together ? "Same as the light strip" : mode(c.mode).name];
+}
+function colorEditor(list, min, max, onChange) {
+  const wrap = el("div");
+  const draw = () => {
+    const row = el("div", { className: "colors" }, ...list.map((c, i) => {
+      const inp = el("input", { type: "color", value: c, "aria-label": "Color " + (i + 1) });
+      inp.oninput = () => { list[i] = inp.value; onChange(list); };
+      const sw = el("div", { className: "sw" }, inp);
+      if (list.length > min) sw.append(el("button", { title: "Remove", "aria-label": "Remove color " + (i + 1), onclick: () => { list.splice(i, 1); onChange(list); draw(); } }, "×"));
+      return sw;
+    }));
+    if (list.length < max) row.append(el("button", { className: "add", title: "Add a color", "aria-label": "Add a color", onclick: () => { list.push(list[list.length - 1]); onChange(list); draw(); } }, "+"));
+    wrap.replaceChildren(row);
+    if (max > 2) wrap.append(el("div", { className: "sets" }, ...SETS.map(s => el("button", { title: "Use these colors", "aria-label": "Use colors " + s.join(", "), style: `background:linear-gradient(90deg,${s.join(",")})`, onclick: () => { list.splice(0, 99, ...s); onChange(list); draw(); } }))));
+  };
+  draw();
+  return wrap;
+}
+const field = (label, list, now, on) => { const s = el("select", {}, ...list.map(([k, t]) => el("option", { value: k, selected: k === now }, t))); s.onchange = () => on(s.value); return el("label", { className: "field" }, label, s); };
+function effectList(first) {
+  const groups = [...new Set(S.modes.map(m => m.group))].filter(g => g !== "Original");
+  return (now, on) => {
+    const s = el("select", {}, ...(first ? [el("option", { value: "", selected: !now }, first)] : []), ...groups.map(g => el("optgroup", { label: g }, ...S.modes.filter(m => m.group === g && m.id !== "paint").map(m => el("option", { value: m.id, selected: m.id === now }, m.name)))));
+    s.onchange = () => on(s.value);
+    return el("label", { className: "field" }, "Effect", s);
+  };
+}
+
+function drawPcSide() {
+  const box = $("#pcside"), y = box.scrollTop, p = G().parts[chosen];
+  box.replaceChildren(...(p ? partKnobs(p) : allKnobs()));
+  box.scrollTop = y;
+}
+function allKnobs() {
+  const c = G(), st = PC(), follow = followsStrip(), m = everyMode(), kids = [];
+  const pc = v => Math.round(v) + "%";
+  kids.push(el("div", { className: "head" }, el("h2", {}, "Everything")));
+  kids.push(flip("PC lights", c.on, v => { c.on = v; saveGlow(); drawPcSide(); }));
+  kids.push(slider("Brightness", 1, 100, Math.round(c.bright), pc, v => { c.bright = v; saveGlow(); }));
+  kids.push(flip("Strip and PC as one", c.together, v => { c.together = v; saveGlow(true); }, "The PC shows the same effect as your light strip."));
+  if (st.ambience) kids.push(el("p", { className: "hint" }, "The ambience shortcut is on, so everything follows Screen Sync. Press it again to get your own settings back."));
+  else kids.push(effectList()(m.id, id => {
+    if (c.together) { S.cfg.mode = id; send("mode", { id }); } else { c.mode = id; saveGlow(); }
+    drawPcSide();
+  }));
+  // The effect's own settings: shared with the strip, or kept for the PC.
+  const cfg = () => follow || m.id === "sync" ? mcfg(m.id) : (c.modes[m.id] ||= structuredClone(S.cfg.modes[m.id] || { vals: {}, colors: [] }));
+  const put = (key, v) => { cfg().vals[key] = v; if (follow || m.id === "sync") send("val", { id: m.id, key, v }); else saveGlow(); };
+  if (!st.ambience) {
+    for (const q of m.params) {
+      const v = pcSettings(m.id).vals[q.key] ?? q.def;
+      if (q.kind === "choice") kids.push(field(q.label, q.list.map((t, i) => [String(i), t]), String(v), x => put(q.key, +x)));
+      else if (q.kind === "toggle") kids.push(flip(q.label, v > .5, on => put(q.key, on ? 1 : 0)));
+      else kids.push(slider(q.label, q.min, q.max, v, x => q.kind === "range" ? x + (UNIT[m.id + "." + q.key] || "") : x + "%", x => put(q.key, x)));
+    }
+    if (m.colors.length && m.id !== "load") {
+      const own = pcSettings(m.id).colors, list = [...(own.length ? own : m.colors)];
+      const [min, max] = HOW_MANY[m.id] || [1, 8];
+      kids.push(el("h3", {}, "Colors"), colorEditor(list, min, max, l => { cfg().colors = [...l]; if (follow || m.id === "sync") send("colors", { id: m.id, list: l }); else saveGlow(); }));
+    }
+  }
+  kids.push(flip("Reverse direction", c.flip, v => { c.flip = v; saveGlow(); }));
+
+  kids.push(el("h3", {}, "All the ambience at once"));
+  const nice = k => k.split("+").join(" + ");
+  kids.push(keyRow(c.key, "glow_key", k => c.key = k, st.key_ok === false ? "Another program already uses this one. Click to pick another." : "Side monitors, Screen Sync on the strip and on the PC. Press again: back as before."));
+  kids.push(button(st.ambience ? "Back to how it was" : "Try it: " + nice(c.key), () => send("glow_ambience"), st.ambience ? "btn main" : "btn"));
+
+  kids.push(el("h3", {}, "Temperature and load colors"), el("p", { className: "hint", style: "margin-top:0" }, "For parts that show a temperature or load. Click a part to choose what it shows."));
+  const scale = [...S.gauge.colors];
+  const sw = (i, label) => { const inp = el("input", { type: "color", value: scale[i], "aria-label": label }); inp.oninput = () => { scale[i] = inp.value; S.gauge.colors = [...scale]; c.gauge.colors = [...scale]; saveGlow(); }; return el("label", {}, el("div", { className: "sw" }, inp), label); };
+  kids.push(el("div", { className: "sides" }, sw(0, "Green"), sw(1, "Middle"), sw(2, "Red")));
+  const point = (key, label, lo, hi) => slider(label, lo, hi, S.gauge.vals[key], v => v + " °C", v => { S.gauge.vals[key] = v; c.gauge.vals[key] = v; saveGlow(); });
+  kids.push(point("cgreen", "CPU green up to", 20, 95), point("cred", "CPU red from", 25, 100), point("ggreen", "GPU green up to", 20, 95), point("gred", "GPU red from", 25, 110));
+
+  kids.push(el("h3", {}, "RAM lights"));
+  const r = st.ram;
+  if (!st.pawnio) kids.push(el("p", { className: "hint", style: "margin-top:0" }, "The RAM sticks need the free PawnIO driver from pawnio.eu."));
+  else if (!st.ram_helper) kids.push(el("div", { className: "allow" }, el("p", {}, "Only administrators may reach the RAM lights. Allow it once, and a small helper sets their colors while IVY Glow is on. It does nothing else."), button("Allow", () => send("ram", { v: true }), "btn main")));
+  else {
+    const n = r ? r.leds.filter(x => x > 0).length : 0;
+    kids.push(el("p", { className: "hint", style: "margin-top:0" }, !r ? "The helper starts when the lights are on." : n ? `${n} stick${n > 1 ? "s" : ""} connected.` : "No stick answered as expected, so they are left alone."),
+      button("Stop controlling the RAM", () => send("ram", { v: false }), "quiet"));
+  }
+  if (S.rgb_auto || c.their_start) kids.push(el("h3", {}, "SignalRGB"), flip("Keep SignalRGB from starting with Windows", !S.rgb_auto, v => send("rgb_start", { v: !v }), "Two programs cannot share the lights."));
+  kids.push(el("h3", {}, "If colors look wrong"));
+  const orders = ["RGB", "RBG", "GRB", "GBR", "BRG", "BGR"].map(x => [x, x]);
+  kids.push(field("Color order, fan header 1", orders, c.order[0], v => { c.order[0] = v; saveGlow(); }), field("Color order, fan header 2", orders, c.order[1], v => { c.order[1] = v; saveGlow(); }));
+  kids.push(button("Put the parts back as they came", () => { chosen = null; send("glow_defaults"); }, "quiet"));
+  return kids;
+}
+function partKnobs(p) {
+  const kids = [], pc = v => Math.round(v) + "%";
+  const name = el("input", { className: "text", value: p.name, maxLength: 32, "aria-label": "Name" });
+  name.oninput = () => { p.name = name.value; saveGlow(); drawPcChips(); drawPc(); };
+  kids.push(el("div", { className: "head" }, el("h2", {}, "This part"), button("Done", () => { chosen = null; drawGlowPage(); }, "quiet")), name);
+  kids.push(flip("Lit", p.on, v => { p.on = v; saveGlow(); drawPcChips(); }));
+  kids.push(slider("Brightness", 0, 100, Math.round(p.bright), pc, v => { p.bright = v; saveGlow(); }));
+  kids.push(field("Shows", SHOWS, p.shows, v => { p.shows = v; saveGlow(); drawPcSide(); }));
+  if (!p.shows) {
+    kids.push(effectList("Same as everything")(p.mode, id => { p.mode = id; saveGlow(); drawPcSide(); }));
+    const m = p.mode ? mode(p.mode) : everyMode();
+    kids.push(flip("Own colors", p.colors.length > 0, on => { p.colors = on ? [...(pcSettings(m.id).colors.length ? pcSettings(m.id).colors : m.colors.length ? m.colors : ["#7a3cff"])] : []; saveGlow(); drawPcSide(); }));
+    if (p.colors.length) kids.push(colorEditor(p.colors, 1, 8, () => saveGlow()));
+    if (m.params.some(q => q.key === "speed")) {
+      kids.push(flip("Own speed", p.speed != null, on => { p.speed = on ? 50 : null; saveGlow(); drawPcSide(); }));
+      if (p.speed != null) kids.push(slider("Speed", 0, 100, Math.round(p.speed), pc, v => { p.speed = v; saveGlow(); }));
+    }
+    kids.push(flip("Shows the whole effect by itself", p.alone, v => { p.alone = v; saveGlow(); }, "Instead of its place in the whole picture."));
+  }
+  kids.push(flip("Reverse direction", p.flip, v => { p.flip = v; saveGlow(); }));
+  kids.push(button("Find it: blink this part", () => send("glow_find", { id: p.id }), "btn"));
+
+  kids.push(el("h3", {}, "Where it is plugged in"));
+  kids.push(field("Output", OUTPUTS.map(o => [o[0], o[1]]), p.channel, v => { p.channel = v; saveGlow(true); }));
+  const cap = OUTPUTS.find(o => o[0] === p.channel)[2];
+  const num = (label, v, lo, hi, on) => { const i = el("input", { type: "number", min: lo, max: hi, value: v, className: "text" }); i.onchange = () => { on(Math.max(lo, Math.min(hi, i.value | 0))); saveGlow(true); }; return el("label", { className: "field" }, label, i); };
+  kids.push(el("div", { className: "pair" }, num("First LED", p.first + 1, 1, cap, v => p.first = v - 1), num("How many LEDs", p.count, 1, cap, v => p.count = v)));
+  const twins = sharedWith(p);
+  if (twins.length) kids.push(el("p", { className: "hint" }, "Shares its wires with " + twins.map(t => t.name).join(" and ") + ", so they show the same. Whichever comes first under the picture decides."));
+
+  kids.push(el("h3", {}, "In the picture"));
+  kids.push(field("Shape", KINDS, p.kind, v => { p.kind = v; saveGlow(true); }));
+  kids.push(slider("Size", 2, 100, Math.round(p.size * 100), pc, v => { p.size = v / 100; saveGlow(true); }));
+  kids.push(slider("Turn", 0, 345, Math.round(p.turn), v => v + "°", v => { p.turn = v; saveGlow(true); }));
+  kids.push(button("Remove this part", () => { G().parts.splice(chosen, 1); chosen = null; saveGlow(true); }, "quiet"));
+  return kids;
+}
+function keyRow(now, cmd, set, note) {
+  const nice = k => k.split("+").join(" + ");
+  const key = el("button", { className: "btn" }, nice(now));
+  key.onclick = () => {
+    key.textContent = "Press the keys…"; send(cmd, { v: "" });
+    const done = k => { removeEventListener("keydown", press, true); key.onblur = null; if (k) { now = k; set(k); } key.textContent = nice(now); send(cmd, { v: now }); };
+    const press = e => {
+      e.preventDefault(); e.stopPropagation();
+      if (e.code === "Escape") return done();
+      const name = e.code.replace(/^(Key|Digit|Arrow)/, "");
+      if (!/^([A-Z0-9]|F\d+|Space|PageUp|PageDown|End|Home|Left|Up|Right|Down|Insert|Delete)$/.test(name)) return;
+      if (!(e.ctrlKey || e.altKey || e.metaKey) && !/^F\d+$/.test(name)) { key.textContent = "Add Ctrl or Alt…"; return; }
+      done([e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Win", name].filter(Boolean).join("+"));
+    };
+    addEventListener("keydown", press, true); key.onblur = () => done();
+  };
+  return el("div", { className: "flip", style: "cursor:default" }, el("span", {}, "Shortcut", el("small", {}, note)), key);
+}
+
+function pcColors() { // one list of colors per part, out of the bytes that came
+  let at = 0;
+  return G().parts.map(p => Array.from({ length: p.count }, () => { const c = pcf && pcf.length >= at + 3 ? `rgb(${pcf[at]},${pcf[at + 1]},${pcf[at + 2]})` : "#000"; at += 3; return c; }));
+}
+function drawPcChips() {
+  const chip = (label, pressed, on, cls, dot) => { const b = el("button", { role: "tab", "aria-pressed": pressed, className: cls || "", onclick: on }); if (dot != null) b.append(el("i", { id: "pcdot" + dot })); b.append(label); return b; };
+  $("#pcchips").replaceChildren(chip("Everything", chosen == null, () => { chosen = null; drawGlowPage(); }),
+    ...G().parts.map((p, k) => chip(p.name, chosen === k, () => { chosen = k; drawGlowPage(); }, p.on ? "" : "off", k)),
+    chip("+ Add a part", false, () => { G().parts.push({ id: "part" + Date.now(), name: "New part", kind: "fan", channel: "header1", first: 0, count: 12, x: .5, y: .5, size: .14, turn: 0, on: true, bright: 100, flip: false, mode: "", colors: [], speed: null, shows: "", alone: false }); chosen = G().parts.length - 1; saveGlow(true); }));
+}
+const pcBox = () => { const s = $("#pcstage"), W = s.clientWidth, H = s.clientHeight, w = Math.min(W - 40, (H - 40) * 1.6), h = w / 1.6; return { W, H, x: (W - w) / 2, y: (H - h) / 2, w, h }; };
+function sizePc() {
+  const b = pcBox(), d = window.devicePixelRatio || 1;
+  for (const [id, k] of [["#pcdraw", d], ["#pchalo", .5]]) { const c = $(id); c.width = b.W * k; c.height = b.H * k; c.style.width = b.W + "px"; c.style.height = b.H + "px"; c.getContext("2d").setTransform(k, 0, 0, k, 0, 0); }
+}
+function drawPc() {
+  if (view !== "glow" || !S) return;
+  const b = pcBox(), c = $("#pcdraw").getContext("2d"), halo = $("#pchalo").getContext("2d"), cols = pcColors(), spots = S.spots || [];
+  if ($("#pcdraw").style.width !== b.W + "px") return sizePc(), drawPc();
+  c.clearRect(0, 0, b.W, b.H); halo.clearRect(0, 0, b.W, b.H);
+  const round = (x, y, w, h, r) => { c.beginPath(); c.roundRect(x, y, w, h, r); };
+  round(b.x, b.y, b.w, b.h, 18); c.fillStyle = "#0c0d0f"; c.fill(); c.strokeStyle = "#2c2e33"; c.lineWidth = 1.5; c.stroke();
+  G().parts.forEach((p, k) => {
+    const s = spots[k]; if (!s || s.length !== p.count) return;
+    const at = s.map(([x, y]) => [b.x + x * b.w, b.y + y * b.h]), mx = b.x + p.x * b.w, my = b.y + p.y * b.h, len = p.size * b.w, sel = chosen === k;
+    c.save(); c.translate(mx, my); c.rotate(p.turn * Math.PI / 180);
+    c.fillStyle = "#17181b"; c.strokeStyle = sel ? "#f1f1ee" : "#34373d"; c.lineWidth = sel ? 2 : 1;
+    if (p.kind === "fan" || p.kind === "pump") {
+      c.beginPath(); c.arc(0, 0, len / 2 + 9, 0, 7); c.fill(); c.stroke();
+      c.beginPath(); c.arc(0, 0, len * (p.kind === "pump" ? .3 : .16), 0, 7); c.fillStyle = "#222429"; c.fill();
+    } else {
+      const t = { gpu: 46, board: len * .42, ram: 13, strip: 12 }[p.kind] || 12;
+      round(-len / 2 - 8, -t / 2 - (p.kind === "gpu" ? 4 : 0), len + 16, t + (p.kind === "gpu" ? 8 : 0), 7); c.fill(); c.stroke();
+    }
+    c.restore();
+    const n = at.length, gap = n > 1 ? Math.hypot(at[1][0] - at[0][0], at[1][1] - at[0][1]) : 14, r = Math.max(2.2, Math.min(6, gap * .42));
+    at.forEach(([x, y], i) => {
+      c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = cols[k][i]; c.fill();
+      halo.fillStyle = cols[k][i]; halo.beginPath(); halo.arc(x, y, r * 3.2, 0, 7); halo.fill();
+    });
+    c.fillStyle = sel ? "#f1f1ee" : "#a9abb1"; c.font = "12px Segoe UI"; c.textAlign = "center";
+    const low = Math.max(...at.map(q => q[1]));
+    c.fillText(p.name, mx, Math.min(b.y + b.h - 6, low + (p.kind === "gpu" ? 40 : 24)));
+    const dot = $("#pcdot" + k); if (dot) dot.style.background = cols[k][Math.floor(n / 2)];
+  });
+  drawMonitor();
+}
+function drawMonitor() {
+  const cv = $("#pcmon canvas"), W = cv.parentElement.clientWidth, H = cv.parentElement.clientHeight; if (!W) return;
+  if (cv.width !== W) { cv.width = W; cv.height = H; }
+  const g = cv.getContext("2d"), c = S.cfg, w = W - 24, h = H - 34, x0 = 12, y0 = 12;
+  g.clearRect(0, 0, W, H); g.fillStyle = "#08090a"; g.fillRect(x0, y0, w, h); g.strokeStyle = "#3a3d43"; g.strokeRect(x0 + .5, y0 + .5, w - 1, h - 1);
+  g.fillStyle = "#a9abb1"; g.font = "12px Segoe UI"; g.textAlign = "center"; g.fillText("Monitor strip", W / 2, H - 6);
+  if (!frame || frame.length < (c.left + c.top + c.right) * 3) return;
+  let i = 0; const dab = (x, y) => { g.fillStyle = `rgb(${frame[i * 3]},${frame[i * 3 + 1]},${frame[i * 3 + 2]})`; g.beginPath(); g.arc(x, y, 2.6, 0, 7); g.fill(); i++; };
+  for (let k = 0; k < c.left; k++) dab(x0 - 5, y0 + h * (1 - (k + .5) / c.left));
+  for (let k = 0; k < c.top; k++) dab(x0 + w * (k + .5) / c.top, y0 - 5);
+  for (let k = 0; k < c.right; k++) dab(x0 + w + 5, y0 + h * (k + .5) / c.right);
+}
+function drawHomePc() {
+  const cv = $("#homepc"), W = cv.clientWidth, H = cv.clientHeight; if (!W || !S || !S.spots) return;
+  if (cv.width !== W) { cv.width = W; cv.height = H; }
+  const g = cv.getContext("2d"), w = Math.min(W * .86, H * 1.35), h = w / 1.6, x0 = (W - w) / 2, y0 = (H - h) / 2, cols = pcColors();
+  g.clearRect(0, 0, W, H); g.fillStyle = "#0c0d0f"; g.beginPath(); g.roundRect(x0, y0, w, h, 14); g.fill(); g.strokeStyle = "#2c2e33"; g.stroke();
+  S.spots.forEach((s, k) => s.forEach(([x, y], i) => { if (!cols[k] || !cols[k][i]) return; g.fillStyle = cols[k][i]; g.beginPath(); g.arc(x0 + x * w, y0 + y * h, 2.6, 0, 7); g.fill(); }));
+}
+function pcNote() {
+  const st = PC(), note = $("#pcnote"), [text, btn] = note.children;
+  const say = st.signalrgb ? ["SignalRGB is open and controls your PC's lights.", "Close SignalRGB", "close_signalrgb"]
+    : G().on && !st.board ? ["The motherboard's lighting controller has not answered yet."] : null;
+  note.classList.toggle("show", !!say);
+  if (say) { text.textContent = say[0]; btn.textContent = say[1] || ""; btn.style.display = say[1] ? "" : "none"; btn.onclick = () => send(say[2]); }
+}
+function drawGlowPage() {
+  if (!S) return;
+  if (chosen != null && !G().parts[chosen]) chosen = null;
+  drawPcChips(); drawPcSide(); pcNote(); sizePc(); drawPc();
+}
+{ // Click a part to choose it, drag to move it.
+  const cv = $("#pcdraw");
+  const where = e => { const r = cv.getBoundingClientRect(), b = pcBox(); return [(e.clientX - r.left - b.x) / b.w, (e.clientY - r.top - b.y) / b.h]; };
+  const hit = ([x, y]) => { const b = pcBox(); let best = null, bd = 22; (S.spots || []).forEach((s, k) => s.forEach(([u, v]) => { const d = Math.hypot((u - x) * b.w, (v - y) * b.h); if (d < bd) { bd = d; best = k; } }));
+    if (best == null) G().parts.forEach((p, k) => { if (Math.hypot((p.x - x) * b.w, (p.y - y) * b.h) < Math.max(18, p.size * b.w / 2)) best = k; }); return best; };
+  cv.onpointerdown = e => { const at = where(e), k = hit(at); cv.setPointerCapture(e.pointerId); if (k !== chosen) { chosen = k; drawPcChips(); drawPcSide(); drawPc(); } if (k != null) { const p = G().parts[k]; pcDrag = { k, dx: p.x - at[0], dy: p.y - at[1], from: at, moved: false }; } };
+  cv.onpointermove = e => { if (!pcDrag) return; const at = where(e); if (!pcDrag.moved && Math.hypot(at[0] - pcDrag.from[0], at[1] - pcDrag.from[1]) < .008) return; pcDrag.moved = true;
+    const p = G().parts[pcDrag.k], x = Math.max(0, Math.min(1, at[0] + pcDrag.dx)), y = Math.max(0, Math.min(1, at[1] + pcDrag.dy));
+    S.spots[pcDrag.k] = S.spots[pcDrag.k].map(([u, v]) => [u + x - p.x, v + y - p.y]); p.x = x; p.y = y; drawPc(); };
+  cv.onpointerup = cv.onpointercancel = () => { if (pcDrag && pcDrag.moved) saveGlow(true); pcDrag = null; };
+  $("#pcmon").onclick = () => go("light");
 }
 
 /* ---- the other monitors */
@@ -825,18 +1125,19 @@ const bytes = s => { const b = new Uint8Array(s.length / 2); for (let i = 0; i <
 window.ivy = {
   state(s) { const first = !S; S = s; if (first) return go(s.view || "home");
     if (view === "light" || view === "side") { drawTabs(); drawGrid(); drawSide(); if (document.body.classList.contains("set")) drawSettings(); place(); }
-    if (view === "frost") { drawShelves(); drawItems(); drawKnobs(); } if (view === "home") drawHome(); drawTop(); },
+    if (view === "frost") { drawShelves(); drawItems(); drawKnobs(); } if (view === "home") drawHome(); if (view === "glow") drawGlowPage(); drawTop(); },
+  pc(s) { pcf = bytes(s); if (!S) return; if (view === "glow") drawPc(); else if (view === "home") drawHomePc(); },
   cool(b) { const u = "data:image/jpeg;base64," + b; (view === "home" ? $("#homecool") : $("#coolpic")).src = u; },
   coolState(c) { if (!S) return; const was = S.cool || {}; S.cool = c; if (view === "home" || view === "frost") drawCool();
     if (view === "frost" && shelf === "My Files" && JSON.stringify([was.busy, was.wrong]) !== JSON.stringify([c.busy, c.wrong])) drawItems(); if (view === "frost" && was.heat !== c.heat) drawKnobs(); },
   coolItem(id) { if (!S) return; F().item = id; if (view === "frost") { drawItems(); drawKnobs(); } else if (view === "home") drawHome(); },
-  strip(s) { if (!S) return; const was = S.strip || {}; S.strip = s; if (view === "home") return drawHome(); drawTop(); drawDeg(); keyNote(); if (["temp", "load"].includes(S.cfg.mode) && was.heat !== s.heat) drawSide(); if (tab === SIDE && (was.side !== s.side || was.away !== s.away)) drawDesk(); },
+  strip(s) { if (!S) return; const was = S.strip || {}; S.strip = s; if (view === "home") return drawHome(); if (view === "glow") { const a = was.pc || {}, b = s.pc || {}; pcNote(); if (a.ambience !== b.ambience || a.ram_helper !== b.ram_helper || a.pawnio !== b.pawnio || a.key_ok !== b.key_ok || JSON.stringify((a.ram || {}).leds) !== JSON.stringify((b.ram || {}).leds)) drawPcSide(); return; } drawTop(); drawDeg(); keyNote(); if (["temp", "load"].includes(S.cfg.mode) && was.heat !== s.heat) drawSide(); if (tab === SIDE && (was.side !== s.side || was.away !== s.away)) drawDesk(); },
   side(o) { for (const n in o) { const cv = maps[n]; if (!cv) continue; const [w, h, hx] = o[n], p = bytes(hx); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     const im = new ImageData(w, h); for (let i = 0; i < w * h; i++) { im.data.set(p.subarray(i * 3, i * 3 + 3), i * 4); im.data[i * 4 + 3] = 255; } cv.getContext("2d").putImageData(im, 0, 0); } },
   frame(s) { frame = bytes(s); if (view === "light") drawGlow(); else if (view === "home" && S) drawHomeGlow(); },
   thumbs(o) { for (const id in o) if (thumbs[id]) drawThumb(thumbs[id], bytes(o[id])); },
 };
-addEventListener("resize", () => { if (S && view === "home") return drawHome(); if (view === "frost") return; place(); if (S && tab === SIDE) drawDesk(); });
+addEventListener("resize", () => { if (S && view === "home") return drawHome(); if (view === "frost") return; if (view === "glow") { if (S) { sizePc(); drawPc(); } return; } place(); if (S && tab === SIDE) drawDesk(); });
 addEventListener("contextmenu", e => e.preventDefault());
 send("ready");
 </script>
