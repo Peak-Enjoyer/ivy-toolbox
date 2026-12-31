@@ -119,6 +119,43 @@ fn load_reading<'a>(c: &'a Config, p: &Part) -> &'a str {
     c.glow.load.shows.get(&p.id).map(String::as_str).unwrap_or_else(|| suits(p))
 }
 
+/// Where a reading stands between cool (or idle) and hot (or busy), 0..1.
+pub fn reading_level(c: &Config, reading: &str, inp: &Inputs) -> Option<f32> {
+    let share = |t: f32, green: &str, red: &str| {
+        let (a, b) = (gauge_point(c, green), gauge_point(c, red));
+        ((t - a) / (b - a).max(1.0)).clamp(0.0, 1.0)
+    };
+    match reading {
+        "cpu_temp" => inp.temp.map(|t| share(t, "cgreen", "cred")),
+        "cpu" => Some(inp.cpu),
+        "gpu_temp" => inp.gpu.map(|g| share(g.temp, "ggreen", "gred")),
+        "gpu" => inp.gpu.map(|g| g.busy),
+        "mem" => Some(inp.mem),
+        "vram" => inp.gpu.and_then(|g| g.vram),
+        "vram_temp" => inp.gpu.and_then(|g| g.vram_temp).map(|t| share(t, "mgreen", "mred")),
+        _ => None,
+    }
+}
+
+/// What has to be measured for a reading.
+pub fn reading_needs(reading: &str) -> u8 {
+    match reading {
+        "cpu_temp" => modes::HEAT,
+        "cpu" | "mem" => modes::LOAD,
+        "gpu_temp" | "gpu" | "vram" | "vram_temp" => modes::GPU,
+        _ => 0,
+    }
+}
+
+/// The reading the cooler's own lights show: the screen on it shows the same.
+pub fn cooler_reading(c: &Config) -> &str {
+    match c.glow.parts.iter().find(|p| p.kind == "pump") {
+        Some(p) => load_reading(c, p),
+        None if !c.glow.load.all.is_empty() => &c.glow.load.all,
+        None => "cpu_temp",
+    }
+}
+
 fn on_parts(c: &Config, p: &Part) -> bool {
     c.glow.load.look != "strip" && playing(c, p) == "load"
 }
@@ -454,12 +491,7 @@ impl Glow {
                 n |= modes::SCREEN;
             } else if c.glow.before.is_none() {
                 let shows = if p.shows.is_empty() && on_parts(c, p) { load_reading(c, p) } else { p.shows.as_str() };
-                n |= match shows {
-                    "cpu_temp" => modes::HEAT,
-                    "cpu" | "mem" => modes::LOAD,
-                    "gpu_temp" | "gpu" | "vram" | "vram_temp" => modes::GPU,
-                    _ => 0,
-                };
+                n |= reading_needs(shows);
             }
         }
         n
@@ -558,20 +590,7 @@ impl Glow {
     }
 
     fn gauge(&mut self, c: &Config, p: &Part, shows: &str, fill: bool, inp: &Inputs, dt: f32, out: &mut [C]) {
-        let share = |t: f32, green: &str, red: &str| {
-            let (a, b) = (gauge_point(c, green), gauge_point(c, red));
-            ((t - a) / (b - a).max(1.0)).clamp(0.0, 1.0)
-        };
-        let now = match shows {
-            "cpu_temp" => inp.temp.map(|t| share(t, "cgreen", "cred")),
-            "cpu" => Some(inp.cpu),
-            "gpu_temp" => inp.gpu.map(|g| share(g.temp, "ggreen", "gred")),
-            "gpu" => inp.gpu.map(|g| g.busy),
-            "mem" => Some(inp.mem),
-            "vram" => inp.gpu.and_then(|g| g.vram),
-            "vram_temp" => inp.gpu.and_then(|g| g.vram_temp).map(|t| share(t, "mgreen", "mred")),
-            _ => None,
-        };
+        let now = reading_level(c, shows, inp);
         let Some(now) = now else {
             // No reading: a slow dim blue, never a color that means something.
             let v = C(0.35, 0.55, 1.0) * (0.12 + 0.08 * (self.t as f32 * 1.6).sin());

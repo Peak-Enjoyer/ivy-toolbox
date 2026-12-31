@@ -1,7 +1,7 @@
 IVY TOOLBOX
 ===========
 
-Version 3.0.0
+Version 3.1.0
 
 
 WHAT IT IS
@@ -17,6 +17,14 @@ One program for the lights and screens of the PC, with four apps in it:
                   card, mainboard, memory), in place of SignalRGB
 
 The Sync Presets tab sets the strip, the PC and the cooler screen together.
+
+
+NEW IN 3.1
+----------
+
+  - Sync Presets: one set of controls for all four apps.
+  - PC Load & Heat: one click picks what everything shows, including video
+    memory temperature, and a second cooler picture that is pure color.
 
 
 NEW IN 3.0
@@ -83,6 +91,8 @@ HOW TO USE IT
   apps. PC Load & Heat there has one choice, such as CPU or video memory
   temperature, and the strip, every PC part and the cooler all show it.
   The buttons under its card pick that in one click.
+  "Cooler: Color" there turns the cooler screen into one green-to-red color
+  like the lights in the PC.
 
   If lights flicker: Settings, Smoothness. If the strip still flashes white:
   Settings, "Save USB power".

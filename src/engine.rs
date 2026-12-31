@@ -80,6 +80,8 @@ pub struct Shared {
     /// their colors
     pub frost_live: AtomicBool,
     pub frost_gauges: AtomicBool,
+    /// the cooler shows the color of the reading its own lights show
+    pub frost_level: AtomicBool,
     pub frost_screen: Mutex<Vec<C>>,
     /// light a sync preset throws on the cooler screen, 0xRRGGBB
     pub frost_wash: AtomicU32,
@@ -135,6 +137,7 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
     let mut cooler_look = (String::new(), 0.0f32);
     // its own PC Load & Heat, for the cooler while the strip does something else
     let mut gauge: Option<Player> = None;
+    let mut level: Option<f32> = None;
 
     while !sh.quit.load(Relaxed) {
         next += tick;
@@ -198,6 +201,10 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
             needs |= glow.needs(&cfg);
         }
         let cooler_live = sh.frost_live.load(Relaxed);
+        let cooler_level = sh.frost_level.load(Relaxed);
+        if cooler_level {
+            needs |= glow::reading_needs(glow::cooler_reading(&cfg));
+        }
         let cooler_gauges = sh.frost_gauges.load(Relaxed);
         if cooler_gauges {
             needs |= def("load").map(|d| crate::modes::needs(d, &cfg.modes.get("load").cloned().unwrap_or_default().vals)).unwrap_or(0);
@@ -271,6 +278,22 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
                 }
             }
         }
+        // One color for the cooler, green to red like the lights inside the PC.
+        if cooler_level {
+            let color = match glow::reading_level(&cfg, glow::cooler_reading(&cfg), &inp) {
+                Some(now) => {
+                    let at = level.get_or_insert(now);
+                    *at += (now - *at) * follow(dt, 0.5);
+                    ramp(&glow::gauge_scale(&cfg), *at)
+                }
+                // No reading: a dim blue, never a color that means something.
+                None => C(0.05, 0.07, 0.14),
+            };
+            *sh.frost_screen.lock().unwrap() = vec![color];
+        } else {
+            level = None;
+        }
+
         // The load gauges for the cooler: the strip's own while it shows them.
         if cooler_gauges {
             let from = if awake && cur.def.id == "load" {

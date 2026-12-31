@@ -210,6 +210,11 @@ fn base64(b: &[u8]) -> String {
     s
 }
 
+/// Green turning to red: the card of the second PC Load & Heat.
+const HEAT_CARD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320">
+<defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#00e05a"/><stop offset=".5" stop-color="#ffc800"/><stop offset="1" stop-color="#ff1a2e"/></linearGradient></defs>
+<rect width="320" height="320" fill="url(#g)"/></svg>"##;
+
 /// The two gauges and numbers: the card of the cooler's PC Load & Heat.
 const LOAD_CARD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320">
 <defs><linearGradient id="g" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#00e0a0"/><stop offset=".55" stop-color="#ffc400"/><stop offset="1" stop-color="#ff1f3d"/></linearGradient></defs>
@@ -247,8 +252,12 @@ fn serve(r: wry::http::Request<Vec<u8>>) -> wry::http::Response<std::borrow::Cow
     let name = String::from_utf8_lossy(&name).to_string();
     let Some((what, id)) = name.split_once('/') else { return none() };
     // The live screen has no file, so its card in the library is drawn here.
-    if what == "thumb" && (id == frost::SCREEN_ITEM || id == frost::LOAD_ITEM) {
-        let card = if id == frost::LOAD_ITEM { LOAD_CARD } else { SCREEN_CARD };
+    if what == "thumb" && (id == frost::SCREEN_ITEM || id == frost::LOAD_ITEM || id == frost::HEAT_ITEM) {
+        let card = match id {
+            frost::LOAD_ITEM => LOAD_CARD,
+            frost::HEAT_ITEM => HEAT_CARD,
+            _ => SCREEN_CARD,
+        };
         return wry::http::Response::builder().header("Content-Type", "image/svg+xml").header("Access-Control-Allow-Origin", "*").body(std::borrow::Cow::from(card.as_bytes())).unwrap();
     }
     let Some(file) = (if what == "play" { frost::path(id) } else { frost::thumb(id) }) else { return none() };

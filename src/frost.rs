@@ -209,6 +209,26 @@ pub fn gauge_picture(bars: &[C]) -> Img {
     Img { w: n, h: n, px }
 }
 
+/// PC Load & Heat once more, as nothing but color: green when cool or idle, red when hot
+/// or busy, the same as the lights inside the PC.
+pub const HEAT_ITEM: &str = "screen:heat";
+
+/// The color filling the screen, a little deeper towards the corners.
+pub fn heat_picture(colors: &[C]) -> Img {
+    let n = SIDE;
+    let mut px = vec![0u8; n * n * 3];
+    if let Some(&col) = colors.first() {
+        let mid = n as f32 / 2.0;
+        for y in 0..n {
+            for x in 0..n {
+                let far = ((x as f32 + 0.5 - mid).powi(2) + (y as f32 + 0.5 - mid).powi(2)) / (2.0 * mid * mid);
+                px[(y * n + x) * 3..][..3].copy_from_slice(&(col * (1.0 - 0.45 * far)).clamp().bytes());
+            }
+        }
+    }
+    Img { w: n, h: n, px }
+}
+
 /// The numbers that go with the gauges, after what IVY Light was told to show on each side.
 pub fn load_overlay(c: &Config) -> OverlayCfg {
     let m = c.modes.get("load").cloned().unwrap_or_default();
@@ -241,6 +261,7 @@ pub fn library() -> Vec<Entry> {
     let mut v: Vec<Entry> = crate::loops::LOOPS.iter().map(|l| Entry { id: format!("ivy:{}", l.id), name: l.name.into(), group: if l.id.starts_with("claude") { "Claude" } else { "IVY Loops" }, still: false }).filter(|e| path(&e.id).is_some()).collect();
     v.insert(0, Entry { id: SCREEN_ITEM.into(), name: "Screen Ambience".into(), group: "IVY Loops", still: false });
     v.insert(1, Entry { id: LOAD_ITEM.into(), name: "PC Load & Heat".into(), group: "IVY Loops", still: false });
+    v.insert(2, Entry { id: HEAT_ITEM.into(), name: "PC Load & Heat 2".into(), group: "IVY Loops", still: false });
     let mut mine: Vec<Entry> = vec![];
     for f in std::fs::read_dir(mine_dir()).into_iter().flatten().flatten().map(|f| f.path()) {
         let ext = f.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
@@ -571,6 +592,10 @@ pub fn run(sh: Arc<Shared>) {
             let new = {
                 let c = sh.cfg.lock().unwrap();
                 let mut f = c.frost.clone();
+                // The plain color is meant to stay plain.
+                if f.item == HEAT_ITEM {
+                    f.overlay.on = false;
+                }
                 if f.item == LOAD_ITEM {
                     f.overlay = load_overlay(&c);
                 }
@@ -605,9 +630,10 @@ pub fn run(sh: Arc<Shared>) {
         sh.frost_on.store(dev.is_some(), Relaxed);
         let view = sh.frost_view.load(Relaxed) && sh.window_open.load(Relaxed);
         // Showing the screen: the engine has to look at it for us.
-        let (live, gauges) = (cfg.item == SCREEN_ITEM, cfg.item == LOAD_ITEM);
+        let (live, gauges, level) = (cfg.item == SCREEN_ITEM, cfg.item == LOAD_ITEM, cfg.item == HEAT_ITEM);
         sh.frost_live.store(live && (dev.is_some() || view), Relaxed);
         sh.frost_gauges.store(gauges && (dev.is_some() || view), Relaxed);
+        sh.frost_level.store(level && (dev.is_some() || view), Relaxed);
         if dev.is_none() && !view {
             last = Instant::now();
             std::thread::sleep(Duration::from_millis(150));
@@ -617,7 +643,7 @@ pub fn run(sh: Arc<Shared>) {
         // ---- the picture
         let look = cfg.looks.get(&cfg.item).cloned().unwrap_or_default();
         let want = (cfg.item.clone(), look.ends.clone());
-        if (live || gauges) && want != have {
+        if (live || gauges || level) && want != have {
             (have, waiting) = (want.clone(), None);
             (play, stream_next) = (Play::Still(Img::default()), None);
             lit_grid.clear();
@@ -692,12 +718,12 @@ pub fn run(sh: Arc<Shared>) {
             }
         }
 
-        if live || gauges {
+        if live || gauges || level {
             let grid = sh.frost_screen.lock().unwrap().clone();
             // Only when there is something to see, not for the last tiny steps of a fade.
             let moved = grid.len() != lit_grid.len() || grid.iter().zip(&lit_grid).any(|(a, b)| (a.0 - b.0).abs().max((a.1 - b.1).abs()).max((a.2 - b.2).abs()) > 0.002);
             if moved || fresh {
-                img = if live { blow_up(&grid) } else { gauge_picture(&grid) };
+                img = if live { blow_up(&grid) } else if gauges { gauge_picture(&grid) } else { heat_picture(&grid) };
                 lit_grid = grid;
                 new = true;
             }
@@ -774,6 +800,20 @@ pub fn run(sh: Arc<Shared>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The second Load & Heat: the PC lights' color, following the same reading.
+    #[test]
+    fn the_cooler_takes_the_color_of_the_pc_lights() {
+        let img = heat_picture(&[C(1.0, 0.0, 0.0)]);
+        let at = |x: usize, y: usize| img.px[(y * SIDE + x) * 3];
+        assert!(at(SIDE / 2, SIDE / 2) == 255 && at(0, 0) < 180 && at(0, 0) > 100);
+        let mut c = Config::default();
+        assert_eq!(crate::glow::cooler_reading(&c), "cpu_temp");
+        c.glow.load.all.clear();
+        assert_eq!(crate::glow::cooler_reading(&c), "gpu_temp");
+        c.glow.load.shows.insert("cooler".into(), "vram".into());
+        assert_eq!(crate::glow::cooler_reading(&c), "vram");
+    }
 
     /// The strip's two sides become the cooler's two gauges, with numbers to match.
     #[test]
