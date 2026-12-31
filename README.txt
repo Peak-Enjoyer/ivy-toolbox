@@ -82,6 +82,7 @@ HOW TO USE IT
   "Edit" opens with "Everything at once": one set of controls for all four
   apps. PC Load & Heat there has one choice, such as CPU or video memory
   temperature, and the strip, every PC part and the cooler all show it.
+  The buttons under its card pick that in one click.
 
   If lights flicker: Settings, Smoothness. If the strip still flashes white:
   Settings, "Save USB power".

@@ -257,7 +257,9 @@ body[data-view=sync] :is(#stage, #work) { display: none; }
 .preset .words { padding: 10px 12px 13px; }
 .preset b { display: block; font-size: 14px; }
 .preset small { display: block; margin-top: 3px; color: var(--faint); font-size: 12px; line-height: 1.35; }
-.pbox { position: relative; display: grid; }
+.pbox { position: relative; display: grid; grid-template-rows: 1fr auto; }
+.pbox .quick { margin: 8px 0 0; }
+.pbox .quick button { font-size: 12px; padding: 4px 9px; }
 .pbox .edit { position: absolute; top: 8px; right: 8px; padding: 4px 12px; border-radius: 8px; border: 1px solid #ffffff55; background: #101014cc; color: var(--text); font-size: 12px; }
 .pbox .edit:hover { background: #101014; border-color: var(--text); }
 #sync .back { background: none; border: 0; padding: 0; margin-bottom: 6px; color: var(--faint); }
@@ -935,6 +937,18 @@ function drawGlowPage() {
 /* ---- sync presets */
 // Running means: chosen last, and the lights still doing what it set.
 const presetOn = p => { const c = S.cfg; return c.sync.preset === p.id && c.mode === p.mode && c.on && c.glow.together && !c.glow.before; };
+// PC Load & Heat: what everything shows, one click from its card.
+const QUICK = [["cpu_temp", "CPU °C"], ["cpu", "CPU %"], ["gpu_temp", "GPU °C"], ["gpu", "GPU %"], ["vram_temp", "VRAM °C"], ["vram", "VRAM %"], ["mem", "RAM %"]];
+function quickPick(p) {
+  const now = ((S.cfg.sync.tweaks || {})[p.id] || {})["/glow/load/all"] ?? S.cfg.glow.load.all;
+  const pick = v => {
+    ((S.cfg.sync.tweaks ||= {})[p.id] ||= {})["/glow/load/all"] = v; S.cfg.glow.load.all = v;
+    send("preset_set", { id: p.id, key: "/glow/load/all", value: v });
+    if (!presetOn(p)) send("preset", { id: p.id });
+    drawSync();
+  };
+  return el("div", { className: "chips quick", role: "group", "aria-label": "What everything shows" }, ...QUICK.map(([v, n]) => el("button", { "aria-pressed": now === v, onclick: () => pick(v) }, n)));
+}
 let editing = null; // the preset whose settings are open
 function drawSync() {
   const p = S.presets_sync.find(x => x.id === editing);
@@ -947,7 +961,8 @@ function drawSync() {
         el("img", { src: url("thumb", p.cooler), alt: "" }),
         el("span", { className: "bar", style: colors.length > 1 ? `background:linear-gradient(90deg,${colors.join(",")})` : "" }),
         el("span", { className: "words" }, el("b", {}, p.name), el("small", {}, p.about))),
-      el("button", { className: "edit", title: "Change its settings", "aria-label": "Edit " + p.name, onclick: () => openPreset(p) }, "Edit"));
+      el("button", { className: "edit", title: "Change its settings", "aria-label": "Edit " + p.name, onclick: () => openPreset(p) }, "Edit"),
+      ...(p.id === "load" ? [quickPick(p)] : []));
   };
   $("#sync").replaceChildren(
     el("div", { className: "head" }, el("div", {}, el("h2", {}, "Sync Presets"), el("p", {}, "One click sets the light strip, the PC's lights and the cooler screen together.")),
