@@ -626,7 +626,7 @@ fn followed(c: &Config) -> Follow {
     let kb = &c.keyboard.light;
     let to = match c.gear.mouse_light.follow.as_str() {
         "keys" => match kb.show.as_str() {
-            _ if !c.keyboard.on => "own",
+            _ if !(c.keyboard.active && c.keyboard.on) => "own",
             _ if !kb.on => return Follow::Off,
             "effect" => return effect(&kb.effect, kb.sets.get(&kb.effect).or_else(|| c.modes.get(&kb.effect)), 3),
             "keys" => {
@@ -1801,7 +1801,8 @@ mod tests {
         let m = MacroDef { id: "a".into(), name: "Reload and run".into(), steps: vec![MacroStep { what: "KeyR".into(), down: true, wait: 40 }, MacroStep { what: "KeyR".into(), down: false, wait: 200 }], ..Default::default() };
         let library: Vec<Value> = crate::loops::LOOPS.iter().map(|l| json!({ "id": format!("ivy:{}", l.id), "name": l.name, "group": if l.id.starts_with("claude") { "Claude" } else { "IVY Loops" }, "still": false })).collect();
         c.keyboard.on = std::env::var_os("IVY_NEW").is_none();
-        c.keyboard.own = Some(crate::board::Report { mode: 11, palette: 1, slow: 3, bright: 5 });
+        c.keyboard.active = true;
+        c.keyboard.own = Some(crate::board::Report { mode: 16, group: 1, slow: 3, bright: 5, multi: false, color: [122, 44, 255] });
         let key = |press: Action, hold: Action| Button { press, hold, ..Default::default() };
         let layer = |name: &str, keys: Vec<(&str, Button)>| crate::remap::Layer { name: name.into(), keys: keys.into_iter().map(|(k, b)| (k.to_string(), b)).collect() };
         c.keyboard.profiles[0].layers = vec![layer("Normal", vec![("CapsLock", key(Action::with("keys", "Escape"), Action::with("layer", "1"))), ("Backquote", key(Action::with("macro", "a"), Default::default())), ("PageUp", key(Action::of("louder"), Default::default()))]), layer("Arrows", vec![("KeyI", key(Action::with("keys", "ArrowUp"), Default::default()))])];

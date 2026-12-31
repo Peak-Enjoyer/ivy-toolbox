@@ -72,6 +72,9 @@ impl Light {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct KeyboardCfg {
+    /// IVY Keyboard is there at all. Off until the user switches it on in the settings: then it is not
+    /// in the menu, nothing listens to keys and nothing talks to the keyboard.
+    pub active: bool,
     /// IVY Toolbox looks after the light. Off until the user says so: nothing is sent.
     pub on: bool,
     pub light: Light,
@@ -87,13 +90,22 @@ pub struct KeyboardCfg {
 }
 impl Default for KeyboardCfg {
     fn default() -> Self {
-        KeyboardCfg { on: false, light: Light::default(), own: None, remap: true, profile: 0, profiles: vec![remap::Profile { name: "Profile 1".into(), ..Default::default() }], by_app: false, game: Default::default() }
+        KeyboardCfg { active: false, on: false, light: Light::default(), own: None, remap: true, profile: 0, profiles: vec![remap::Profile { name: "Profile 1".into(), ..Default::default() }], by_app: false, game: Default::default() }
     }
 }
 impl KeyboardCfg {
     pub fn tidy(&mut self) {
         self.light.tidy();
-        self.own = self.own.filter(|r| r.fits() && r.mode != board::OWN);
+        self.own = self.own.filter(|r| r.fits() && r.mode != board::OWN).map(|mut r| {
+            r.group = r.group.max(1);
+            // From before colors were known: black would be no light at all.
+            if r.color == [0; 3] {
+                (r.color, r.multi) = ([122, 44, 255], r.multi || r.mode != 15);
+            }
+            r
+        });
+        // Every picture may go into memory that wears out, so there is no stream of them.
+        self.light.moving = false;
         if self.profiles.is_empty() {
             self.profiles.push(Default::default());
         }
@@ -497,7 +509,7 @@ impl Show {
 /// What the page has to know about the keyboard and never changes.
 pub fn about() -> serde_json::Value {
     use serde_json::json;
-    json!({ "keys": KEYS.iter().map(|k| json!([k.code, k.row, k.x, k.w])).collect::<Vec<_>>(), "wide": WIDE, "layers": remap::LAYERS, "profiles": remap::MOST_PROFILES })
+    json!({ "keys": KEYS.iter().map(|k| json!([k.code, k.row, k.x, k.w])).collect::<Vec<_>>(), "wide": WIDE, "layers": remap::LAYERS, "effects": board::EFFECTS, "profiles": remap::MOST_PROFILES })
 }
 
 // ------------------------------------------------------------------ to the keyboard
@@ -508,6 +520,8 @@ pub struct Slot {
     seq: u64,
     stop: bool,
     done: bool,
+    /// goes up when the part is switched on or off
+    poke: u64,
 }
 /// The newest picture on its way from the light engine to the keyboard.
 #[derive(Default)]
@@ -520,6 +534,11 @@ impl Frames {
             s.seq += 1;
             self.1.notify_all();
         }
+    }
+    /// IVY Keyboard was switched on or off.
+    pub fn wake(&self) {
+        self.0.lock().unwrap().poke += 1;
+        self.1.notify_all();
     }
     /// The keyboard's own light back on, then done.
     pub fn stop(&self) {
@@ -534,8 +553,6 @@ impl Frames {
 pub struct State {
     /// on its cable
     pub found: bool,
-    /// its receiver is plugged in, so it is used without the cable
-    pub wireless: bool,
     /// what it said about its own light last
     pub own: Option<Report>,
     /// the light was changed with the Fn keys, so it is left alone
@@ -543,8 +560,6 @@ pub struct State {
     /// changed keys, layers and game mode
     pub keys: remap::State,
 }
-
-const RECEIVER: &str = "vid_25a7&pid_fa70";
 
 /// A stand-in for the tests: pictures and reports it was sent.
 #[cfg(test)]
@@ -576,8 +591,8 @@ impl Dev {
             #[cfg(test)]
             Dev::Stand => STAND_IN.lock().unwrap().as_mut().is_some_and(|s| {
                 // Like the real one: another effect comes with the colors it had last time.
-                s.0 = if r.mode == s.0.mode { r } else { Report { mode: r.mode, bright: r.bright, palette: 0, slow: 1 } };
-                s.1.push(format!("{} {} {} {}", r.mode, r.palette, r.slow, r.bright));
+                s.0 = if r.mode == s.0.mode { r } else { Report { mode: r.mode, bright: r.bright, slow: 1, ..Default::default() } };
+                s.1.push(format!("{} {} {}", r.mode, r.slow, r.bright));
                 true
             }),
         }
@@ -624,6 +639,7 @@ pub fn tend(sh: Arc<Shared>, state: Arc<Mutex<State>>, news: Arc<AtomicBool>) {
     let mut cfg = KeyboardCfg::default();
     let mut changed_at = Instant::now();
     let mut by_hand = false;
+    let mut poke = 0u64;
     loop {
         // It works through a picture after it has got it, reds first and from the left. Another
         // one during that time leaves it with pieces of both.
@@ -663,21 +679,25 @@ pub fn tend(sh: Arc<Shared>, state: Arc<Mutex<State>>, news: Arc<AtomicBool>) {
             (by_hand, set, sent, odd) = (false, None, None, 0);
         }
         let viewed = sh.board_view.load(Relaxed);
-        if !cfg.on && !viewed {
+        if !cfg.active {
             // The keyboard gets its own light back when it is let go of.
             if let (Some(d), Some(own), Some(board::OWN)) = (&dev, cfg.own, set.map(|s| s.mode)) {
                 d.set(own);
             }
             (dev, set, sent) = (None, None, None);
             sh.board_want.store(false, Relaxed);
-            std::thread::sleep(Duration::from_millis(250));
+            sh.board_found.store(false, Relaxed);
+            state.lock().unwrap().found = false;
+            // Wakes up when a setting changes or the program ends, not before.
+            let g = sh.board.0.lock().unwrap();
+            let _g = sh.board.1.wait_while(g, |s| !s.stop && s.poke == poke).unwrap();
+            poke = _g.poke;
             continue;
         }
         if dev.is_none() && searched.is_none_or(|t| t.elapsed() > Duration::from_secs(if viewed { 2 } else { 8 })) {
             searched = Some(Instant::now());
             dev = Dev::connect();
             (set, sent, by_hand, checked, odd) = (None, None, false, Instant::now(), 0);
-            let wireless = dev.is_none() && !crate::mouse::channels(RECEIVER).is_empty();
             let own = dev.as_ref().and_then(|d| d.light());
             // What it played before anybody touched it is what it goes back to.
             if let Some(o) = own.filter(|o| cfg.own.is_none() && o.mode != board::OWN) {
@@ -686,7 +706,8 @@ pub fn tend(sh: Arc<Shared>, state: Arc<Mutex<State>>, news: Arc<AtomicBool>) {
                 news.store(true, Relaxed);
             }
             let mut st = state.lock().unwrap();
-            (st.found, st.wireless, st.own, st.by_hand) = (dev.is_some(), wireless, own.or(st.own), false);
+            (st.found, st.own, st.by_hand) = (dev.is_some(), own.or(st.own), false);
+            sh.board_found.store(st.found, Relaxed);
         }
         let live = cfg.on && cfg.light.show != "own" && !by_hand;
         // The window draws the keys also while no keyboard is there.
@@ -762,6 +783,7 @@ pub fn tend(sh: Arc<Shared>, state: Arc<Mutex<State>>, news: Arc<AtomicBool>) {
         if !ok {
             dev = None;
             searched = None;
+            sh.board_found.store(false, Relaxed);
             state.lock().unwrap().found = false;
         } else {
             let mut st = state.lock().unwrap();
@@ -966,7 +988,7 @@ mod tests {
     /// its own light is remembered, colors come, and at the end everything is as it was.
     #[test]
     fn the_keyboard_is_left_as_it_was_found() {
-        let first = Report { mode: 11, palette: 1, slow: 3, bright: 5 };
+        let first = Report { mode: 11, group: 1, slow: 3, bright: 5, multi: true, color: [9, 8, 7] };
         *STAND_IN.lock().unwrap() = Some((first, vec![]));
         let sh = Arc::new(Shared::default());
         let (state, news): (Arc<Mutex<State>>, Arc<AtomicBool>) = Default::default();
@@ -979,8 +1001,12 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(20));
             }
         };
-        // Only looked at.
+        // Switched off: not even looked for.
         sh.board_view.store(true, Relaxed);
+        std::thread::sleep(Duration::from_millis(600));
+        assert!(!state.lock().unwrap().found && log().is_empty() && !sh.board_found.load(Relaxed));
+        sh.change(|c| c.keyboard.active = true);
+        sh.board.wake();
         wait("found", &|| state.lock().unwrap().found);
         wait("its light is remembered", &|| sh.cfg.lock().unwrap().keyboard.own == Some(first));
         std::thread::sleep(Duration::from_millis(400));
@@ -989,7 +1015,7 @@ mod tests {
         sh.change(|c| c.keyboard.on = true);
         sh.board.put(vec![[7, 8, 9]; 69]);
         wait("colors", &|| log().len() >= 2);
-        assert_eq!(log()[..2], ["keys [7, 8, 9]".to_string(), "19 1 3 5".into()]);
+        assert_eq!(log()[..2], ["keys [7, 8, 9]".to_string(), "19 3 5".into()]);
         // Moving colors: every picture counts.
         sh.change(|c| c.keyboard.light.moving = true);
         for k in 0..20u8 {
@@ -1024,13 +1050,13 @@ mod tests {
         sh.change(|c| c.keyboard.light.show = "own".into());
         wait("its own", &|| STAND_IN.lock().unwrap().as_ref().unwrap().0 == first);
         // Another of its effects in another color: it takes a second try, and the choice stays.
-        let pick = Report { mode: 15, palette: 4, slow: 2, bright: 5 };
+        let pick = Report { mode: 15, group: 1, slow: 2, bright: 5, multi: false, color: [140, 0, 255] };
         sh.change(|c| c.keyboard.own = Some(pick));
         wait("the chosen color", &|| STAND_IN.lock().unwrap().as_ref().unwrap().0 == pick);
         std::thread::sleep(Duration::from_millis(6000));
         assert_eq!(sh.cfg.lock().unwrap().keyboard.own, Some(pick));
         // With the Fn keys: that is taken over.
-        let by_fn = Report { palette: 7, ..pick };
+        let by_fn = Report { color: [0, 255, 0], ..pick };
         STAND_IN.lock().unwrap().as_mut().unwrap().0 = by_fn;
         wait("taken over", &|| sh.cfg.lock().unwrap().keyboard.own == Some(by_fn));
         sh.change(|c| c.keyboard.own = Some(first));
@@ -1038,6 +1064,15 @@ mod tests {
         sh.change(|c| c.keyboard.light.show = "light".into());
         sh.board.put(vec![[4, 4, 4]; 69]);
         wait("colors again", &|| STAND_IN.lock().unwrap().as_ref().unwrap().0.mode == board::OWN);
+        // Switched off as a whole: its own light back, and hands off.
+        sh.change(|c| c.keyboard.active = false);
+        sh.board.wake();
+        wait("let go", &|| !sh.board_found.load(Relaxed) && STAND_IN.lock().unwrap().as_ref().unwrap().0.mode == first.mode);
+        STAND_IN.lock().unwrap().as_mut().unwrap().0 = first;
+        let n = log().len();
+        sh.board.put(vec![[5, 5, 5]; 69]);
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(log().len(), n);
         sh.board.stop();
         t.join().unwrap();
         assert_eq!(STAND_IN.lock().unwrap().take().unwrap().0, first);

@@ -32,7 +32,7 @@ Sync Presets sets the strip, the PC and the cooler screen together.
 NEW IN 4.0
 ----------
 
-  - IVY Keyboard, for the CIY X79. Over its cable every key gets a color of
+  - IVY Keyboard, for the CIY X79, as an option in the settings. Over its cable every key gets a color of
     its own: those of the light strip, the PC, the room or the mouse, of an
     effect, or colors you paint yourself.
     Keys can do other things: another key, a shortcut, a macro, a program,
@@ -337,23 +337,23 @@ HOW TO USE IT
   The choice counts for its own colors, the synced ones and the DPI stages.
   "Natural" is on at first; "Full" sends the colors as they are.
 
+  IVY Keyboard is optional. Switch it on under Settings, General, "Use IVY
+  Keyboard". It works only while the keyboard is on its cable. Switched off,
+  it is not in the menu, nothing listens to your keys, and every key does
+  what is printed on it.
+
   IVY Keyboard, light: plug in the cable and press MODE under the keyboard
   until the USB light is on. Then choose under Light where the colors come
   from. Nothing is sent before that. What the keyboard played by itself is
   remembered and comes back when IVY Toolbox is closed. If you change the
   light with the Fn keys, IVY Toolbox leaves it alone until you say so.
-  On the dongle everything works except the light: the keyboard takes no
-  colors from the PC there, and nobody has written down how it could. Use
-  its own keys: Fn+Backspace switches the light on and off, Fn and the arrow
-  up or down makes it brighter or darker, Fn+Enter changes the color. With
-  the cable in, the light from IVY Toolbox comes back by itself.
   The keys stand still and change with your presets, because the keyboard
-  blinks for a moment with every new picture. "Moving colors" flicker
-  slowly; its built-in effects move smoothly.
+  blinks for a moment with every new picture. For movement choose "Built
+  into the keyboard": 18 effects, most of them in any color, played by the
+  keyboard itself and smooth.
 
   IVY Keyboard, keys: click a key in the picture and choose what it does.
-  This works wirelessly too, with every keyboard on the PC, but only while
-  IVY Toolbox runs, and not in windows that run as administrator. Fn works
+  This works only while the keyboard is on its cable and IVY Toolbox runs, and not in windows that run as administrator. Fn works
   inside the keyboard and cannot be changed.
 
   Way out: hold Esc for five seconds. All changed keys and game mode are off

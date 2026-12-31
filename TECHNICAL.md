@@ -199,20 +199,22 @@ message is followed by 60 ms of rest, as in the original.
 CIY X79 (69 keys, French), SinoWealth chip, over its cable USB `258A:0049`. Many keyboards share this number, so
 `board.rs` first looks whether the channels of MI_01 have exactly the sizes 42, 379, 505 and 1921 and whether the answer
 to `0A` makes sense. All are HID feature reports on usage `FF00:0001`. The meaning of `0A` and `0B` comes from public
-notes about this model and was confirmed on the user's keyboard on 2026-12-31.
+notes about this model, was confirmed on the user's keyboard, and read again on 2026-12-31 out of the maker's own program
+("CIY X79 Setup V1.0.5" from ciy.ink; read, never run, no code copied). That program also gives the effects their names
+(`EFFECTS` in `board.rs`).
 
 | Report | Size | Contents |
 | --- | --- | --- |
-| `0A` light | 42 | mode (0 off, 1 to 18 its own effects, 15 one color, 19 the colors of `0B`), palette 0 to 10, slowness 0 to 4, brightness 0 to 5. Can be read back, a little late. Kept by the keyboard, so it is written only when it changes |
-| `0B` colors | 379 | 126 reds, 126 greens, 126 blues. A lamp sits one place after its number in the key table. Memory that forgets, so often is fine. One takes 52 ms, and the keyboard needs 50 ms of rest after it, or it shows pieces of several pictures: about nine a second |
-| `09` key table | 505 | 126 x 4 bytes. **Only ever read, never written**: how to change it is written down nowhere |
+| `0A` light | 42 | byte 1 effect (0 off, 1 to 18 its own, 19 the colors of `0B`), 2 stored color group from 1, 3 slowness 0 to 4, 4 brightness 0 to 5, 5: 8 = all colors, else 0, 6 to 8 red, green, blue. Can be read back, a little late. Kept by the keyboard, so it is written only when it changes, with 100 ms of rest |
+| `0B` colors | 379 | 126 reds, 126 greens, 126 blues. A lamp sits one place after its number in the key table. One takes 52 ms, and the keyboard needs 50 ms of rest after it, or it shows pieces of several pictures: about nine a second |
+| `09` key table | 505 | 126 x 4 bytes. The maker's program reads it, puts its changes in and writes it back. **Here it is only read so far** |
 | `05`, `0C` | 6, 1921 | firmware, and unknown. **Never touched** |
 
 - `src/keyboard.rs`: settings, a color for every key (inside the light engine), and the thread that sends. Effects run on the
   strip's layout and each key takes the color of the strip's place above it; flames, rain, snow and the equalizer are drawn for the keys.
 - **Every `0B` makes the keyboard blink**, even the same picture again (seen by the user on 2026-12-31 with `board_flicker`).
   So the keys stand still: `Show::stand` makes one picture out of the colors of an effect and sends another only when something
-  else is to be shown; the screen and temperatures go along every ten seconds at most. `moving` sends three a second all the same.
+  else is to be shown; the screen and temperatures go along every ten seconds at most. `moving` (three a second) is switched off.
 - Mode 19 is set once, then only `0B` goes out. The report the keyboard had before is `keyboard.own` and goes back when the
   program ends. If the mode is another one twice in a row, somebody used the Fn keys: hands off until something is set here.
 - `src/remap.rs`: what keys do. `Machine` decides without Windows, so the tests try everything, also at random.
@@ -220,8 +222,9 @@ notes about this model and was confirmed on the user's keyboard on 2026-12-31.
   Nothing typed is kept. Esc for five seconds switches it all off (`WAY_OUT`).
 - The keyboard remembers palette and speed for each of its effects: a `0A` that changes the effect brings the remembered ones
   back, so it is sent again until the answer matches (three times at most). Confirmed by the user on 2026-12-31.
-- The wireless receiver (`25A7:FA70`) has no channel for any of this: one feature report of 7 bytes on `FF02:0002` and one input
-  on `FF01:0000`, both described nowhere (searched again on 2026-12-31). **Nothing is ever sent to it.** Changed keys work with it. Direction, sleep time and battery are not known.
+- Whether `0B` goes into memory that wears out is not certain, so there is no stream of pictures any more: one for each preset.
+- Only the cable: nothing is ever sent to the keyboard's wireless receiver. `keyboard.active` is off at first; then the part is not in the
+  menu, no listener is started and no thread of it wakes up. Changed keys count only while the keyboard is on its cable (`board_found`).
 - `cargo test --lib -- --ignored --nocapture board_reads` only asks; `board_shows` (needs `IVY_STOP`) and `board_speed` show colors
   and put the light back.
 

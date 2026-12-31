@@ -18,7 +18,7 @@ function lostKeys(p) {
 }
 function keyboardWords() {
   const b = S.board || {}, game = (b.keys || {}).game ? "Game mode · " : "", n = K().remap ? changedKeys(KP()).length : 0, keys = n ? n + (n === 1 ? " changed key" : " changed keys") : "";
-  if (!b.found) return [game || n ? true : null, game + (keys || (b.wireless ? "Wireless" : K().on ? "Not on its cable" : "Not connected"))];
+  if (!b.found) return [null, "Not on its cable"];
   if (!K().on) return [null, game + (keys || "Connected, light not set up yet")];
   if (b.by_hand) return [null, game + "Light changed with the Fn keys"];
   if (!KL().on) return [null, game + "Light off"];
@@ -73,6 +73,7 @@ function keyEffect() {
   if (KL().sets[m.id]) kids.push(button("The same as in IVY Light", () => { delete KL().sets[m.id]; saveKeys(); drawKeyboard(); }, "quiet"));
   return kids;
 }
+const DABS = ["#ff2d2d", "#ff8a00", "#ffe600", "#22e05a", "#00c8ff", "#2f5bff", "#9742ff", "#ff2d9b", "#ffffff", "#000000"];
 const GROUPS = [["Everything", () => true], ["Letters", c => /^Key|Semicolon/.test(c)], ["WASD", c => /^Key[WASD]$/.test(c)], ["Numbers", c => /^Digit/.test(c)], ["Arrows", c => /^Arrow/.test(c)], ["Top row", c => (S.keyboard.keys.find(k => k[0] === c) || [])[1] === 0]];
 
 const KPAGES = {
@@ -90,12 +91,6 @@ const KPAGES = {
     return kids;
   },
   light() {
-    // Without the cable no color arrives, so nothing here pretends it would.
-    if (!(S.board || {}).found) return [el("div", { className: "box", style: "max-width:640px" }, el("h2", {}, "The light needs the cable"),
-      el("p", { className: "hint" }, "On its dongle this keyboard takes no colors from the PC. Everything else works there: changed keys, layers, macros and game mode."),
-      el("p", { className: "hint" }, "Plug in the cable and press MODE under the keyboard until the USB light is on. Your colors come back by themselves, and you can choose them here again."),
-      el("h3", { style: "margin-top:16px" }, "On the dongle, with the keyboard's own keys"),
-      el("div", { className: "keys" }, ...[["Fn + ↑ and ↓", "Brighter and darker"], ["Fn + Backspace", "Light on or off"], ["Fn + Enter", "Another color"]].map(([a, b]) => el("div", {}, el("span", {}, b), el("kbd", {}, a)))))];
     const now = K().on, cards = el("div", { className: "looks" }, ...LIGHTS.map(([id, name, about]) => el("button", { className: "preset", "aria-pressed": now && KL().show === id, onclick: () => { K().on = true; KL().show = id; KL().on = true; saveKeys(); again(); } }, el("span", { className: "words" }, el("b", {}, name), el("small", {}, about)))));
     return [boardPic(), ...(now ? [] : [el("div", { className: "box", style: "margin-top:16px;max-width:640px" }, el("h2", {}, "Let IVY Keyboard color your keys"), el("p", { className: "hint" }, "Nothing has been sent to the keyboard yet. When you choose a light below, IVY Toolbox colors every key over the cable. What the keyboard plays now is remembered and comes back when IVY Toolbox is closed."))]),
       el("h2", { className: "group" }, "Where the light comes from"), cards];
@@ -144,35 +139,37 @@ function drawKeyboardSide() {
     const lost = lostKeys(KP());
     if (lost.length) kids.push(el("p", { className: "hint", style: "color:var(--warn)" }, "No key types " + lost.map(fullName).join(", ") + " any more."));
     kids.push(h("All changed keys"), flip("Changed keys work", k.remap, v => { k.remap = v; saveKeys(); drawKeyboardSide(); }, "Off: every key does what is printed on it."),
-      hint("They work while IVY Toolbox runs, over the cable and wirelessly, with every keyboard on this PC. In windows that run as administrator keys stay as printed."),
+      hint("They work while IVY Toolbox runs and this keyboard is on its cable. In windows that run as administrator keys stay as printed."),
       hint("Way out: hold Esc for five seconds, and everything is as printed again. What you type is never kept or sent."),
       hint("Online games with anti-cheat may not like changed keys and macros. Switch them off here for those, or give such a game a profile without changes."));
   } else if (kTab === "light") {
     const l = KL(), save = () => saveKeys();
-    if (!(S.board || {}).found) { box.replaceChildren(h("Why not?"), hint("The dongle has no way in for the light that anybody has written down. Trying things out could break the keyboard, so IVY Toolbox sends nothing to it."), hint("Your choice for the cable: " + LIGHTS.find(x => x[0] === l.show)[1] + ".")); return drawKeyboardState(); }
     kids.push(h(LIGHTS.find(x => x[0] === l.show)[1]));
     if (l.show === "own") {
-      const o = k.own ||= { mode: 1, palette: 1, slow: 2, bright: 5 }, go = () => { k.on = true; saveKeys(); drawKeyboardSide(); };
-      kids.push(hint("The keyboard has 18 effects of its own but no names for them, so try them. They stay in the keyboard while IVY Toolbox is closed."),
-        el("div", { className: "chips" }, ...Array.from({ length: 18 }, (_, i) => el("button", { "aria-pressed": o.mode === i + 1, onclick: () => { o.mode = i + 1; go(); } }, i === 14 ? "15 · one color" : i + 1))),
-        el("p", { className: "hint" }, "Colors"), el("div", { className: "chips" }, ...Array.from({ length: 11 }, (_, i) => el("button", { "aria-pressed": o.palette === i, onclick: () => { o.palette = i; go(); } }, i + 1))),
-        slider("Speed", 1, 5, 5 - o.slow, v => v + " of 5", v => { o.slow = 5 - v; save(); }), slider("Brightness", 0, 5, o.bright, v => v + " of 5", v => { o.bright = v; save(); drawHead(); }));
+      const o = k.own ||= { mode: 15, group: 1, slow: 2, bright: 5, multi: false, color: [122, 44, 255] }, E = S.keyboard.effects, e = E.find(x => x[0] === o.mode) || E[0], go = () => { k.on = true; saveKeys(); drawKeyboardSide(); };
+      const hex = c => "#" + c.map(v => v.toString(16).padStart(2, "0")).join("");
+      kids.push(field("Effect", E.map(x => [String(x[0]), x[1]]), String(e[0]), v => { o.mode = +v; go(); }));
+      if (e[2]) {
+        const c = el("input", { type: "color", value: hex(o.color), "aria-label": "Color" }), pick = x => { o.color = rgbOf(x); o.multi = false; go(); }; c.onchange = () => pick(c.value);
+        kids.push(el("div", { className: "chips" }, ...[[false, "One color"], [true, "All colors"]].map(([v, t]) => el("button", { "aria-pressed": o.multi === v, onclick: () => { o.multi = v; go(); } }, t))));
+        if (!o.multi) kids.push(el("div", { className: "colors" }, el("div", { className: "sw" }, c), ...DABS.filter(x => x !== "#000000").map(x => el("button", { className: "dab", style: "background:" + x, title: x, "aria-label": "Color " + x, "aria-pressed": x === hex(o.color), onclick: () => pick(x) }))));
+      }
+      if (o.mode !== 15) kids.push(slider("Speed", 1, 5, 5 - o.slow, v => v + " of 5", v => { o.slow = 5 - v; save(); }));
+      kids.push(slider("Brightness", 0, 5, o.bright, v => v + " of 5", v => { o.bright = v; save(); drawHead(); }), hint("The keyboard plays this by itself: smooth, without blinking, and also while IVY Toolbox is closed."));
     } else {
       kids.push(slider("Brightness", 1, 100, Math.round(l.bright), v => v + "%", v => { l.bright = v; save(); drawHead(); }));
       if (l.show === "effect") kids.push(...keyEffect());
-      if (l.show !== "keys") kids.push(flip("Moving colors", l.moving, v => { l.moving = v; saveKeys(); drawKeyboardSide(); }, l.moving ? "Your keyboard blinks for a moment with every new picture, so this flickers." : "Off: the keys show the colors and stand still. Moving ones flicker on this keyboard."));
-      if (l.show !== "keys" && !l.moving) kids.push(hint("The picture changes when you choose another preset or effect. Colors that follow the screen or a temperature go along every ten seconds at most. For smooth movement, “Built into the keyboard” has 18 effects."));
+      if (l.show !== "keys") kids.push(hint("The picture changes when you choose another preset or effect. Colors that follow the screen or a temperature go along every ten seconds at most. For smooth movement, “Built into the keyboard” has 18 effects."));
       if (l.show === "keys") {
         // For all keys a color shows at once. For single ones it is the brush.
         const c = el("input", { type: "color", value: kOne ? kBrush : l.base, "aria-label": "Color" }), dabs = [];
         const pick = x => { kBrush = c.value = x; if (!kOne) { l.base = x; l.keys = {}; save(); } dabs.forEach(d => d.setAttribute("aria-pressed", d.title === x)); };
         c.oninput = () => pick(c.value);
-        dabs.push(...["#ff2d2d", "#ff8a00", "#ffe600", "#22e05a", "#00c8ff", "#2f5bff", "#9742ff", "#ff2d9b", "#ffffff", "#000000"].map(x => el("button", { className: "dab", style: "background:" + x, title: x, "aria-label": "Color " + x, "aria-pressed": x === c.value, onclick: () => pick(x) })));
+        dabs.push(...DABS.map(x => el("button", { className: "dab", style: "background:" + x, title: x, "aria-label": "Color " + x, "aria-pressed": x === c.value, onclick: () => pick(x) })));
         kids.push(el("div", { className: "chips" }, ...[[false, "All keys"], [true, "Single keys"]].map(([v, t]) => el("button", { "aria-pressed": kOne === v, onclick: () => { kOne = v; if (v) kBrush = l.base; drawKeyboardSide(); } }, t))),
           el("div", { className: "colors" }, el("div", { className: "sw" }, c), ...dabs), hint(kOne ? "Pick a color, then click or drag over the keys in the picture, or press a group below. Black turns a key off." : "Pick a color: all keys get it at once."),
           ...(kOne ? [el("div", { className: "chips" }, ...GROUPS.slice(1).map(([t, f]) => el("button", { onclick: () => { for (const [x] of S.keyboard.keys) if (f(x)) l.keys[x] = kBrush; save(); } }, t)))] : []));
       }
-      kids.push(hint("Over the cable only: wirelessly the keyboard takes no colors from the PC."));
     }
   } else if (kTab === "game") {
     kids.push(h("Good to know"), hint("Ctrl + Shift + Esc and Ctrl + Alt + Del always work."), hint("“Game mode on / off” can also sit on a key or a mouse button."), hint("Some games with anti-cheat may not like that a program looks at the keys. IVY Toolbox only does so while game mode or a changed key needs it."));
@@ -183,15 +180,19 @@ function drawKeyboardSide() {
   box.replaceChildren(...kids); box.scrollTop = y; drawKeyboardState();
 }
 function drawKeyboardState() {
-  if (view !== "keyboard") return; const b = S.board || {}, ks = b.keys || {};
+  if (view !== "keyboard" || !(S.board || {}).found) return; const b = S.board, ks = b.keys || {};
   notice(ks.out ? ["Esc was held for five seconds: changed keys and game mode are off.", "Changed keys on again", () => { K().remap = true; saveKeys(); S.board.keys.out = false; drawKeyboard(); }]
-    : kTab !== "light" || !b.found ? null : b.by_hand ? ["The light was changed with the Fn keys, so IVY Keyboard leaves it alone.", "Color the keys again", () => send("board_again")] : null);
+    : kTab !== "light" ? null : b.by_hand ? ["The light was changed with the Fn keys, so IVY Keyboard leaves it alone.", "Color the keys again", () => send("board_again")] : null);
   const used = $("#kused"), done = ks.last && [...KP().layers.slice(1).reverse(), KP().layers[0]].map(l => l.keys[ks.last]).find(Boolean);
   if (used) used.textContent = ks.listens === false ? "No key is changed, so IVY Toolbox is not listening." : ks.last ? "Last: " + fullName(ks.last) + (done ? " → " + keyWords(done) : "") + " (" + ks.times + (ks.times === 1 ? " press)" : " presses)") : "Press a changed key: what it does shows up here.";
   const at = kTab === "keys" && ks.layer; for (const c of document.querySelectorAll("#kbody > .tools .chips button")) c.classList.toggle("now", !!at && c.textContent === layerName(ks.layer));
 }
 function drawKeyboard() {
-  if (!S) return; const y = $("#kmain").scrollTop; if (!KP().layers[kLayer]) kLayer = 0;
+  if (!S) return; const y = $("#kmain").scrollTop, there = !!(S.board || {}).found; if (!KP().layers[kLayer]) kLayer = 0;
+  // Without its cable the keyboard cannot be reached, so there is nothing to set here.
+  $("#pkeyboard").classList.toggle("new", !there); $("#ktabs").style.display = there ? "" : "none";
+  if (!there) { notice(null); return $("#kbody").replaceChildren(el("div", { className: "welcome box" }, el("h2", {}, "Plug in your keyboard"), el("p", {}, "IVY Keyboard works over the cable only. Plug it in and press MODE under the keyboard until the USB light is on. This page then opens by itself."),
+    el("p", {}, "Until then every key does what is printed on it."), el("div", { className: "tools" }, button("Switch IVY Keyboard off", () => { K().active = false; saveKeys(true); go("settings"); })))); }
   $("#ktabs").replaceChildren(...KTABS.map(([k, t]) => el("button", { role: "tab", "aria-selected": k === kTab, onclick: () => { if (mRec) stopRecording(); kTab = k; mAsk = ""; drawKeyboard(); } }, t)));
   $("#kbody").replaceChildren(...KPAGES[kTab]()); $("#kmain").scrollTop = y; drawKeyboardSide();
 }

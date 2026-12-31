@@ -67,23 +67,35 @@ pub const WIDE: f32 = 16.0;
 pub struct Report {
     /// 0 off, 1 to 18 its own effects, `OWN` the colors sent to it
     pub mode: u8,
-    /// 0 to 10
-    pub palette: u8,
+    /// which stored set of key colors belongs to it, from 1
+    pub group: u8,
     /// 0 fastest to 4
     pub slow: u8,
     /// 0 to 5
     pub bright: u8,
+    /// all colors in turn instead of one
+    pub multi: bool,
+    pub color: [u8; 3],
 }
+/// Its own effects as the maker's program calls them, and whether a color can be chosen.
+pub const EFFECTS: [(u8, &str, bool); 18] = [
+    (15, "Solid", true), (16, "Breathing", true), (18, "Breathing in all colors", false), (3, "Rainbow waves", false), (2, "Rainbow roulette", false), (1, "Neon stream", false),
+    (4, "RGB diffusion", false), (11, "Starry night", true), (7, "Stormy weather", true), (14, "Sine wave", true), (5, "Ripple 1", true), (6, "Ripple 2", true), (17, "Ripple 3", true),
+    (8, "Achilles arrow 1", true), (9, "Achilles arrow 2", true), (10, "Horse race", true), (12, "Rush hour", true), (13, "Ping pong", true),
+];
 /// The mode that shows the colors of report `0B`.
 pub const OWN: u8 = 19;
 impl Report {
     fn of(b: &[u8]) -> Option<Report> {
-        let l = Report { mode: *b.get(1)?, palette: b[2], slow: b[3], bright: b[4] };
+        if b.len() < 9 {
+            return None;
+        }
+        let l = Report { mode: b[1], group: b[2], slow: b[3], bright: b[4], multi: b[5] == 8, color: [b[6], b[7], b[8]] };
         (b[0] == LIGHT.0 && l.fits()).then_some(l)
     }
     /// Only values the notes give a meaning. Anything else is neither believed nor sent.
     pub fn fits(&self) -> bool {
-        self.mode <= OWN && self.palette <= 10 && self.slow <= 4 && self.bright <= 5
+        self.mode <= OWN && self.group <= 10 && self.slow <= 4 && self.bright <= 5
     }
 }
 
@@ -123,9 +135,13 @@ impl Board {
         if Report::of(&b) == Some(l) {
             return true;
         }
-        (b[1], b[2], b[3], b[4]) = (l.mode, l.palette, l.slow, l.bright);
+        (b[1], b[2], b[3], b[4]) = (l.mode, l.group, l.slow, l.bright);
+        // As the maker's program does it: 8 for all colors, else the color itself.
+        b[5] = if l.multi { 8 } else { 0 };
+        b[6..9].copy_from_slice(&l.color);
         let ok = write(&self.light, &b);
-        std::thread::sleep(Duration::from_millis(50));
+        // It gives the keyboard this long, too.
+        std::thread::sleep(Duration::from_millis(100));
         ok
     }
     /// Colors in the order of `KEYS`. They go into memory that forgets, so often is fine.
@@ -174,8 +190,8 @@ mod tests {
         let b = color_message(&c);
         assert_eq!((b.len(), b[0], b[1 + 15], b[1 + 126 + 15], b[1 + 252 + 15]), (379, 0x0B, 1, 2, 3));
         assert_eq!(b.iter().filter(|v| **v != 0).count(), 4);
-        assert!(Report::of(&[0x0A, 11, 1, 3, 5, 0]).is_some_and(|l| l.bright == 5));
-        assert!(Report::of(&[0x0A, 40, 1, 3, 5, 0]).is_none() && Report::of(&[0x0B, 1, 1, 3, 5, 0]).is_none());
+        assert!(Report::of(&[0x0A, 11, 1, 3, 5, 8, 1, 2, 3, 0]).is_some_and(|l| l.bright == 5 && l.multi && l.color == [1, 2, 3]));
+        assert!(Report::of(&[0x0A, 40, 1, 3, 5, 0, 0, 0, 0, 0]).is_none() && Report::of(&[0x0B, 1, 1, 3, 5, 0, 0, 0, 0, 0]).is_none() && Report::of(&[0x0A, 1]).is_none());
     }
     /// Changes the light of the real keyboard and puts it back:
     /// purple, green, only I V Y in red, a moving rainbow; round and round until the file named
@@ -247,10 +263,10 @@ mod tests {
         let b = Board::connect().expect("no keyboard on the cable");
         let was = b.light().unwrap();
         println!("before: {was:?}");
-        for r in [Report { mode: 15, palette: 2, slow: 1, bright: 5 }, Report { mode: 5, palette: 3, slow: 2, bright: 5 }] {
+        for r in [Report { mode: 15, group: 1, slow: 1, bright: 5, multi: false, color: [140, 0, 255] }, Report { mode: 16, group: 1, slow: 2, bright: 5, multi: false, color: [0, 120, 255] }] {
             let ok = b.set_light(r);
             let t = std::time::Instant::now();
-            print!("set {} {} {} {} ({ok}):", r.mode, r.palette, r.slow, r.bright);
+            print!("set {r:?} ({ok}):");
             for ms in [60u64, 400, 1200, 3000] {
                 std::thread::sleep(Duration::from_millis(ms).saturating_sub(t.elapsed()));
                 let raw = read(&b.light, LIGHT).unwrap_or_default();
@@ -259,15 +275,6 @@ mod tests {
             println!();
         }
         println!("put back: {} {:?}", b.set_light(was), b.light());
-    }
-    /// Only looks at sizes, of the wireless receiver as well: `-- --ignored --nocapture receiver_channels`
-    #[test]
-    #[ignore]
-    fn receiver_channels() {
-        println!("on the cable: {}", known().is_some());
-        for (p, c) in channels("vid_25a7&pid_fa70") {
-            println!("receiver {:04X}:{:04X} in {} out {} feature {} | {}", c.UsagePage, c.Usage, c.InputReportByteLength, c.OutputReportByteLength, c.FeatureReportByteLength, p.to_lowercase().split('#').nth(1).unwrap_or(""));
-        }
     }
     /// Only reads: `cargo test --lib -- --ignored --nocapture board_reads`
     #[test]

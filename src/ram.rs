@@ -68,6 +68,25 @@ pub fn ask(what: &str) -> bool {
 pub struct Link {
     cell: *mut Colors,
     last: [[[u8; 3]; MAX]; STICKS],
+    at: Instant,
+}
+
+/// The way to the sticks is slow, and the helper keeps a processor busy for as long as it takes.
+/// So they get fifteen pictures a second, and differences nobody can see have to wait.
+const PACE: Duration = Duration::from_millis(66);
+const FAINT: u8 = 5;
+const LATER: Duration = Duration::from_millis(400);
+
+fn worth_it(last: &[[[u8; 3]; MAX]; STICKS], now: &[[[u8; 3]; MAX]; STICKS], since: Duration) -> bool {
+    if now == last {
+        return false;
+    }
+    // Dark is dark: the last picture of a fade must never get lost.
+    if now.iter().flatten().flatten().all(|v| *v == 0) {
+        return true;
+    }
+    let far = last.iter().flatten().flatten().zip(now.iter().flatten().flatten()).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0);
+    since >= if far > FAINT { PACE } else { LATER }
 }
 
 unsafe impl Send for Link {}
@@ -82,7 +101,7 @@ impl Link {
             }
             let cell = view.Value as *mut Colors;
             (&raw mut (*cell).magic).write_volatile(MAGIC);
-            Some(Link { cell, last: [[[0; 3]; MAX]; STICKS] })
+            Some(Link { cell, last: [[[0; 3]; MAX]; STICKS], at: Instant::now() })
         }
     }
 
@@ -93,10 +112,10 @@ impl Link {
                 *a = *b;
             }
         }
-        if now == self.last {
+        if !worth_it(&self.last, &now, self.at.elapsed()) {
             return;
         }
-        self.last = now;
+        (self.last, self.at) = (now, Instant::now());
         unsafe {
             (&raw mut (*self.cell).leds).write_volatile(now);
             let seq = (&raw const (*self.cell).seq).read_volatile();
@@ -152,5 +171,20 @@ impl Client {
             }
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_sticks_get_what_can_be_seen() {
+        let one = |v: u8| { let mut a = [[[0u8; 3]; MAX]; STICKS]; a[0][0][0] = v; a };
+        let ms = Duration::from_millis;
+        assert!(!worth_it(&one(9), &one(9), ms(9999)));
+        assert!(!worth_it(&one(9), &one(200), ms(30)) && worth_it(&one(9), &one(200), ms(70)));
+        // A faint change waits, but comes.
+        assert!(!worth_it(&one(100), &one(103), ms(300)) && worth_it(&one(100), &one(103), ms(400)));
+        assert!(worth_it(&one(2), &one(0), ms(1)), "the end of a fade");
     }
 }

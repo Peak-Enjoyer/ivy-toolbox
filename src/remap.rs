@@ -754,10 +754,13 @@ pub fn tend(sh: Arc<crate::engine::Shared>, news: Arc<AtomicBool>) {
     let mut cfg = crate::keyboard::KeyboardCfg::default();
     let mut turn = 0u32;
     let (mut front, mut full): (Option<String>, bool) = (None, false);
+    let mut there = false;
     while !sh.quit.load(Relaxed) {
         let r = sh.rev.load(Relaxed);
         turn = turn.wrapping_add(1);
-        let look = turn % 2 == 0 && (cfg.by_app && cfg.remap || cfg.game.auto);
+        let look = there && turn % 2 == 0 && (cfg.by_app && cfg.remap || cfg.game.auto);
+        let here = cfg.active && sh.board_found.load(Relaxed);
+        let came = std::mem::replace(&mut there, here) != here;
         if std::mem::take(&mut STATE.lock().unwrap().out) {
             // The way out: everything off, and it stays off until somebody switches it on.
             sh.change(|c| (c.keyboard.remap, c.keyboard.game.on, c.keyboard.game.auto) = (false, false, false));
@@ -768,14 +771,15 @@ pub fn tend(sh: Arc<crate::engine::Shared>, news: Arc<AtomicBool>) {
             front = if cfg.by_app { gear::in_front() } else { None };
             full = cfg.game.auto && crate::sys::full_screen_on(&crate::sys::main_screen());
         }
-        if r != rev || look {
+        if r != rev || look || came {
             if r != rev {
                 rev = r;
                 cfg = sh.cfg.lock().unwrap().keyboard.clone();
             }
             let at = front.as_deref().filter(|_| cfg.by_app).and_then(|f| cfg.profiles.iter().position(|p| !p.app.is_empty() && p.app.eq_ignore_ascii_case(f))).unwrap_or(cfg.profile);
             let game = cfg.game.on || cfg.game.auto && full;
-            let new = Plan::of(cfg.profiles.get(at).filter(|_| cfg.remap), Some(&cfg.game).filter(|_| game));
+            there = cfg.active && sh.board_found.load(Relaxed);
+            let new = if there { Plan::of(cfg.profiles.get(at).filter(|_| cfg.remap), Some(&cfg.game).filter(|_| game)) } else { Plan::default() };
             if new != plan {
                 set(new.clone());
                 plan = new;
@@ -783,7 +787,7 @@ pub fn tend(sh: Arc<crate::engine::Shared>, news: Arc<AtomicBool>) {
             let mut s = STATE.lock().unwrap();
             (s.profile, s.game) = (at, game);
         }
-        std::thread::sleep(Duration::from_millis(250));
+        std::thread::sleep(Duration::from_millis(if cfg.active { 250 } else { 1000 }));
     }
     set(Plan::default());
 }

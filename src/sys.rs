@@ -189,6 +189,25 @@ unsafe fn ask_file(d: &windows::Win32::UI::Shell::IFileDialog, title: &str, kind
     Some(s.into())
 }
 
+/// Which of these programs run. One look at the list of programs for all of them.
+pub fn running<const N: usize>(names: [&str; N]) -> [bool; N] {
+    let mut found = [false; N];
+    unsafe {
+        let Ok(s) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return found };
+        let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut ok = Process32FirstW(s, &mut e).is_ok();
+        while ok {
+            for (f, name) in found.iter_mut().zip(names) {
+                // Without making a text of every name on the PC.
+                *f |= name.len() < 260 && e.szExeFile[name.len()] == 0 && name.bytes().zip(e.szExeFile).all(|(a, b)| b < 128 && a.eq_ignore_ascii_case(&(b as u8)));
+            }
+            ok = Process32NextW(s, &mut e).is_ok();
+        }
+        let _ = CloseHandle(s);
+    }
+    found
+}
+
 pub fn find_processes(name: &str) -> Vec<u32> {
     let mut v = vec![];
     unsafe {
@@ -512,6 +531,11 @@ mod tests {
         for bad in ["", "W", "Shift+W", "Alt", "Alt+W+Q", "Alt+F99", "Alt+é"] {
             assert_eq!(parse_key(bad), None, "{bad}");
         }
+    }
+    #[test]
+    fn one_look_finds_what_many_did() {
+        let me = std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().to_string();
+        assert_eq!(running([&me.to_uppercase(), "explorer.exe", "explorer.ex", "no such program.exe"]), [true, !find_processes("explorer.exe").is_empty(), false, false]);
     }
     #[test]
     fn load_is_a_share() {

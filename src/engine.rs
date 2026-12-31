@@ -113,6 +113,8 @@ pub struct Shared {
     /// IVY Keyboard: colors for the keys are wanted, its page is open, and the way there
     pub board_want: AtomicBool,
     pub board_view: AtomicBool,
+    /// the keyboard is on its cable
+    pub board_found: AtomicBool,
     pub board: crate::keyboard::Frames,
     /// color the keys again after somebody changed the light by hand
     pub board_again: AtomicBool,
@@ -178,7 +180,10 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
     let mut buttons = [false; 2];
     let (start, mut last) = (Instant::now(), Instant::now());
     let mut seed = 2u64;
-    let tick = Duration::from_micros(16_667);
+    const TICK: Duration = Duration::from_micros(16_667);
+    // Nothing is lit and nobody looks: ten times a second is enough to notice that this changed.
+    const DOZE: Duration = Duration::from_millis(100);
+    let mut tick = TICK;
     let mut next = Instant::now();
     let mut glow = glow::Glow::default();
     glow.tune(&cfg);
@@ -396,6 +401,9 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
             }
         }
         let m = if testing { 1.0 } else { ease(master) };
+
+        let anything = awake || pc_awake || board || cooler_live || cooler_level || cooler_gauges || room != 0 || testing || sh.window_open.load(Relaxed) || sh.side_want.load(Relaxed) || sh.frost_spin.load(Relaxed) || sh.gear_ask.load(Relaxed) != 0;
+        tick = if anything { TICK } else { DOZE };
 
         // ---- to the strip
         let chip = on_chip(cur.def.id) && lit && !testing;

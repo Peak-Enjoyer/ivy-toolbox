@@ -156,6 +156,8 @@ const drawAdjust = () => $("#adjust").setAttribute("aria-pressed", innerWidth <=
 /* ---- the apps: how each one is called, how it is doing, and its switch and brightness */
 const lightWords = () => { const st = S.strip || {}, c = S.cfg; return !c.on ? [null, "Off"] : st.other ? [false, "SyncLight has the light"] : !st.connected ? [false, "Light not found"] : st.button ? [false, "Light runs on its own"] : [true, mode(c.mode).name]; };
 const sideWords = () => { const w = S.cfg.side.when, on = (S.strip || {}).side; return on ? [true, "Glowing now"] : w === "off" ? [null, "Off"] : [true, w === "on" ? "On" : "Ready for the next full-screen game"]; };
+// IVY Keyboard is only there once it was switched on in the settings.
+const there = v => v !== "keyboard" || !!S && K().active, appsOf = g => Object.keys(APPS).filter(v => APPS[v].group === g && there(v));
 const APPS = {
   home: { name: "Home", icon: "home" },
   light: { name: "IVY Light", group: "Lights", icon: "light", about: "The light strip behind your main monitor", find: "strip lamp mode effect", words: lightWords, on: () => S.cfg.on, turn: v => { S.cfg.on = v; send("on", { v }); }, level: () => S.cfg.brightness, dim: v => { S.cfg.brightness = v; send("bright", { v }); } },
@@ -175,7 +177,7 @@ const APPS = {
 function drawMenu() {
   const go1 = v => { const b = el("button", { className: "go", "data-go": v, title: APPS[v].name + (APPS[v].about ? ": " + APPS[v].about : ""), onclick: () => go(v) }); b.append(icon(APPS[v].icon), el("span", {}, APPS[v].name), el("i", { className: "none" })); return b; };
   const kids = [go1("home"), go1("sync")];
-  for (const g of ["Lights", "Screens", "Sound and devices"]) kids.push(el("h3", {}, g), ...Object.keys(APPS).filter(v => APPS[v].group === g).map(go1));
+  for (const g of ["Lights", "Screens", "Sound and devices"]) kids.push(el("h3", {}, g), ...appsOf(g).map(go1));
   $("#links").replaceChildren(...kids); $("#footlinks").replaceChildren(go1("themes"), go1("settings"));
   $("#find").replaceChildren(icon("search"), el("span", {}, "Search"), el("kbd", {}, "Ctrl K"));
   $("#brand .home").onclick = () => go("home"); $("#fold").onclick = foldMenu; drawFold(); drawZoom(); drawDots();
@@ -216,7 +218,7 @@ const PAGES = {
   screen: () => drawScreen(), volume: () => drawVolume(), mouse: () => { if (!mRec) drawMouse(); }, keyboard: () => { if (!mRec) drawKeyboard(); }, sync: () => drawSync(), themes: () => drawThemes(), settings: () => drawSettings(),
 };
 function go(v, back) {
-  if (!PAGES[v]) v = "home";
+  if (!PAGES[v] || S && !there(v)) v = "home";
   if (view === "light" && tab !== SIDE) lightTab = tab;
   if (v !== view && !back) { past.push(view); if (past.length > 30) past.shift(); }
   if (v !== view) stopRecording();
@@ -240,19 +242,19 @@ addEventListener("resize", () => { resized(); clearTimeout(decoT); decoT = setTi
 let foundAt = 0, foundList = [];
 function everything() {
   const l = [], add = (name, what, ic, run, words = "") => l.push({ name, what, ic, run, words: (name + " " + what + " " + words).toLowerCase() });
-  for (const v in APPS) add(APPS[v].name, APPS[v].group || "Page", APPS[v].icon, () => go(v), (APPS[v].about || "") + " " + (APPS[v].find || ""));
+  for (const v in APPS) if (there(v)) add(APPS[v].name, APPS[v].group || "Page", APPS[v].icon, () => go(v), (APPS[v].about || "") + " " + (APPS[v].find || ""));
   S.mine.places.forEach((p, i) => p.used && add(mineName(i), "My preset", "sync", () => mine("load", i), "personal"));
   for (const p of S.presets_sync) add(p.name, "Sync preset", "sync", () => send("preset", { id: p.id }), p.about);
   add("Next of my presets", "Action", "sync", () => mine("next"));
-  for (const v in APPS) if (APPS[v].turn) add(APPS[v].name + (APPS[v].on() ? ": turn off" : ": turn on"), "Action", APPS[v].icon, () => turn(v, !APPS[v].on()), "switch on off");
+  for (const v in APPS) if (APPS[v].turn && there(v)) add(APPS[v].name + (APPS[v].on() ? ": turn off" : ": turn on"), "Action", APPS[v].icon, () => turn(v, !APPS[v].on()), "switch on off");
   add("Turn off screens", "Action", "screen", () => send("screen_off"), "monitors sleep");
   for (const m of S.modes) add(m.name, "Light mode", "light", () => { go("light"); tab = m.group; choose(m.id); drawTabs(); drawGrid(); drawSide(); }, m.group + " " + m.about);
   for (const e of S.library) add(e.name, "Cooler: " + e.group, "frost", () => { F().item = e.id; F().on = true; frostSave(); shelf = e.group; go("frost"); });
   for (const t of THEMES) if (t.id) add(t.name, "Theme", "themes", () => setTheme(t.id), t.about + " pony color");
   add(UI.day ? "Night colors" : "Day colors", "Theme", UI.day ? "moon" : "sun", () => setTheme(UI.theme, !UI.day), "dark light mode day night");
   add("Everything bigger", "Size", "plus", () => zoomBy(1), "zoom in"); add("Everything smaller", "Size", "minus", () => zoomBy(-1), "zoom out"); add("Usual size", "Size", "search", () => setZoom(1), "zoom reset 100%");
-  add(K().game.on ? "Game mode: turn off" : "Game mode: turn on", "Action", "keyboard", () => { K().game.on = !K().game.on; saveKeys(); again(); toast(K().game.on ? "Game mode is on" : "Game mode is off"); }, "windows key alt tab");
-  for (const [k, t] of KTABS) if (k !== "macros") add("Keyboard: " + t, "IVY Keyboard", "keyboard", () => { kTab = k; go("keyboard"); }, "layer remap rgb");
+  if (K().active) add(K().game.on ? "Game mode: turn off" : "Game mode: turn on", "Action", "keyboard", () => { K().game.on = !K().game.on; saveKeys(); again(); toast(K().game.on ? "Game mode is on" : "Game mode is off"); }, "windows key alt tab");
+  if (K().active) for (const [k, t] of KTABS) if (k !== "macros") add("Keyboard: " + t, "IVY Keyboard", "keyboard", () => { kTab = k; go("keyboard"); }, "layer remap rgb");
   for (const [t, name, words] of SETTINGS) add(name, "Setting", "settings", () => { setTab = t; go("settings"); }, words);
   return l;
 }
@@ -321,7 +323,7 @@ const SEES = {
 };
 function drawTiles() {
   const kids = [];
-  for (const g of ["Lights", "Screens", "Sound and devices"]) { const list = Object.keys(APPS).filter(v => APPS[v].group === g); kids.push(el("section", { style: "--n:" + list.length }, el("h2", { className: "group" }, g), el("div", { className: "tiles" }, ...list.map(v => {
+  for (const g of ["Lights", "Screens", "Sound and devices"]) { const list = appsOf(g); kids.push(el("section", { style: "--n:" + list.length }, el("h2", { className: "group" }, g), el("div", { className: "tiles" }, ...list.map(v => {
     const a = APPS[v], t = el("article", { className: "tile" }, el("button", { className: "open", title: a.about, onclick: () => go(v) }, el("span", { className: "see room" }, ...SEES[v]()), el("span", { className: "words" }, el("b", {}, a.name), el("span", { className: "state", id: "h_" + v }, el("i", { className: "dot" }), el("span", {})))));
     if (a.on) { const i = el("input", { type: "checkbox", id: "t_" + v, "aria-label": a.name + " on or off" }); i.onchange = () => turn(v, i.checked); t.append(i); }
     return t;
@@ -1090,7 +1092,7 @@ function drawPreset(p) {
   }
 
   const more = el("details", { className: "more", open: moreOpen }, el("summary", {}, "Settings for each app"),
-    el("div", { className: "editor" }, part("IVY Light", ...light), part("Side Monitors", ...side), part("IVY Frost", ...frost), part("IVY Glow", ...glow), part("IVY Bright", ...bright), ...(c.gear.mouse ? [part("IVY Mouse", ...mice)] : []), ...(c.keyboard.on ? [part("IVY Keyboard", ...board)] : [])));
+    el("div", { className: "editor" }, part("IVY Light", ...light), part("Side Monitors", ...side), part("IVY Frost", ...frost), part("IVY Glow", ...glow), part("IVY Bright", ...bright), ...(c.gear.mouse ? [part("IVY Mouse", ...mice)] : []), ...(c.keyboard.active && c.keyboard.on ? [part("IVY Keyboard", ...board)] : [])));
   more.ontoggle = () => moreOpen = more.open;
   $("#sync").replaceChildren(
     el("div", { className: "head" }, el("div", {}, el("button", { className: "back", onclick: () => { editing = null; drawSync(); } }, "← All presets"), el("h2", {}, p.name),
@@ -1417,7 +1419,7 @@ function drawSide() {
 let setTab = "general";
 const SETTABS = [["general", "General"], ["strip", "Light strip"], ["keys", "Shortcuts"], ["about", "About"]];
 // What the search finds: where it is, its name, other words for it
-const SETTINGS = [["general", "Start with Windows", "autostart boot"], ["general", "Keep SyncLight from starting", "synclight"], ["general", "Lights off when the PC is locked", "lock"], ["general", "Soften flashes", "flicker calm"], ["strip", "Contrast and smoothness", "picture flicker"], ["strip", "White balance", "color yellow red green blue"], ["strip", "Your strip: lamps and corners", "led count first lamp color order monitor"], ["strip", "Save USB power", "dim flicker"], ["keys", "Keyboard shortcuts", "hotkeys keys"], ["about", "Version", "about help"]];
+const SETTINGS = [["general", "Use IVY Keyboard", "keyboard ciy x79 light keys layers game mode"], ["general", "Start with Windows", "autostart boot"], ["general", "Keep SyncLight from starting", "synclight"], ["general", "Lights off when the PC is locked", "lock"], ["general", "Soften flashes", "flicker calm"], ["strip", "Contrast and smoothness", "picture flicker"], ["strip", "White balance", "color yellow red green blue"], ["strip", "Your strip: lamps and corners", "led count first lamp color order monitor"], ["strip", "Save USB power", "dim flicker"], ["keys", "Keyboard shortcuts", "hotkeys keys"], ["about", "Version", "about help"]];
 const setBox = (title, ...kids) => el("section", { className: "box" }, el("h2", {}, title), ...kids);
 function drawSettings() {
   const c = S.cfg, box = $("#psettings"), y = box.scrollTop, set = (key, v) => { c[key] = v; send("set", { key, v }); };
@@ -1429,6 +1431,7 @@ function drawSettings() {
         flip("Start with Windows", S.auto, v => { S.auto = v; send("auto", { v }); }, "Opens quietly in the tray."),
         flip("Keep SyncLight from starting", !S.theirs, v => { S.theirs = !v; send("theirs", { v }); }, "Two programs cannot share the light.")),
       setBox("Lights", flip("Lights off when the PC is locked", c.lock_off, v => set("lock_off", v)), flip("Soften flashes", c.gentle, v => set("gentle", v), "For lightning, police lights and strong beats.")),
+      setBox("IVY Keyboard", flip("Use IVY Keyboard", K().active, v => { K().active = v; saveKeys(true); if (v) toast("IVY Keyboard is in the menu now"); }, "For the CIY X79 on its cable: light, changed keys, layers and game mode. Off: it is not in the menu, and nothing listens to your keys.")),
       setBox("This window", el("p", { className: "hint", style: "margin-top:0" }, "Colors, sizes and movement are under Themes."), el("div", { className: "tools" }, button("Open themes", () => go("themes")), button("All parts back to their usual size", () => { delete more().sizes; applySizes(); sizeDeco(); wake(); saveUi(); toast("Usual sizes"); })))],
     strip: () => [setBox("Picture", slider("Contrast", 0, 100, Math.round(c.depth), pc, v => set("depth", v)), slider("Smoothness", 0, 100, Math.round(c.calm), pc, v => set("calm", v)), el("p", { className: "hint", style: "margin-top:2px" }, "Takes the flicker out of every light effect."),
         flip("Save USB power", c.limit, v => set("limit", v), "Dims bright whites. Turn on if the light flickers or drops out.")),
@@ -1446,7 +1449,7 @@ function drawSettings() {
       setBox("With the mouse", el("div", { className: "keys" }, key("Wheel over the tray icon", "Brightness of all monitors"), key("Wheel on the taskbar", "Volume"), key("Double-click", "Clear a glowing monitor")))],
     about: () => [setBox("IVY Toolbox " + (UI.version || ""), el("p", { className: "hint", style: "margin-top:0" }, "One program for the lights around your monitor, in your PC and in your room, for the cooler's screen, your monitors, the volume and your mouse."),
         el("p", { className: "hint" }, "Everything stays on this PC. Nothing is sent anywhere.")),
-      setBox("How everything is doing", el("div", { className: "keys" }, ...Object.keys(APPS).filter(v => APPS[v].words).map(v => { const w = APPS[v].words(), d = key("", APPS[v].name); d.lastElementChild.replaceWith(el("span", { className: "state" }, el("i", { className: "dot " + (w[0] === null ? "" : w[0] ? "ok" : "bad") }), el("span", {}, w[1]))); return d; })))],
+      setBox("How everything is doing", el("div", { className: "keys" }, ...Object.keys(APPS).filter(v => APPS[v].words && there(v)).map(v => { const w = APPS[v].words(), d = key("", APPS[v].name); d.lastElementChild.replaceWith(el("span", { className: "state" }, el("i", { className: "dot " + (w[0] === null ? "" : w[0] ? "ok" : "bad") }), el("span", {}, w[1]))); return d; })))],
   };
   box.replaceChildren(el("div", { className: "tabs", role: "tablist" }, ...SETTABS.map(([k, n]) => el("button", { role: "tab", "aria-selected": k === setTab, onclick: () => { setTab = k; drawSettings(); box.scrollTop = 0; } }, n))), el("div", { className: "boxes" }, ...pages[setTab]()));
   box.scrollTop = y;
@@ -1630,7 +1633,7 @@ function pressKeys(now, set) { // catches one key or shortcut by where the key s
   return b;
 }
 function actionEditor(title, a, first, save) {
-  const kb = view === "keyboard", list = S.gear.actions.filter(x => kb ? x.keys : x.mouse && (!first || !x.ours)), groups = [...new Set(list.map(x => x.group))];
+  const kb = view === "keyboard", list = S.gear.actions.filter(x => kb ? x.keys : x.mouse && (!first || !x.ours) && (K().active || !["game", "board_light", "board_next"].includes(x.id))), groups = [...new Set(list.map(x => x.group))];
   const s = el("select", { "aria-label": title }, ...(first ? [] : [el("option", { value: "", selected: !a.id }, title !== "Press" ? "Not used" : !kb ? "Nothing" : kLayer ? "As on the normal layer" : "As printed on the key")]),
     ...groups.map(g => el("optgroup", { label: g }, ...list.filter(x => x.group === g).map(x => el("option", { value: x.id, selected: x.id === a.id }, x.name + (x.ours && !kb ? " *" : ""))))));
   s.onchange = () => { const d = act(s.value), def = { dpi: "400", level: "60", mine: "0", profile: "0", preset: S.presets_sync[0].id, macro: (S.macros[0] || {}).id || "", layer: String(Math.max(1, kLayer)) }; Object.assign(a, noAction(), { id: s.value, arg: d ? def[d.asks] || "" : "" }); save(true); };
@@ -1715,7 +1718,7 @@ const MPAGES = {
   },
   light() {
     const l = GE().mouse_light, e = S.gear.effects.find(x => x.id === l.effect), save = () => saveGear(), kids = [];
-    kids.push(field("Colors from", [["own", "The mouse's own"], ["light", "IVY Light and the sync presets"], ["glow", "IVY Glow"], ["halo", "IVY Halo"], ["keys", "IVY Keyboard"]], l.follow, v => { l.follow = v; save(); drawMouse(); }));
+    kids.push(field("Colors from", [["own", "The mouse's own"], ["light", "IVY Light and the sync presets"], ["glow", "IVY Glow"], ["halo", "IVY Halo"], ...(K().active ? [["keys", "IVY Keyboard"]] : [])], l.follow, v => { l.follow = v; save(); drawMouse(); }));
     if (l.follow !== "own") kids.push(el("p", { className: "hint" }, "The mouse shows the main color of these lights, in every preset. When they follow your screen or a temperature, it goes along in steps: every change is written into the mouse's memory, so not every flicker counts."));
     if (l.follow !== "own") kids.push(el("p", { className: "mshows" }, "Now: ", el("i", { id: "mshows" })));
     // Effects that bring their own colors cannot follow anything.
@@ -1834,10 +1837,10 @@ function pour(old, now) {
 let late = false; const busyField = () => { const e = document.activeElement; return !!e && e.matches("#pages select, #pages input:not([type=range]):not([type=checkbox])"); };
 addEventListener("focusout", () => setTimeout(() => { if (late && !busyField()) { late = false; again(); } }, 60));
 window.ivy = {
-  state(s) { const first = !S; S = pour(S, s); drawSaving(); if (first) return go(s.view || "home"); if (busyField()) { late = true; return; } again(); },
+  state(s) { const first = !S; S = pour(S, s); drawSaving(); if (K().active !== !!$("#menu [data-go=keyboard]")) { drawMenu(); if ($("#h_light")) drawTiles(); } if (first) return go(s.view || "home"); if (busyField()) { late = true; return; } again(); },
   mouse(m) { if (!S) return; const was = S.mouse || {}; S.mouse = m; dots(); if (view === "mouse" && !mRec && (!GE().mouse && was.found !== m.found || mTab === "power" && was.battery !== m.battery)) drawMouse(); else { drawMouseState(); if (view === "mouse" && mTab === "light" && String(was.shows) !== String(m.shows)) drawTones(); } },
   keys(s) { kf = bytes(s); drawBoardGlow(); },
-  board(b) { if (!S) return; const was = S.board || {}; S.board = b; dots(); if (view !== "keyboard" || mRec) return; if (was.found !== b.found && kTab === "light") drawKeyboard(); else drawKeyboardState(); },
+  board(b) { if (!S) return; const was = S.board || {}; S.board = b; dots(); if (view !== "keyboard" || mRec) return; if (was.found !== b.found) drawKeyboard(); else drawKeyboardState(); },
   picked([what, path]) { if (what === "wrong") return alert("This is not a profile or a macro file of IVY Mouse or IVY Keyboard, nor a profile of the original program."); const f = mPick; mPick = null; if (f) f(path); },
   room(r) { if (!S) return; const was = S.room || {}; S.room = r; if (view === "home") haloLamp($("#homehalo")); if (was.link !== r.link || was.left !== r.left) dots(); drawHaloState(); if (view === "halo" && was.key_ok !== r.key_ok) drawHaloSide(); },
   screen(o) { if (!S) return; S.cfg.screen.level = o.level; S.screens = o.screens; if (view === "screen") drawScreen(); dots(); },

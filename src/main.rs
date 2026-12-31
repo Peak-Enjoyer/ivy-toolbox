@@ -287,7 +287,11 @@ fn main() {
         }
         app.frame();
         // Nothing to draw while the window is closed: sleep until something happens.
-        *flow = if app.win.is_some() { ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(33)) } else { ControlFlow::Wait };
+        // Behind other windows its pictures may move less often.
+        *flow = match &app.win {
+            Some(w) => ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(if w.is_minimized() { 250 } else if w.is_focused() { 33 } else { 80 })),
+            None => ControlFlow::Wait,
+        };
     });
 }
 
@@ -391,13 +395,19 @@ fn watch(sh: Arc<Shared>) {
             let mut sticks = ram::Client::default();
             let revs = |sh: &Shared| (sh.rev.load(Relaxed), sh.look_rev.load(Relaxed));
             let (mut saved, mut seen) = (revs(&sh), (0, 0));
+            let mut turn = 0u32;
             loop {
-                sh.other_app.store(!sys::find_processes("SyncLight.exe").is_empty(), Relaxed);
-                sh.signalrgb.store(!sys::find_processes("SignalRgb.exe").is_empty(), Relaxed);
+                // Who else is there: every other second is soon enough.
+                turn = turn.wrapping_add(1);
+                if turn % 2 == 1 {
+                    let [strip, pc, cooler, cooler_too] = sys::running(["SyncLight.exe", "SignalRgb.exe", "TRCC.exe", "USBLCDNEW.exe"]);
+                    sh.other_app.store(strip, Relaxed);
+                    sh.signalrgb.store(pc, Relaxed);
+                    sh.trcc.store(cooler || cooler_too, Relaxed);
+                }
                 *sh.ram.lock().unwrap() = sticks.tend(sh.ram_want.load(Relaxed));
                 sh.ram_helper.store(ram::installed(), Relaxed);
                 sh.pawnio.store(ram::pawnio_dll().exists(), Relaxed);
-                sh.trcc.store(["TRCC.exe", "USBLCDNEW.exe"].iter().any(|n| !sys::find_processes(n).is_empty()), Relaxed);
                 let (cpu, mem) = load.read();
                 *sh.cpu_mem.lock().unwrap() = (cpu, mem);
                 let g = if sh.gpu_want.load(Relaxed) || sh.frost_gpu.load(Relaxed) {
@@ -888,6 +898,7 @@ impl App {
                 }
             }),
             "gear_pause" => sh.change(|c| c.gear.paused = !c.gear.paused),
+            "game" | "board_light" | "board_next" if !sh.cfg.lock().unwrap().keyboard.active => return,
             "game" => sh.change(|c| c.keyboard.game.on = !c.keyboard.game.on),
             "board_light" => sh.change(|c| c.keyboard.light.on = !c.keyboard.light.on),
             "board_next" => sh.change(|c| c.keyboard.profile = (c.keyboard.profile + 1) % c.keyboard.profiles.len().max(1)),
@@ -1152,8 +1163,12 @@ impl App {
             "keyboard" => {
                 if let Ok(mut k) = serde_json::from_value::<keyboard::KeyboardCfg>(m["v"].clone()) {
                     k.tidy();
+                    let other = sh.cfg.lock().unwrap().keyboard.active != k.active;
                     sh.board_out.store(false, Relaxed);
                     sh.change(|c| c.keyboard = k);
+                    if other {
+                        sh.board.wake();
+                    }
                     if m["push"].as_bool() == Some(true) {
                         self.push();
                     }
@@ -1255,7 +1270,7 @@ impl App {
                 self.board_said = Value::Null;
                 self.keys_said.clear();
                 remap::capture(false);
-                sh.board_view.store(self.view == "keyboard" || self.view == "home" && sh.cfg.lock().unwrap().keyboard.on, Relaxed);
+                sh.board_view.store({ let k = &sh.cfg.lock().unwrap().keyboard; k.active && (self.view == "keyboard" || self.view == "home" && k.on) }, Relaxed);
                 if self.view != "halo" {
                     *sh.halo_test.lock().unwrap() = None;
                 }
