@@ -4,12 +4,12 @@
 use ivy::config::{self, Config};
 use ivy::engine::{self, Shared};
 use ivy::modes::{self, MODES};
-use ivy::{bright, gear, glow, gpu, halo, heat, presets, ram, scroll, side};
+use ivy::{bright, gear, glow, gpu, halo, heat, keyboard, presets, ram, remap, scroll, side};
 use ivy::strip::Strip;
 use ivy::sys::{self, News};
 use ivy::{audio, capture, frost, icon, media, mine, overlay, page};
 use serde_json::{json, Value};
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tao::dpi::LogicalSize;
@@ -47,6 +47,11 @@ struct App {
     halo: halo::Halo,
     gear: gear::Gear,
     gear_said: Value,
+    board: Arc<Mutex<keyboard::State>>,
+    board_news: Arc<AtomicBool>,
+    board_said: Value,
+    keys_said: String,
+    keys_at: Instant,
     cap_error: Arc<Mutex<Option<String>>>,
     grids: side::Grids,
     side_at: Instant,
@@ -130,6 +135,14 @@ fn main() {
             let _ = p.lock().unwrap().send_event(Ev::Act(a));
         })
     };
+    let (board, board_news): (Arc<Mutex<keyboard::State>>, Arc<AtomicBool>) = Default::default();
+    {
+        let g = gear.clone();
+        remap::doer(move |a, down| g.for_key(&a, down));
+        let (a, b, c, d, e) = (sh.clone(), board.clone(), board_news.clone(), sh.clone(), board_news.clone());
+        std::thread::Builder::new().name("keyboard".into()).spawn(move || keyboard::tend(a, b, c)).unwrap();
+        std::thread::Builder::new().name("key plans".into()).spawn(move || remap::tend(d, e)).unwrap();
+    }
     {
         let (p, sh, strip, pc, room, gear) = (proxy.clone(), sh.clone(), strip.clone(), pc.clone(), room.clone(), gear.clone());
         sys::listen(Box::new(move |n| {
@@ -137,6 +150,8 @@ fn main() {
                 // Straight on, not through the window: a click should not wait.
                 News::Mouse(k) => return gear.pressed(k),
                 News::Away => {
+                    // Keys let go behind the lock screen are never heard of.
+                    remap::release();
                     let off = sh.cfg.lock().unwrap().lock_off;
                     sh.away.store(off, Relaxed);
                     // Before the PC sleeps and Bluetooth is gone.
@@ -156,6 +171,7 @@ fn main() {
                     room.settle();
                     strip.stop();
                     pc.stop();
+                    sh.board.stop();
                 }
                 _ => {}
             }
@@ -180,7 +196,7 @@ fn main() {
         _ => {}
     }));
 
-    let mut app = App { sh, strip, pc, halo: room, gear, gear_said: Value::Null, cap_error, grids, side_at: Instant::now(), pc_at: Instant::now(), dots_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), room_said: Value::Null, cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ticks: vec![], ready: false, said: String::new(), started: Instant::now() };
+    let mut app = App { sh, strip, pc, halo: room, gear, gear_said: Value::Null, board, board_news, board_said: Value::Null, keys_said: String::new(), keys_at: Instant::now(), cap_error, grids, side_at: Instant::now(), pc_at: Instant::now(), dots_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), room_said: Value::Null, cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ticks: vec![], ready: false, said: String::new(), started: Instant::now() };
     ev.run(move |e, target, flow| {
         match e {
             Event::NewEvents(StartCause::Init) => {
@@ -222,6 +238,10 @@ fn main() {
                     app.halo.settle();
                     app.strip.stop();
                     app.pc.stop();
+                    app.sh.board.stop();
+                    // Nothing may stay pressed when the listener goes.
+                    remap::set(Default::default());
+                    std::thread::sleep(Duration::from_millis(60));
                     *flow = ControlFlow::Exit;
                     return;
                 }
@@ -589,6 +609,8 @@ impl App {
         self.sh.glow_view.store(false, Relaxed);
         self.sh.halo_view.store(false, Relaxed);
         self.sh.gear_view.store(false, Relaxed);
+        self.sh.board_view.store(false, Relaxed);
+        remap::capture(false);
         *self.sh.halo_test.lock().unwrap() = None;
         self.page_view = None;
         self.win = None;
@@ -645,7 +667,7 @@ impl App {
         let mine = mine::summary(&c);
         // The window needs the names and little pictures, not all that each place keeps.
         let c = Config { mine: Default::default(), ..c };
-        let v = json!({ "presets_sync": presets::PRESETS, "halo": halo::about(), "room": self.room_state(), "gear": gear::about(), "macros": self.gear.macros.lock().unwrap().list(), "mouse": *self.gear.state.lock().unwrap(), "screens": bright::monitors(), "mine": mine, "cfg": c, "modes": modes::about(), "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
+        let v = json!({ "presets_sync": presets::PRESETS, "halo": halo::about(), "room": self.room_state(), "gear": gear::about(), "macros": self.gear.macros.lock().unwrap().list(), "mouse": *self.gear.state.lock().unwrap(), "keyboard": keyboard::about(), "board": self.board_state(), "screens": bright::monitors(), "mine": mine, "cfg": c, "modes": modes::about(), "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
             "theirs": sys::run_entry(sys::THEIRS).is_some(), "strip": self.strip_state(), "view": self.view, "library": frost::library(), "frames": frost::frames(),
             "presets": overlay::PRESETS.iter().map(|p| json!({ "id": p.0, "name": p.1, "items": overlay::preset(p.0) })).collect::<Vec<_>>(),
             "fonts": overlay::FONTS.iter().map(|f| json!([f.0, f.1])).collect::<Vec<_>>(), "cool": self.cool_state(),
@@ -653,6 +675,13 @@ impl App {
             "gauge": { "vals": (["cgreen", "cred", "ggreen", "gred", "mgreen", "mred"].iter().map(|k| (k.to_string(), glow::gauge_point(&c, k))).collect::<std::collections::HashMap<_, _>>()),
                 "colors": glow::gauge_scale(&c).iter().map(|c| c.hex()).collect::<Vec<_>>() } });
         self.js("state", &v);
+    }
+
+    fn board_state(&self) -> Value {
+        let mut s = self.board.lock().unwrap().clone();
+        s.keys = remap::STATE.lock().unwrap().clone();
+        s.keys.out = self.sh.board_out.load(Relaxed);
+        json!(s)
     }
 
     fn cool_state(&self) -> Value {
@@ -689,7 +718,7 @@ impl App {
     }
 
     fn frame(&mut self) {
-        if self.gear.news.swap(false, Relaxed) {
+        if self.gear.news.swap(false, Relaxed) | self.board_news.swap(false, Relaxed) {
             self.push();
         }
         if self.halo.news.swap(false, Relaxed) {
@@ -715,6 +744,15 @@ impl App {
             if !p.is_empty() && p != self.pc_said {
                 self.js("pc", &json!(p));
                 self.pc_said = p;
+            }
+        }
+        // The keyboard shows 19 pictures a second, so its likeness needs no more.
+        if self.sh.board_view.load(Relaxed) && self.keys_at.elapsed() > Duration::from_millis(50) {
+            self.keys_at = Instant::now();
+            let p = hex(&self.sh.board_preview.lock().unwrap());
+            if !p.is_empty() && p != self.keys_said {
+                self.js("keys", &json!(p));
+                self.keys_said = p;
             }
         }
         let t = std::mem::take(&mut *self.sh.thumbs.lock().unwrap());
@@ -762,6 +800,13 @@ impl App {
             if g != self.gear_said {
                 self.js("mouse", &g);
                 self.gear_said = g;
+            }
+        }
+        if self.view == "keyboard" || self.view == "home" || now_and_then {
+            let b = self.board_state();
+            if b != self.board_said {
+                self.js("board", &b);
+                self.board_said = b;
             }
         }
         let s = self.strip_state();
@@ -842,6 +887,9 @@ impl App {
                 }
             }),
             "gear_pause" => sh.change(|c| c.gear.paused = !c.gear.paused),
+            "game" => sh.change(|c| c.keyboard.game.on = !c.keyboard.game.on),
+            "board_light" => sh.change(|c| c.keyboard.light.on = !c.keyboard.light.on),
+            "board_next" => sh.change(|c| c.keyboard.profile = (c.keyboard.profile + 1) % c.keyboard.profiles.len().max(1)),
             _ => return,
         }
         self.push();
@@ -850,7 +898,7 @@ impl App {
     /// A profile or macros came out of a file.
     fn gear_file(&mut self, f: Option<gear::Export>) {
         let Some(f) = f else { return self.js("picked", &json!(["wrong", ""])) };
-        let mut p = f.profile;
+        let (mut p, mut keys) = (f.profile, f.keys);
         {
             // Macros get new numbers, so they never take the place of others.
             let mut m = self.gear.macros.lock().unwrap();
@@ -860,7 +908,7 @@ impl App {
                     continue;
                 }
                 let id = format!("m{:x}{k}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis()));
-                for b in p.iter_mut().flat_map(|p| &mut p.buttons) {
+                for b in p.iter_mut().flat_map(|p| &mut p.buttons).chain(keys.iter_mut().flat_map(|k| &mut k.layers).flat_map(|l| l.keys.values_mut())) {
                     for a in [&mut b.press, &mut b.double, &mut b.hold] {
                         if a.id == "macro" && a.arg == x.id {
                             a.arg = id.clone();
@@ -876,6 +924,10 @@ impl App {
             if let Some(p) = p.filter(|_| c.gear.profiles.len() < gear::MOST_PROFILES) {
                 c.gear.profiles.push(p);
                 c.gear.tidy();
+            }
+            if let Some(k) = keys.filter(|_| c.keyboard.profiles.len() < remap::MOST_PROFILES) {
+                c.keyboard.profiles.push(k);
+                c.keyboard.tidy();
             }
         });
         self.push();
@@ -1096,6 +1148,20 @@ impl App {
                     sh.rev.fetch_add(1, Relaxed);
                 }
             }
+            "keyboard" => {
+                if let Ok(mut k) = serde_json::from_value::<keyboard::KeyboardCfg>(m["v"].clone()) {
+                    k.tidy();
+                    sh.board_out.store(false, Relaxed);
+                    sh.change(|c| c.keyboard = k);
+                    if m["push"].as_bool() == Some(true) {
+                        self.push();
+                    }
+                }
+            }
+            // The light goes on from here after somebody used the Fn keys.
+            "board_again" => sh.board_again.store(true, Relaxed),
+            // A key is chosen or recorded: in this window it counts by its place for that long.
+            "capture" => remap::capture(m["v"].as_bool().unwrap_or(false)),
             "gear_again" => self.gear.again.store(true, Relaxed),
             "gear_look" => self.gear.look.store(true, Relaxed),
             "gear_stop" => self.gear.stop_macros(),
@@ -1131,14 +1197,17 @@ impl App {
             }
             "gear_export" => {
                 let macros = self.gear.macros.lock().unwrap();
-                let e = if text("what") == "macros" {
+                let e = if text("what") == "keys" {
+                    let c = sh.cfg.lock().unwrap();
+                    gear::export_keys(&c.keyboard.profiles[c.keyboard.profile], &macros)
+                } else if text("what") == "macros" {
                     let only = text("id");
                     gear::Export { kind: "IVY macros".into(), macros: macros.list().iter().filter(|x| only.is_empty() || x.id == only).cloned().collect(), ..Default::default() }
                 } else {
                     let c = sh.cfg.lock().unwrap();
                     gear::export_profile(&c.gear.profiles[c.gear.profile], &macros)
                 };
-                let name = e.profile.as_ref().map(|p| p.name.clone()).or_else(|| (e.macros.len() == 1).then(|| e.macros[0].name.clone())).unwrap_or("IVY macros".into());
+                let name = e.profile.as_ref().map(|p| p.name.clone()).or_else(|| e.keys.as_ref().map(|k| k.name.clone())).or_else(|| (e.macros.len() == 1).then(|| e.macros[0].name.clone())).unwrap_or("IVY macros".into());
                 std::thread::spawn(move || {
                     if let Some(f) = sys::save_file("Export", &format!("{name}.json"), "json") {
                         gear::save_export(&f, &e);
@@ -1182,6 +1251,10 @@ impl App {
                 sh.halo_view.store(self.view == "halo", Relaxed);
                 self.gear_said = Value::Null;
                 sh.gear_view.store(self.view == "mouse", Relaxed);
+                self.board_said = Value::Null;
+                self.keys_said.clear();
+                remap::capture(false);
+                sh.board_view.store(self.view == "keyboard" || self.view == "home" && sh.cfg.lock().unwrap().keyboard.on, Relaxed);
                 if self.view != "halo" {
                     *sh.halo_test.lock().unwrap() = None;
                 }

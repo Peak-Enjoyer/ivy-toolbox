@@ -240,7 +240,7 @@ pub fn stage_news(r: &[u8]) -> Option<usize> {
 
 // ------------------------------------------------------------------ the wire
 
-struct Handle(HANDLE);
+pub(crate) struct Handle(pub(crate) HANDLE);
 unsafe impl Send for Handle {}
 impl Drop for Handle {
     fn drop(&mut self) {
@@ -250,7 +250,7 @@ impl Drop for Handle {
     }
 }
 
-fn open(path: &str, access: u32) -> Option<Handle> {
+pub(crate) fn open(path: &str, access: u32) -> Option<Handle> {
     unsafe { CreateFileW(&HSTRING::from(path), access, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None).ok().map(Handle) }
 }
 
@@ -270,10 +270,16 @@ fn caps(h: &Handle) -> Option<HIDP_CAPS> {
 /// The mouse's channel with these sizes. It has others, one of which is for firmware:
 /// those are never opened for writing.
 fn find(fits: impl Fn(&HIDP_CAPS) -> bool) -> Option<String> {
+    channels(RECEIVER).into_iter().find(|(_, c)| fits(c)).map(|c| c.0)
+}
+
+/// All channels of a device's second interface, looked at without opening them for anything.
+pub(crate) fn channels(device: &str) -> Vec<(String, HIDP_CAPS)> {
+    let mut found = vec![];
     unsafe {
         let guid = HidD_GetHidGuid();
-        let set = SetupDiGetClassDevsW(Some(&guid), PCWSTR::null(), None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE).ok()?;
-        let mut found = None;
+        let set = SetupDiGetClassDevsW(Some(&guid), PCWSTR::null(), None, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+        let Ok(set) = set else { return found };
         for i in 0.. {
             let mut itf = SP_DEVICE_INTERFACE_DATA { cbSize: std::mem::size_of::<SP_DEVICE_INTERFACE_DATA>() as u32, ..Default::default() };
             if SetupDiEnumDeviceInterfaces(set, None, &guid, i, &mut itf).is_err() {
@@ -290,15 +296,14 @@ fn find(fits: impl Fn(&HIDP_CAPS) -> bool) -> Option<String> {
             if SetupDiGetDeviceInterfaceDetailW(set, &itf, Some(det), need, None, None).is_ok() {
                 let p = PCWSTR(std::ptr::addr_of!((*det).DevicePath) as *const u16).to_string().unwrap_or_default();
                 let l = p.to_lowercase();
-                if l.contains(RECEIVER) && l.contains("mi_01") && open(&p, 0).and_then(|h| caps(&h)).is_some_and(|c| fits(&c)) {
-                    found = Some(p);
-                    break;
+                if l.contains(device) && l.contains("mi_01") {
+                    found.extend(open(&p, 0).and_then(|h| caps(&h)).map(|c| (p, c)));
                 }
             }
         }
         let _ = SetupDiDestroyDeviceInfoList(set);
-        found
     }
+    found
 }
 
 /// A stand-in for the tests: what it was sent, and when.

@@ -300,3 +300,20 @@ body.slim { --menu: 64px; } body.slim #menugrip { display: none; }
 @media (max-width: 620px) { .mkeys { grid-template-columns: minmax(0, 1fr); } .mkeys svg { max-height: 220px; } #head { padding: 10px 14px; min-height: 0; } .page.flow { padding: 4px 14px 20px; } #frost, body.noside #frost { grid-template: 42vh minmax(0, 1fr) / minmax(0, 1fr); gap: 10px; } #frost > .grip { display: none; } .level input { width: 90px; } .power span { display: none; } .power { padding: 0 8px; } #hero h1 { font-size: 23px; } #hero { padding: 16px; } .steps > div { grid-template-columns: 22px minmax(0, 1fr) 70px; } }
 @media (max-height: 620px) { #menu { padding-top: 6px; } #links h3 { padding-top: 7px; } .go { padding-top: 5px; padding-bottom: 5px; } #stage { height: min(var(--h-stage), 40vh); } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* ---- IVY Keyboard */
+#ktabs { margin-bottom: 14px; } #kbody > .group { margin-top: 20px; }
+.board { position: relative; aspect-ratio: 16 / 5; max-width: 1060px; border-radius: calc(var(--r) * .9); background: #0a0a0f; box-shadow: 0 0 0 9px #14141b, 0 0 0 10px var(--line2), 0 18px 40px var(--shade); margin: 12px 12px 22px; container-type: inline-size; }
+.board canvas { position: absolute; inset: 0; width: 100%; height: 100%; filter: blur(7px) saturate(1.15); opacity: .95; border-radius: inherit; }
+.key { position: absolute; padding: 0; border: 0; background: none; color: #fff; overflow: visible; }
+.key::before { content: ""; position: absolute; inset: 5.5%; border-radius: 13%/20%; background: rgba(17,17,24,.66); box-shadow: inset 0 1px 0 rgba(255,255,255,.16), inset 0 0 0 1px rgba(255,255,255,.08); transition: background .12s, transform .1s; }
+.key:hover::before { background: rgba(48,48,62,.66); } .key[aria-pressed=true]::before { box-shadow: inset 0 0 0 2px #fff; background: rgba(60,60,76,.62); } .key:active::before { transform: scale(.95); }
+.key b { position: absolute; left: 12%; top: 14%; right: 6%; font: 600 clamp(9px, 1.75cqw, 17px)/1.1 var(--display); text-align: left; text-shadow: 0 1px 3px rgba(0,0,0,.8); white-space: nowrap; }
+.key small { position: absolute; left: 12%; right: 8%; bottom: 13%; font: 600 clamp(8px, 1.12cqw, 11.5px)/1.12 var(--display); color: #ffe89a; text-align: left; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; text-shadow: 0 1px 3px rgba(0,0,0,.9); }
+.key.new::before { box-shadow: inset 0 0 0 1.5px #ffe89a; } .key.new[aria-pressed=true]::before { box-shadow: inset 0 0 0 2.5px #ffe89a; }
+.key.ent::before { inset: 0; clip-path: none; border-radius: 0; background: none; box-shadow: none; } .key.ent { z-index: 1; }
+.key.ent::after { content: ""; position: absolute; inset: 2.75% 3.7%; background: rgba(17,17,24,.66); clip-path: polygon(0 0, 100% 0, 100% 100%, 17% 100%, 17% 48.500%, 0 48.500%); border-radius: 9%; } .key.ent:hover::after { background: rgba(48,48,62,.7); } .key.ent[aria-pressed=true]::after { background: rgba(120,120,150,.7); } .key.ent :is(b, small) { z-index: 1; } .key.ent small { left: 24%; }
+.board.paint { touch-action: none; } .board.paint .key { cursor: crosshair; }
+.dab { width: 30px; height: 30px; align-self: center; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--text) 28%, transparent); padding: 0; }
+.chips button.now { outline: 2px solid var(--ok); outline-offset: 1px; }
+#homekeys { width: 88%; height: auto; position: static; } #kbody .looks .preset .words { padding-top: 13px; }

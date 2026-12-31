@@ -51,6 +51,11 @@ pub fn full_screen_on(m: &RECT) -> bool {
     }
 }
 
+/// The main monitor.
+pub fn main_screen() -> RECT {
+    unsafe { RECT { left: 0, top: 0, right: GetSystemMetrics(SM_CXSCREEN), bottom: GetSystemMetrics(SM_CYSCREEN) } }
+}
+
 /// Real pixels on every monitor, whatever its scaling. Has to come before anything else.
 pub fn real_pixels() {
     use windows::Win32::UI::HiDpi::*;

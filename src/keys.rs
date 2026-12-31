@@ -32,7 +32,7 @@ pub const KEYS: &[Key] = keys![
     "CapsLock" 0x39 0x3A "Caps Lock";
     "F1" 0x3A 0x3B "F1"; "F2" 0x3B 0x3C "F2"; "F3" 0x3C 0x3D "F3"; "F4" 0x3D 0x3E "F4"; "F5" 0x3E 0x3F "F5"; "F6" 0x3F 0x40 "F6";
     "F7" 0x40 0x41 "F7"; "F8" 0x41 0x42 "F8"; "F9" 0x42 0x43 "F9"; "F10" 0x43 0x44 "F10"; "F11" 0x44 0x57 "F11"; "F12" 0x45 0x58 "F12";
-    "PrintScreen" 0x46 0xE037 "Print Screen"; "ScrollLock" 0x47 0x46 "Scroll Lock";
+    "PrintScreen" 0x46 0xE037 "Print Screen"; "ScrollLock" 0x47 0x46 "Scroll Lock"; "Pause" 0x48 0x45 "Pause";
     "Insert" 0x49 0xE052 "Insert"; "Home" 0x4A 0xE047 "Home"; "PageUp" 0x4B 0xE049 "Page Up"; "Delete" 0x4C 0xE053 "Delete";
     "End" 0x4D 0xE04F "End"; "PageDown" 0x4E 0xE051 "Page Down";
     "ArrowRight" 0x4F 0xE04D "Right"; "ArrowLeft" 0x50 0xE04B "Left"; "ArrowDown" 0x51 0xE050 "Down"; "ArrowUp" 0x52 0xE048 "Up";
@@ -110,7 +110,9 @@ pub fn send(k: &Key, down: bool) {
     if !down {
         flags |= KEYEVENTF_KEYUP;
     }
-    let i = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wScan: k.scan & 0xFF, dwFlags: flags, ..Default::default() } } };
+    // By its place alone Windows would take Pause for Num Lock.
+    let ki = if k.scan == 0x45 { KEYBDINPUT { wVk: VK_PAUSE, wScan: 0x45, dwFlags: flags & !KEYEVENTF_SCANCODE, ..Default::default() } } else { KEYBDINPUT { wScan: k.scan & 0xFF, dwFlags: flags, ..Default::default() } };
+    let i = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki } };
     unsafe {
         SendInput(&[i], std::mem::size_of::<INPUT>() as i32);
     }

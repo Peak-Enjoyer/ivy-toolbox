@@ -43,7 +43,7 @@ impl Action {
     fn with(id: &str, arg: impl Into<String>) -> Action {
         Action { id: id.into(), arg: arg.into(), ..Default::default() }
     }
-    fn none(&self) -> bool {
+    pub fn none(&self) -> bool {
         self.id.is_empty()
     }
 }
@@ -119,7 +119,7 @@ pub struct Light {
     pub bright: u8,
     /// Color Stream runs the other way
     pub back: bool,
-    /// "own", or take the color of "light" (IVY Light and its presets), "glow" or "halo"
+    /// "own", or take the color of "light" (IVY Light and its presets), "glow", "halo" or "keys"
     pub follow: String,
 }
 impl Default for Light {
@@ -139,7 +139,7 @@ impl Light {
         }
         self.speed = self.speed.min(2);
         self.bright = self.bright.min(3);
-        if !["own", "light", "glow", "halo"].contains(&self.follow.as_str()) {
+        if !["own", "light", "glow", "halo", "keys"].contains(&self.follow.as_str()) {
             self.follow = "own".into();
         }
     }
@@ -227,7 +227,7 @@ impl Profile {
                 *b = usual[k].clone();
             }
             for a in [&mut b.press, &mut b.double, &mut b.hold] {
-                if !ACTIONS.iter().any(|d| d.id == a.id) {
+                if !on_mouse(&a.id) {
                     *a = Action::default();
                 }
                 a.every = a.every.max(5);
@@ -360,7 +360,27 @@ pub const ACTIONS: &[Def] = &[
     d("IVY Toolbox", "profile_next", "Next mouse profile", Us),
     ask("IVY Toolbox", "profile", "A mouse profile", "profile", Us),
     d("IVY Toolbox", "gear_pause", "Pause / resume these actions", Us),
+    d("IVY Toolbox", "game", "Game mode on / off", Us),
+    d("IVY Toolbox", "board_light", "Keyboard light on / off", Us),
+    d("IVY Toolbox", "board_next", "Next keyboard profile", Us),
+    ask("Layers", "layer", "Another layer while held", "layer", Us),
+    ask("Layers", "layer_lock", "To another layer and back", "layer", Us),
 ];
+/// Can a key of the keyboard do this? A mouse cannot change layers, a key has no DPI of its own.
+pub fn on_keys(id: &str) -> bool {
+    def(id).is_some_and(|d| d.id != "dpi_lock")
+}
+fn on_mouse(id: &str) -> bool {
+    def(id).is_some_and(|d| d.asks != "layer")
+}
+/// The keys behind an action that only types, in USB numbers: modifiers and the key.
+pub fn typed(a: &Action) -> Option<(u8, u8)> {
+    match def(&a.id)?.how {
+        Letter(m, c) => Some((m, keys::typing(c).usb)),
+        Combo(m, k) => Some((m, k)),
+        _ => None,
+    }
+}
 fn def(id: &str) -> Option<&'static Def> {
     ACTIONS.iter().find(|a| a.id == id)
 }
@@ -547,7 +567,8 @@ enum Follow {
     Colors(Vec<C>, C),
     /// all colors at once, so the mouse plays its own rainbow
     Colorful,
-    /// depends on the screen, the heat or the hour: what shines right now. 1 = strip, 2 = PC
+    /// depends on the screen, the heat or the hour: what shines right now. 1 = strip, 2 = PC,
+    /// 3 = the keyboard
     Live(u8),
 }
 
@@ -601,7 +622,23 @@ fn followed(c: &Config) -> Follow {
         Some(d) if is_live(d) => Follow::Live(who),
         _ => typical(id, set.unwrap_or(&Default::default())),
     };
-    match c.gear.mouse_light.follow.as_str() {
+    // Following the keyboard means what the keyboard follows; the two of them after each other go nowhere.
+    let kb = &c.keyboard.light;
+    let to = match c.gear.mouse_light.follow.as_str() {
+        "keys" => match kb.show.as_str() {
+            _ if !c.keyboard.on => "own",
+            _ if !kb.on => return Follow::Off,
+            "effect" => return effect(&kb.effect, kb.sets.get(&kb.effect).or_else(|| c.modes.get(&kb.effect)), 3),
+            "keys" => {
+                let p: Vec<C> = std::iter::once(&kb.base).chain(kb.keys.values()).filter_map(|c| from_hex(c)).collect();
+                return main_color(&p).map_or(Follow::Off, |one| Follow::Colors(p, one));
+            }
+            "own" | "mouse" => "own",
+            other => other,
+        },
+        to => to,
+    };
+    match to {
         "light" if !c.on => Follow::Off,
         "light" => effect(&c.mode, c.modes.get(&c.mode), 1),
         "glow" if !c.glow.on => Follow::Off,
@@ -784,7 +821,7 @@ fn is_down(key: u16) -> bool {
     unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(key as i32) < 0 }
 }
 
-fn step(what: &str, down: bool) {
+pub fn step(what: &str, down: bool) {
     use windows::Win32::UI::Input::KeyboardAndMouse::*;
     if let Some(k) = keys::find(what) {
         return keys::send(k, down);
@@ -897,7 +934,7 @@ fn sent_file() -> PathBuf {
 }
 
 /// The program in front, as "GTA6.exe".
-fn in_front() -> Option<String> {
+pub fn in_front() -> Option<String> {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::*;
     use windows::Win32::UI::WindowsAndMessaging::*;
@@ -1140,6 +1177,12 @@ impl Gear {
             st.waiting = if on { blocks.iter().filter(|b| differs(b, &sent)).count() } else { 0 };
             st.ours = carried.map(|k| k.is_some());
             st.taken = !crate::sys::CARRIERS_OK.load(Relaxed);
+            if st.shows != shows || changed {
+                // The keyboard may shine like the mouse.
+                let own = || config.gear.mouse_light.colors.clone();
+                let list = if !shows.is_empty() { shows.clone() } else if source == Follow::Off { vec![] } else { own() };
+                *self.sh.mouse_now.lock().unwrap() = list.iter().filter_map(|c| from_hex(c)).collect();
+            }
             st.shows = shows;
         }
     }
@@ -1154,6 +1197,11 @@ impl Gear {
             me.answer(carrier);
             me.busy[carrier].store(false, Relaxed);
         });
+    }
+
+    /// Something a key of the keyboard asks for.
+    pub fn for_key(&self, a: &Action, down: &dyn Fn() -> bool) {
+        self.run(a, down);
     }
 
     fn answer(&self, carrier: usize) {
@@ -1293,11 +1341,17 @@ pub struct Export {
     /// "IVY Mouse profile" or "IVY macros"
     pub kind: String,
     pub profile: Option<Profile>,
+    /// a profile of the keyboard
+    pub keys: Option<crate::remap::Profile>,
     pub macros: Vec<MacroDef>,
 }
 pub fn export_profile(p: &Profile, macros: &Macros) -> Export {
     let used = |m: &&MacroDef| p.buttons.iter().flat_map(|b| [&b.press, &b.double, &b.hold]).any(|a| a.id == "macro" && a.arg == m.id);
-    Export { kind: "IVY Mouse profile".into(), profile: Some(p.clone()), macros: macros.0.iter().filter(used).cloned().collect() }
+    Export { kind: "IVY Mouse profile".into(), profile: Some(p.clone()), macros: macros.0.iter().filter(used).cloned().collect(), ..Default::default() }
+}
+pub fn export_keys(p: &crate::remap::Profile, macros: &Macros) -> Export {
+    let used = |m: &&MacroDef| p.layers.iter().flat_map(|l| l.keys.values()).flat_map(|b| [&b.press, &b.double, &b.hold]).any(|a| a.id == "macro" && a.arg == m.id);
+    Export { kind: "IVY Keyboard profile".into(), keys: Some(p.clone()), macros: macros.0.iter().filter(used).cloned().collect(), ..Default::default() }
 }
 pub fn save_export(to: &Path, e: &Export) -> bool {
     write_file(to, e)
@@ -1406,7 +1460,7 @@ pub fn from_original() -> Option<(Vec<Profile>, usize, Light)> {
 pub fn about() -> &'static Value {
     static ABOUT: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
     ABOUT.get_or_init(|| json!({
-        "actions": ACTIONS.iter().map(|a| json!({ "id": a.id, "group": a.group, "name": a.name, "asks": a.asks, "ours": a.needs_us() })).collect::<Vec<_>>(),
+        "actions": ACTIONS.iter().map(|a| json!({ "id": a.id, "group": a.group, "name": a.name, "asks": a.asks, "ours": a.needs_us(), "mouse": on_mouse(a.id), "keys": on_keys(a.id) })).collect::<Vec<_>>(),
         "effects": mouse::EFFECTS.iter().map(|e| json!({ "id": e.id, "name": e.name, "colors": e.colors, "speed": e.speed })).collect::<Vec<_>>(),
         "tones": TONES.iter().map(|t| json!({ "id": t.id, "name": t.name, "about": t.about, "curve": t.curve, "level": t.level })).collect::<Vec<_>>(),
         "dpi": mouse::dpi_values(), "rates": mouse::RATES, "keys": keys::about(), "most": { "profiles": MOST_PROFILES, "macros": MOST_MACROS, "steps": mouse::MOST_STEPS },

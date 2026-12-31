@@ -63,6 +63,7 @@ const PATHS = {
   side: '<rect x="6.700" y="5.500" width="10.600" height="10" rx="1.300"/><path d="M4 7L1.500 5.500v10L4 14M20 7l2.500-1.500v10L20 14M9 19.500h6"/>', glow: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.800"/><path d="M12 10.200C11 7 13 5 15.500 5.600M13.600 12.900c3.300-.700 5 1.600 3.900 3.900M10.400 12.900C8.200 15.400 5.400 14.700 4.800 12.200"/>',
   halo: '<path d="M3 5h18M3 5v11M21 5v11"/><path d="M6 8.500v6M18 8.500v6M9 8h6" opacity=".55"/><path d="M8 20h8"/>', frost: '<path d="M12 2.500v19M3.800 7.200l16.400 9.600M20.200 7.200L3.800 16.800M9.500 4.500L12 7l2.500-2.500M9.500 19.500L12 17l2.500 2.500"/>',
   screen: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/>', volume: '<path d="M4 9.500h3.500L12 5.500v13l-4.500-4H4z"/><path d="M15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11"/>',
+  keyboard: '<rect x="2" y="6" width="20" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/>',
   mouse: '<rect x="6.500" y="2.500" width="11" height="19" rx="5.500"/><path d="M12 6.500v3.500M6.500 11.500h11" />', sync: '<path d="M12 3l9 4.800-9 4.800-9-4.800z"/><path d="M3 12.300l9 4.700 9-4.700M3 16.500l9 4.700 9-4.700"/>',
   themes: '<path d="M12 3a9 9 0 1 0 0 18c1.500 0 2-1 1.600-2.200-.5-1.500.4-2.800 2-2.800H18a3 3 0 0 0 3-3c0-5.500-4-10-9-10z"/><circle cx="7.800" cy="11" r=".9"/><circle cx="11" cy="7.300" r=".9"/><circle cx="15.800" cy="8.500" r=".9"/>', settings: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.600"/><circle cx="8" cy="17" r="2.600"/>',
   search: '<circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/>', fold: '<rect x="3" y="4.500" width="18" height="15" rx="2.500"/><path d="M9 4.500v15M16 9.500L13.500 12l2.500 2.500"/>', unfold: '<rect x="3" y="4.500" width="18" height="15" rx="2.500"/><path d="M9 4.500v15M13.500 9.500L16 12l-2.500 2.500"/>',
@@ -165,6 +166,8 @@ const APPS = {
   screen: { name: "IVY Bright", group: "Screens", icon: "screen", about: "One brightness for all your monitors", find: "monitor brightness dim dark", words: () => [true, (S.screens || []).length + ((S.screens || []).length === 1 ? " monitor" : " monitors")] },
   volume: { name: "IVY Volume", group: "Sound and devices", icon: "volume", about: "Scroll at the bottom of any monitor for the volume", find: "sound louder mute scroll", words: () => S.cfg.volume.on ? [true, "Scrolling is on"] : [null, "Off"], on: () => S.cfg.volume.on, turn: v => { S.cfg.volume.on = v; send("volume", { v: S.cfg.volume }); } },
   mouse: { name: "IVY Mouse", group: "Sound and devices", icon: "mouse", about: "Your mouse: buttons, DPI, macros and light", find: "gear dpi macro button polling", words: () => mouseWords() },
+  keyboard: { name: "IVY Keyboard", group: "Sound and devices", icon: "keyboard", about: "Your keyboard: light for every key, other keys, layers and game mode", find: "gear remap layer macro rgb key game mode wasd", words: () => keyboardWords(), on: () => K().on && KL().on, turn: v => { if (v) K().on = true; KL().on = v; saveKeys(); },
+    level: () => KL().show === "own" ? ((K().own || {}).bright ?? 5) * 20 : KL().bright, dim: v => { if (KL().show === "own" && K().own) K().own.bright = Math.round(v / 20); else KL().bright = v; saveKeys(); } },
   sync: { name: "Sync Presets", group: "Everything together", icon: "sync", about: "One click sets the light strip, the PC's lights and the cooler together", find: "my presets personal scene" },
   themes: { name: "Themes", icon: "themes", about: "Colors and sizes of this window", find: "color look pony dark light day night zoom size" },
   settings: { name: "Settings", icon: "settings", about: "The program, your light strip and all shortcuts", find: "options start windows" },
@@ -207,16 +210,16 @@ function notice(say) {
 
 /* ---- pages */
 let view = "home", lightTab = null; const past = [];
-const LARGE = ["light", "side", "glow", "halo", "mouse", "frost"]; // pages with a panel on the right
+const LARGE = ["light", "side", "glow", "halo", "mouse", "keyboard", "frost"]; // pages with a panel on the right
 const PAGES = {
   home: () => drawHome(true), light: () => { drawTabs(); drawGrid(); drawSide(); place(); drawTop(); }, side: () => { drawGrid(); drawSide(); }, frost: () => { drawShelves(); drawItems(); drawKnobs(); }, glow: () => drawGlowPage(), halo: () => drawHalo(),
-  screen: () => drawScreen(), volume: () => drawVolume(), mouse: () => { if (!mRec) drawMouse(); }, sync: () => drawSync(), themes: () => drawThemes(), settings: () => drawSettings(),
+  screen: () => drawScreen(), volume: () => drawVolume(), mouse: () => { if (!mRec) drawMouse(); }, keyboard: () => { if (!mRec) drawKeyboard(); }, sync: () => drawSync(), themes: () => drawThemes(), settings: () => drawSettings(),
 };
 function go(v, back) {
   if (!PAGES[v]) v = "home";
   if (view === "light" && tab !== SIDE) lightTab = tab;
   if (v !== view && !back) { past.push(view); if (past.length > 30) past.shift(); }
-  if (view === "mouse" && v !== "mouse") stopRecording();
+  if (v !== view) stopRecording();
   if (v !== "halo") hTesting = "";
   view = v; document.body.dataset.view = v; document.body.classList.remove("drawer", "menuopen"); narrow(); drawFold(); document.body.toggleAttribute("data-side", LARGE.includes(v));
   for (const p of document.querySelectorAll(".page")) p.classList.toggle("open", p.dataset.page.split(" ").includes(v));
@@ -248,6 +251,8 @@ function everything() {
   for (const t of THEMES) if (t.id) add(t.name, "Theme", "themes", () => setTheme(t.id), t.about + " pony color");
   add(UI.day ? "Night colors" : "Day colors", "Theme", UI.day ? "moon" : "sun", () => setTheme(UI.theme, !UI.day), "dark light mode day night");
   add("Everything bigger", "Size", "plus", () => zoomBy(1), "zoom in"); add("Everything smaller", "Size", "minus", () => zoomBy(-1), "zoom out"); add("Usual size", "Size", "search", () => setZoom(1), "zoom reset 100%");
+  add(K().game.on ? "Game mode: turn off" : "Game mode: turn on", "Action", "keyboard", () => { K().game.on = !K().game.on; saveKeys(); again(); toast(K().game.on ? "Game mode is on" : "Game mode is off"); }, "windows key alt tab");
+  for (const [k, t] of KTABS) if (k !== "macros") add("Keyboard: " + t, "IVY Keyboard", "keyboard", () => { kTab = k; go("keyboard"); }, "layer remap rgb");
   for (const [t, name, words] of SETTINGS) add(name, "Setting", "settings", () => { setTab = t; go("settings"); }, words);
   return l;
 }
@@ -312,7 +317,7 @@ function nowOn() {
 const fade = l => l.length > 1 ? `linear-gradient(135deg,${l.join(",")})` : l[0] || "linear-gradient(135deg,#ff2d6f,#ffc400,#00e0a0,#3a7bff)";
 const SEES = {
   light: () => [el("canvas", { id: "homeglow" }), el("span", { className: "mon" })], side: () => [el("span", { id: "homedesk" })], glow: () => [el("canvas", { id: "homepc" })], halo: () => [el("i", { className: "led", id: "homehalo" })],
-  frost: () => [el("span", { className: "pump" }, el("img", { id: "homecool", alt: "" }))], screen: () => [el("span", { className: "big", id: "homelevel" })], volume: () => [icon("volume")], mouse: () => { const s = el("span", { style: "display:contents" }); s.innerHTML = mousePic(null); return [s]; },
+  frost: () => [el("span", { className: "pump" }, el("img", { id: "homecool", alt: "" }))], screen: () => [el("span", { className: "big", id: "homelevel" })], volume: () => [icon("volume")], mouse: () => { const s = el("span", { style: "display:contents" }); s.innerHTML = mousePic(null); return [s]; }, keyboard: () => { setTimeout(drawBoardGlow); return [el("canvas", { id: "homekeys", width: 480, height: 150 })]; },
 };
 function drawTiles() {
   const kids = [];
@@ -345,7 +350,7 @@ function drawHome(whole) {
   const see = box.parentElement, z = Math.min(see.clientWidth * .84 / (r - l), see.clientHeight * .76 / (b - t));
   box.style.width = (r - l) * z + "px"; box.style.height = (b - t) * z + "px"; maps = {};
   box.replaceChildren(...ds.map(d => { const cv = el("canvas", { width: 1, height: 1 }); maps[d.name] = cv; Object.assign(cv.style, { left: (d.x - l) * z + 2 + "px", top: (d.y - t) * z + 2 + "px", width: d.w * z - 4 + "px", height: d.h * z - 4 + "px" }); return cv; }));
-  drawHomePc(); drawHomeGlow();
+  drawHomePc(); drawHomeGlow(); drawBoardGlow();
 }
 function drawHomeGlow() {
   const cv = $("#homeglow"), W = cv.clientWidth, H = cv.clientHeight; if (!W || !frame) return;
@@ -1073,8 +1078,19 @@ function drawPreset(p) {
     if (e.colors) mice.push(colorEditor([...ml.colors].slice(0, e.colors), 1, e.colors, l => { ml.colors = [...l]; put(); }));
   }
 
+  // ---- IVY Keyboard: follows the strip by itself, unless it gets a light of its own
+  const kl = own["/keyboard/light"], board = [flip("Its own light for this preset", kl != null, v => {
+    const x = v ? { ...structuredClone(c.keyboard.light), show: "effect" } : null; if (v) own["/keyboard/light"] = x; else delete own["/keyboard/light"];
+    send("preset_set", { id: p.id, key: "/keyboard/light", value: x }); drawSync(); }, "Off: the keyboard keeps doing what it is set to, such as following the strip.")];
+  if (kl != null) {
+    const put = () => set("/keyboard/light", kl);
+    board.push(field("Light", LIGHTS.filter(l => l[0] !== "own").map(l => [l[0], l[1]]), kl.show, v => { kl.show = v; put(); drawSync(); }));
+    if (kl.show === "effect") board.push(effectList()(kl.effect, v => { kl.effect = v; put(); }));
+    board.push(slider("Brightness", 1, 100, Math.round(kl.bright), pc, v => { kl.bright = v; put(); }));
+  }
+
   const more = el("details", { className: "more", open: moreOpen }, el("summary", {}, "Settings for each app"),
-    el("div", { className: "editor" }, part("IVY Light", ...light), part("Side Monitors", ...side), part("IVY Frost", ...frost), part("IVY Glow", ...glow), part("IVY Bright", ...bright), ...(c.gear.mouse ? [part("IVY Mouse", ...mice)] : [])));
+    el("div", { className: "editor" }, part("IVY Light", ...light), part("Side Monitors", ...side), part("IVY Frost", ...frost), part("IVY Glow", ...glow), part("IVY Bright", ...bright), ...(c.gear.mouse ? [part("IVY Mouse", ...mice)] : []), ...(c.keyboard.on ? [part("IVY Keyboard", ...board)] : [])));
   more.ontoggle = () => moreOpen = more.open;
   $("#sync").replaceChildren(
     el("div", { className: "head" }, el("div", {}, el("button", { className: "back", onclick: () => { editing = null; drawSync(); } }, "← All presets"), el("h2", {}, p.name),
@@ -1554,6 +1570,7 @@ const act = id => S.gear.actions.find(a => a.id === id);
 const keyName = c => (S.gear.keys.find(k => k[0] === c) || [0, c])[1];
 const comboName = s => s.split("+").filter(Boolean).map(keyName).join(" + ");
 const macroOf = id => S.macros.find(m => m.id === id);
+const drawGear = () => view === "keyboard" ? drawKeyboard() : drawMouse();
 const noAction = () => ({ id: "", arg: "", every: 50, times: 0 });
 // The same rule as `in_mouse` in gear.rs.
 function fitsMouse(m) {
@@ -1574,6 +1591,7 @@ function actionName(a) {
     case "preset": return "Preset: " + ((S.presets_sync.find(p => p.id === a.arg) || {}).name || "none yet");
     case "mine": return mineName(+a.arg || 0);
     case "level": return "Screens at " + (a.arg || 100) + "%";
+    case "layer": return (a.id === "layer" ? "Layer while held: " : "To layer and back: ") + layerName(+a.arg);
     case "profile": return "Profile: " + ((GE().profiles[+a.arg || 0] || {}).name || "none yet");
   }
   return d.name;
@@ -1602,8 +1620,8 @@ const mousePic = sel => `<svg viewBox="0 0 200 340" ${sel === null ? 'class="mou
 function pressKeys(now, set) { // catches one key or shortcut by where the key sits
   const b = el("button", { className: "btn" }, comboName(now) || "Press a key…");
   b.onclick = () => {
-    b.textContent = "Press the keys…"; let mods = [];
-    const done = k => { removeEventListener("keydown", dn, true); removeEventListener("keyup", up, true); b.onblur = null; if (k) { now = k; set(k); } b.textContent = comboName(now) || "Press a key…"; };
+    b.textContent = "Press the keys…"; let mods = []; send("capture", { v: true });
+    const done = k => { removeEventListener("keydown", dn, true); removeEventListener("keyup", up, true); b.onblur = null; send("capture", { v: false }); if (k) { now = k; set(k); } b.textContent = comboName(now) || "Press a key…"; };
     const isMod = c => /^(Control|Shift|Alt|Meta)(Left|Right)$/.test(c), known = c => S.gear.keys.some(k => k[0] === c);
     const dn = e => { e.preventDefault(); e.stopPropagation(); if (e.repeat || !known(e.code)) return; if (isMod(e.code)) { mods = [...new Set([...mods, e.code])]; b.textContent = comboName(mods.join("+")) + " + …"; } else done([...mods, e.code].join("+")); };
     const up = e => { e.preventDefault(); e.stopPropagation(); if (isMod(e.code) && mods.length) done(mods.join("+")); };
@@ -1612,13 +1630,13 @@ function pressKeys(now, set) { // catches one key or shortcut by where the key s
   return b;
 }
 function actionEditor(title, a, first, save) {
-  const list = S.gear.actions.filter(x => !first || !x.ours), groups = [...new Set(list.map(x => x.group))];
-  const s = el("select", { "aria-label": title }, ...(first ? [] : [el("option", { value: "", selected: !a.id }, title === "Press" ? "Nothing" : "Not used")]),
-    ...groups.map(g => el("optgroup", { label: g }, ...list.filter(x => x.group === g).map(x => el("option", { value: x.id, selected: x.id === a.id }, x.name + (x.ours ? " *" : ""))))));
-  s.onchange = () => { const d = act(s.value), def = { dpi: "400", level: "60", mine: "0", profile: "0", preset: S.presets_sync[0].id, macro: (S.macros[0] || {}).id || "" }; Object.assign(a, noAction(), { id: s.value, arg: d ? def[d.asks] || "" : "" }); save(true); };
+  const kb = view === "keyboard", list = S.gear.actions.filter(x => kb ? x.keys : x.mouse && (!first || !x.ours)), groups = [...new Set(list.map(x => x.group))];
+  const s = el("select", { "aria-label": title }, ...(first ? [] : [el("option", { value: "", selected: !a.id }, title !== "Press" ? "Not used" : !kb ? "Nothing" : kLayer ? "As on the normal layer" : "As printed on the key")]),
+    ...groups.map(g => el("optgroup", { label: g }, ...list.filter(x => x.group === g).map(x => el("option", { value: x.id, selected: x.id === a.id }, x.name + (x.ours && !kb ? " *" : ""))))));
+  s.onchange = () => { const d = act(s.value), def = { dpi: "400", level: "60", mine: "0", profile: "0", preset: S.presets_sync[0].id, macro: (S.macros[0] || {}).id || "", layer: String(Math.max(1, kLayer)) }; Object.assign(a, noAction(), { id: s.value, arg: d ? def[d.asks] || "" : "" }); save(true); };
   const kids = [el("label", { className: "field" }, title, s)], asks = (act(a.id) || {}).asks, set = v => { a.arg = String(v); save(true); };
   if (asks === "keys") kids.push(el("div", { className: "tools" }, pressKeys(a.arg, set)));
-  if (asks === "macro") kids.push(S.macros.length ? field("Which macro", S.macros.map(m => [m.id, m.name]), a.arg, set) : button("Make a macro first", () => { mTab = "macros"; drawMouse(); }));
+  if (asks === "macro") kids.push(S.macros.length ? field("Which macro", S.macros.map(m => [m.id, m.name]), a.arg, set) : button("Make a macro first", () => { mTab = kTab = "macros"; drawGear(); }));
   if (asks === "dpi") kids.push(slider("DPI while held", 2, 12, (+a.arg || 400) / 100, v => v * 100, v => { a.arg = String(v * 100); save(); }));
   if (asks === "fire") kids.push(slider("Pause between clicks", 5, 255, a.every, v => v + " ms", v => { a.every = v; save(); }), slider("Clicks", 0, 255, a.times, v => v || "While held", v => { a.times = v; save(); }));
   if (asks === "open") {
@@ -1632,6 +1650,7 @@ function actionEditor(title, a, first, save) {
     kids.push(el("p", { className: "hint" }, full.length > 1 ? "Goes round: " + full.join(" → ") : full.length ? "Only “" + full[0] + "” is filled. Fill a second place in Sync Presets, My presets, to switch between them." : "Your 15 places are still empty. Fill them in Sync Presets, My presets."));
   }
   if (asks === "level") kids.push(slider("Brightness", 0, 100, +a.arg || 0, v => v + "%", v => { a.arg = String(v); save(); }));
+  if (asks === "layer") kids.push(KP().layers.length > 1 ? field("Which layer", KP().layers.map((l, i) => [String(i), l.name]).slice(1), a.arg, set) : button("Make a layer first", () => { Object.assign(a, noAction()); KP().layers.push({ name: "Layer 1", keys: {} }); Object.assign(a, { id: "layer", arg: "1" }); set("1"); }));
   if (asks === "profile") kids.push(field("Which profile", GE().profiles.map((p, i) => [String(i), p.name]), a.arg, set));
   return el("div", {}, ...kids);
 }
@@ -1696,7 +1715,7 @@ const MPAGES = {
   },
   light() {
     const l = GE().mouse_light, e = S.gear.effects.find(x => x.id === l.effect), save = () => saveGear(), kids = [];
-    kids.push(field("Colors from", [["own", "The mouse's own"], ["light", "IVY Light and the sync presets"], ["glow", "IVY Glow"], ["halo", "IVY Halo"]], l.follow, v => { l.follow = v; save(); drawMouse(); }));
+    kids.push(field("Colors from", [["own", "The mouse's own"], ["light", "IVY Light and the sync presets"], ["glow", "IVY Glow"], ["halo", "IVY Halo"], ["keys", "IVY Keyboard"]], l.follow, v => { l.follow = v; save(); drawMouse(); }));
     if (l.follow !== "own") kids.push(el("p", { className: "hint" }, "The mouse shows the main color of these lights, in every preset. When they follow your screen or a temperature, it goes along in steps: every change is written into the mouse's memory, so not every flicker counts."));
     if (l.follow !== "own") kids.push(el("p", { className: "mshows" }, "Now: ", el("i", { id: "mshows" })));
     // Effects that bring their own colors cannot follow anything.
@@ -1738,12 +1757,12 @@ const MPAGES = {
   },
   macros() {
     const list = S.macros, m = list[mMacro], kids = [];
-    const save = redraw => { saveMacros(); if (redraw) drawMouse(); };
-    kids.push(el("div", { className: "tools", style: "margin-top:0" }, ...list.map((x, i) => el("button", { className: "btn" + (i === mMacro ? " main" : ""), onclick: () => { mMacro = i; mAsk = ""; drawMouse(); } }, x.name)),
+    const save = redraw => { saveMacros(); if (redraw) drawGear(); };
+    kids.push(el("div", { className: "tools", style: "margin-top:0" }, ...list.map((x, i) => el("button", { className: "btn" + (i === mMacro ? " main" : ""), onclick: () => { mMacro = i; mAsk = ""; drawGear(); } }, x.name)),
       ...(list.length < S.gear.most.macros ? [button("+ New macro", () => { list.push({ id: newId(), name: "Macro " + (list.length + 1), steps: [], run: "once", times: 2 }); mMacro = list.length - 1; save(true); })] : []), button("Import", () => send("gear_import"))));
-    if (!m) return [...kids, el("p", { className: "hint" }, "A macro is a row of keys and clicks that one button plays for you.")];
+    if (!m) return [...kids, el("p", { className: "hint" }, "A macro is a row of keys and clicks that one key or button plays for you.")];
     const n = el("input", { className: "text", value: m.name, maxLength: 40, "aria-label": "Name of the macro" }); n.onchange = () => { m.name = n.value.trim() || m.name; save(true); };
-    kids.push(el("div", { className: "tools" }, n, button("Export", () => send("gear_export", { what: "macros", id: m.id })), button(mAsk === "mac" ? "Really delete?" : "Delete", () => { if (mAsk !== "mac") { mAsk = "mac"; return drawMouse(); } mAsk = ""; list.splice(mMacro, 1); mMacro = Math.max(0, mMacro - 1); save(true); })),
+    kids.push(el("div", { className: "tools" }, n, button("Export", () => send("gear_export", { what: "macros", id: m.id })), button(mAsk === "mac" ? "Really delete?" : "Delete", () => { if (mAsk !== "mac") { mAsk = "mac"; return drawGear(); } mAsk = ""; list.splice(mMacro, 1); mMacro = Math.max(0, mMacro - 1); save(true); })),
       el("div", { className: "narrow" }, field("Plays", [["once", "Once"], ["times", "Several times"], ["held", "As long as the button is held"], ["again", "Until the button is pressed again"]], m.run, v => { m.run = v; save(true); }), ...(m.run === "times" ? [slider("How often", 1, 255, m.times, v => v + "×", v => { m.times = v; save(); })] : [])));
     const CL = { left: "Left click", right: "Right click", middle: "Middle click", back: "Back button", forward: "Forward button" }, nice = w => CL[w] || keyName(w);
     if (mRec) kids.push(el("div", { className: "recbox live", id: "recbox" }, el("b", {}, "Recording"), el("p", {}, "Type and click inside this box. Everything counts until you stop.")), el("div", { className: "tools" }, button("Stop recording", stopRecording, "btn main")));
@@ -1752,7 +1771,7 @@ const MPAGES = {
       kids.push(el("div", { className: "tools" }, button(m.steps.length ? "Record again" : "Record", () => startRecording(m), "btn main"),
         (() => { const s = el("select", { "aria-label": "Add a step" }, el("option", { value: "" }, "+ Add a step"), el("optgroup", { label: "Mouse" }, ...Object.entries(CL).map(([k, t]) => el("option", { value: k }, t))), el("optgroup", { label: "Keys" }, ...S.gear.keys.map(k => el("option", { value: k[0] }, k[1])))); s.onchange = () => { if (s.value) { m.steps.push({ what: s.value, down: true, wait: 30 }, { what: s.value, down: false, wait: 30 }); save(true); } }; return s; })(),
         ...(m.steps.length ? [button("All pauses 30 ms", () => { m.steps.forEach(s => s.wait = 30); save(true); }), button("Clear", () => { m.steps = []; save(true); })] : [])));
-      if (m.steps.length) kids.push(el("p", { className: "hint" }, fitsMouse(m) ? "Fits into the mouse." : "Too long for the mouse, a pause is over 4 seconds, or a key is never let go: IVY Toolbox plays it."),
+      if (m.steps.length) kids.push(el("p", { className: "hint" }, view === "keyboard" ? m.steps.length + " steps." : fitsMouse(m) ? "Fits into the mouse." : "Too long for the mouse, a pause is over 4 seconds, or a key is never let go: IVY Toolbox plays it."),
         el("div", { className: "steps" }, ...m.steps.slice(0, 300).map((s, i) => {
           const w = el("input", { type: "number", min: 0, max: 60000, value: s.wait, "aria-label": "Pause after step " + (i + 1) }); w.onchange = () => { s.wait = Math.max(0, Math.min(60000, Math.round(+w.value) || 0)); save(true); };
           return el("div", {}, el("small", {}, i + 1), el("span", {}, nice(s.what)), button(s.down ? "Press" : "Let go", () => { s.down = !s.down; save(true); }, "mini"), el("label", {}, w, "ms"),
@@ -1764,23 +1783,23 @@ const MPAGES = {
 };
 /* Recording listens in this window only, and only between Record and Stop. */
 function startRecording(m) {
-  const NAMES = ["left", "middle", "right", "back", "forward"], steps = []; let last = 0;
+  const NAMES = ["left", "middle", "right", "back", "forward"], steps = []; let last = 0; send("capture", { v: true });
   const add = (what, down) => { const t = performance.now(); if (steps.length) steps[steps.length - 1].wait = Math.min(60000, Math.round(t - last)); last = t; if (steps.length < 1000) steps.push({ what, down, wait: 0 }); const b = $("#recbox p"); if (b) b.textContent = steps.length + " steps"; };
   const key = e => { e.preventDefault(); e.stopPropagation(); if (!e.repeat && S.gear.keys.some(k => k[0] === e.code)) add(e.code, e.type === "keydown"); };
   const click = e => { if (!e.target.closest || !e.target.closest("#recbox")) return; e.preventDefault(); add(NAMES[e.button], e.type === "mousedown"); };
   const ev = [["keydown", key], ["keyup", key], ["mousedown", click], ["mouseup", click]];
   ev.forEach(([n, f]) => addEventListener(n, f, true));
   mRec = { m, steps, end: () => ev.forEach(([n, f]) => removeEventListener(n, f, true)) };
-  drawMouse();
+  drawGear();
 }
 function stopRecording() {
-  if (!mRec) return; const { m, steps, end } = mRec; end(); mRec = null;
+  if (!mRec) return; const { m, steps, end } = mRec; end(); mRec = null; send("capture", { v: false });
   // Whatever was still held when recording stopped is let go at the end.
   const down = new Set(); for (const s of steps) s.down ? down.add(s.what) : down.delete(s.what);
   const known = new Set(), clean = steps.filter(s => { if (s.down) known.add(s.what); return known.has(s.what); });
   for (const w of down) clean.push({ what: w, down: false, wait: 0 });
   if (clean.length) { m.steps = clean; saveMacros(); }
-  if (view === "mouse") drawMouse();
+  if (view === "mouse" || view === "keyboard") drawGear();
 }
 addEventListener("blur", () => { if (mRec) stopRecording(); });
 function drawMouse() {
@@ -1805,7 +1824,9 @@ let dotsT = 0; const dots = () => { if (!dotsT) dotsT = setTimeout(() => { dotsT
 window.ivy = {
   state(s) { const first = !S; S = s; drawSaving(); if (first) return go(s.view || "home"); again(); },
   mouse(m) { if (!S) return; const was = S.mouse || {}; S.mouse = m; dots(); if (view === "mouse" && !mRec && (!GE().mouse && was.found !== m.found || mTab === "power" && was.battery !== m.battery)) drawMouse(); else { drawMouseState(); if (view === "mouse" && mTab === "light" && String(was.shows) !== String(m.shows)) drawTones(); } },
-  picked([what, path]) { if (what === "wrong") return alert("This is not a profile or a macro file of IVY Mouse, nor a profile of the original program."); const f = mPick; mPick = null; if (f) f(path); },
+  keys(s) { kf = bytes(s); drawBoardGlow(); },
+  board(b) { if (!S) return; const was = S.board || {}; S.board = b; dots(); if (view !== "keyboard" || mRec) return; if (was.found !== b.found && kTab === "light") drawKeyboard(); else drawKeyboardState(); },
+  picked([what, path]) { if (what === "wrong") return alert("This is not a profile or a macro file of IVY Mouse or IVY Keyboard, nor a profile of the original program."); const f = mPick; mPick = null; if (f) f(path); },
   room(r) { if (!S) return; const was = S.room || {}; S.room = r; if (view === "home") haloLamp($("#homehalo")); if (was.link !== r.link || was.left !== r.left) dots(); drawHaloState(); if (view === "halo" && was.key_ok !== r.key_ok) drawHaloSide(); },
   screen(o) { if (!S) return; S.cfg.screen.level = o.level; S.screens = o.screens; if (view === "screen") drawScreen(); dots(); },
   pc(s) { pcf = bytes(s); if (!S) return; if (view === "glow") drawPc(); else if (view === "home") drawHomePc(); },

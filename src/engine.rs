@@ -100,13 +100,26 @@ pub struct Shared {
     pub halo_view: AtomicBool,
     /// the page of IVY Gear is open
     pub gear_view: AtomicBool,
-    /// the mouse takes over what really shines: 1 = the strip, 2 = the PC, 0 = nothing. And its
+    /// the mouse takes over what really shines: 1 = the strip, 2 = the PC, 3 = the keyboard, 0 = nothing. And its
     /// color at the moment, as bright as it goes.
     pub gear_ask: AtomicU8,
     /// The number is the state of the settings it was seen with.
     pub gear_live: Mutex<Option<(u64, C)>>,
     /// start its look from the beginning (the sleep timer)
     pub halo_again: AtomicBool,
+    /// the color of the room's strip, and those of the mouse
+    pub halo_now: Mutex<C>,
+    pub mouse_now: Mutex<Vec<C>>,
+    /// IVY Keyboard: colors for the keys are wanted, its page is open, and the way there
+    pub board_want: AtomicBool,
+    pub board_view: AtomicBool,
+    pub board: crate::keyboard::Frames,
+    /// color the keys again after somebody changed the light by hand
+    pub board_again: AtomicBool,
+    /// three bytes for every key, as it looks
+    pub board_preview: Mutex<Vec<u8>>,
+    /// the way out was taken: everything that changes keys is off
+    pub board_out: AtomicBool,
     /// a plain color for the test of a damaged strip, until then
     pub halo_test: Mutex<Option<(C, Instant)>>,
 }
@@ -171,6 +184,8 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
     glow.tune(&cfg);
     // A test must not reach the real sticks.
     let mut ram = if cfg!(test) { None } else { ram::Link::open() };
+    let mut keys = crate::keyboard::Show::default();
+    keys.tune(&cfg);
     // how bright the lights have been lately, to tell a sudden flash from that
     let mut usual: Option<C> = None;
     let mut cooler = side::Ambient::default();
@@ -222,6 +237,7 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
             *cap.display.lock().unwrap() = new.display.clone();
             cfg = new;
             glow.tune(&cfg);
+            keys.tune(&cfg);
         }
         if sh.again.swap(false, Relaxed) {
             cur.restart();
@@ -239,6 +255,10 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
         let mut needs = if awake { needs(cur.def, &cur.vals) | old.as_ref().map(|o| needs(o.def, &o.vals)).unwrap_or(0) } else { 0 };
         if pc_awake {
             needs |= glow.needs(&cfg);
+        }
+        let board = sh.board_want.load(Relaxed);
+        if board {
+            needs |= keys.needs(&cfg);
         }
         let cooler_live = sh.frost_live.load(Relaxed);
         let cooler_level = sh.frost_level.load(Relaxed);
@@ -435,6 +455,17 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
             *sh.glow_preview.lock().unwrap() = glow.parts.iter().flatten().flat_map(|c| c.bytes()).collect();
         }
 
+        // ---- to the keyboard
+        if board {
+            let strip: Vec<C> = out.iter().map(|c| *c * m).collect();
+            let (room, mouse) = (*sh.halo_now.lock().unwrap(), sh.mouse_now.lock().unwrap().clone());
+            keys.step(&cfg, &lay, &strip, glow.picture(&strip), room, &mouse, &inp, dt, !away);
+            sh.board.put(keys.wire(&cfg, look.gamma));
+            if sh.window_open.load(Relaxed) && sh.board_view.load(Relaxed) {
+                *sh.board_preview.lock().unwrap() = keys.preview(&cfg);
+            }
+        }
+
         // ---- to the mouse: the color that stands for what shines now
         let ask = sh.gear_ask.load(Relaxed);
         if ask == 0 {
@@ -447,9 +478,13 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
             mouse_eye.at = Instant::now();
             // Not during a test. The strip's new effect can be seen before the old one has melted
             // away; the PC's only after.
-            if (ask == 1 || fade >= 1.0) && !testing && find.is_none() && if ask == 1 { lit } else { pc_lit } {
+            if (ask != 2 || fade >= 1.0) && !testing && find.is_none() && match ask { 1 => lit, 2 => pc_lit, _ => board && !away } {
                 let mut hues = Hues::default();
-                if ask == 1 { cur.out.iter().for_each(|c| hues.add(*c)) } else { glow.parts.iter().flatten().for_each(|c| hues.add(*c)) }
+                match ask {
+                    1 => cur.out.iter().for_each(|c| hues.add(*c)),
+                    2 => glow.parts.iter().flatten().for_each(|c| hues.add(*c)),
+                    _ => keys.out.iter().for_each(|c| hues.add(*c)),
+                }
                 // In the dark it stays at the last one.
                 if let Some((c, _)) = hues.main().filter(|(c, _)| c.peak() > 0.03) {
                     let c = c * (1.0 / c.peak());

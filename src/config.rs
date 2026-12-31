@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ModeCfg {
     pub vals: HashMap<String, f32>,
@@ -114,6 +114,7 @@ pub struct Config {
     pub glow: crate::glow::GlowCfg,
     pub halo: crate::halo::HaloCfg,
     pub gear: crate::gear::GearCfg,
+    pub keyboard: crate::keyboard::KeyboardCfg,
     pub sync: crate::presets::SyncCfg,
     /// IVY Bright: the brightness of the monitors themselves
     pub screen: crate::bright::ScreenCfg,
@@ -156,6 +157,7 @@ impl Default for Config {
             glow: Default::default(),
             halo: Default::default(),
             gear: Default::default(),
+            keyboard: Default::default(),
             sync: Default::default(),
             screen: Default::default(),
             volume: Default::default(),
@@ -259,6 +261,7 @@ impl Config {
         self.glow.tidy();
         self.halo.tidy();
         self.gear.tidy();
+        self.keyboard.tidy();
         self.screen.level = self.screen.level.min(100);
         self.mine.tidy();
         // Settings a preset may no longer bring along.

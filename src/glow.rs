@@ -355,7 +355,7 @@ pub fn place(x: f32, y: f32) -> f32 {
     (0.5 + a / (1.5 * std::f32::consts::PI)).clamp(0.0, 1.0)
 }
 
-fn sample(frame: &[C], t: f32) -> C {
+pub fn sample(frame: &[C], t: f32) -> C {
     match frame.len() {
         0 => BLACK,
         1 => frame[0],
@@ -555,6 +555,11 @@ impl Glow {
             }
         }
         n
+    }
+
+    /// The PC's effect as it runs along the strip, for others who want to look like the PC.
+    pub fn picture<'a>(&'a self, strip: &'a [C]) -> &'a [C] {
+        self.all.as_ref().map_or(strip, |p| &p.out)
     }
 
     /// True while there is light, or it is still fading out.

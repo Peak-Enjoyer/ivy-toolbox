@@ -658,6 +658,7 @@ impl Halo {
                 {
                     let mut s = self.state.lock().unwrap();
                     (s.now, s.lit, s.left) = (c.hex(), true, left.map(|l| (l / 60.0).ceil() as u32));
+                    *sh.halo_now.lock().unwrap() = c;
                 }
                 if left == Some(0.0) && test.is_none() {
                     // Slept in. The next time it is switched on, it is a plain light.
@@ -674,6 +675,7 @@ impl Halo {
                 {
                     let mut s = self.state.lock().unwrap();
                     (s.lit, s.left) = (false, None);
+                    *sh.halo_now.lock().unwrap() = BLACK;
                 }
                 // Told to stay lit when the program goes: just let go of it.
                 if quit && h.stop == "stay" {
