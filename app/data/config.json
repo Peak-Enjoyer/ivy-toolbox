@@ -9,24 +9,6 @@
         "#8000ff"
       ]
     },
-    "load": {
-      "vals": {
-        "left": 0.0,
-        "gred": 75.0,
-        "base": 0.0,
-        "cred": 85.0,
-        "right": 1.0,
-        "ggreen": 50.0,
-        "heat": 0.0
-      },
-      "colors": [
-        "#ff0000",
-        "#ff0000",
-        "#00c6e0",
-        "#ffd500",
-        "#ff1f3d"
-      ]
-    },
     "aurora": {
       "vals": {},
       "colors": [
@@ -49,17 +31,42 @@
         "#0300ff"
       ]
     },
+    "temp": {
+      "vals": {
+        "red": 85.0
+      },
+      "colors": []
+    },
+    "spin": {
+      "vals": {
+        "tail": 29.0,
+        "speed": 43.0
+      },
+      "colors": []
+    },
+    "load": {
+      "vals": {
+        "left": 0.0,
+        "gred": 75.0,
+        "base": 0.0,
+        "cred": 85.0,
+        "right": 1.0,
+        "ggreen": 50.0,
+        "heat": 0.0
+      },
+      "colors": [
+        "#ff0000",
+        "#ff0000",
+        "#00c6e0",
+        "#ffd500",
+        "#ff1f3d"
+      ]
+    },
     "sync": {
       "vals": {
         "depth": 65.0,
         "smooth": 25.0,
         "vivid": 20.0
-      },
-      "colors": []
-    },
-    "temp": {
-      "vals": {
-        "red": 85.0
       },
       "colors": []
     }

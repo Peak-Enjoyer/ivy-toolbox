@@ -306,8 +306,9 @@ pub fn shares(a: &Part, b: &Part) -> bool {
     a.channel == b.channel && a.first < b.first + b.count && b.first < a.first + a.count
 }
 
-/// LEDs of one fan, as long as nobody has said how many there are.
-const FAN: usize = 12;
+/// LEDs of one fan, as long as nobody has said how many there are. Rather too few than too
+/// many: a light sent to LEDs that are not there leaves the fan dark for a moment.
+const FAN: usize = 8;
 
 /// How many LEDs a light takes for one circle in this part; None = it is a row, where
 /// the light runs there and back: memory, graphics card, mainboard.

@@ -788,7 +788,7 @@ function ringKnobs(only) {
     if (only && !same(p, only)) return;
     kids.push(slider(G().parts.filter(o => o.on && same(o, p)).map(o => o.name).join(" + ") + ": lights in one turn", 3, 40, S.rings[k], v => String(v), v => { p.ring = S.rings[k] = v; saveGlow(); }));
   });
-  if (kids.length) kids.push(el("p", { className: "hint", style: "margin-top:0" }, "Look at your PC and slide until exactly one light turns in every fan."));
+  if (kids.length) kids.push(el("p", { className: "hint", style: "margin-top:0" }, "Look at your PC and slide until one light turns in every fan without a break. Dark for a moment: lower. Two lights at once: higher."));
   return kids;
 }
 function allKnobs() {
