@@ -40,6 +40,26 @@ pub fn answer(b: &[u8]) -> Option<Answer> {
     (b.len() == 12 && b[0] == 0x66 && b[11] == 0x99).then(|| Answer { on: b[2] == 0x23, still: b[3] == 0x41, color: [b[6], b[7], b[8]] })
 }
 
+/// How the phone app's call begins, after the "no company" number FFFF. Then 1 for "I take the
+/// strip" or 0 for "you can have it back", and two random bytes that change with every call.
+pub const SIGNAL: [u8; 4] = *b"IVYH";
+
+pub fn signal(b: &[u8]) -> Option<(bool, u16)> {
+    let [a, b, c, d, what @ 0..=1, x, y] = *b else { return None };
+    ([a, b, c, d] == SIGNAL).then(|| (what == 1, u16::from_be_bytes([x, y])))
+}
+
+/// A call is repeated many times a second for a while, but counts once: whoever takes the
+/// strip back on the PC meanwhile keeps it.
+#[derive(Default)]
+pub struct Calls(Option<u16>);
+impl Calls {
+    /// Whether this PC is to have the strip, if that is news.
+    pub fn hear(&mut self, (phone, id): (bool, u16)) -> Option<bool> {
+        (self.0.replace(id) != Some(id)).then_some(!phone)
+    }
+}
+
 // ------------------------------------------------------------------ settings
 
 pub const EFFECTS: [&str; 8] = ["still", "drift", "cycle", "breathe", "jump", "sound", "screen", "sleep"];
@@ -525,6 +545,7 @@ impl Halo {
         let (mut out, mut play, mut repair) = (Sender::default(), Play::default(), Repair::default());
         let (mut tries, mut retry) = (0usize, Instant::now());
         let (start, mut last, mut checked) = (Instant::now(), Instant::now(), Instant::now());
+        let (mut ear, mut calls, mut ear_at): (Option<ble::Ear>, _, _) = (None, Calls::default(), Instant::now());
         loop {
             std::thread::sleep(Duration::from_millis(if link.is_some() { 25 } else { 100 }));
             let r = sh.rev.load(Relaxed);
@@ -535,6 +556,21 @@ impl Halo {
             let h = &cfg.halo;
             let quit = sh.quit.load(Relaxed);
             let viewed = sh.halo_view.load(Relaxed);
+
+            // ---- the phone asks for the strip, or gives it back
+            if !h.address.is_empty() && !quit && Instant::now() >= ear_at {
+                ear_at = Instant::now() + Duration::from_secs(5);
+                if !ear.as_ref().is_some_and(|e| e.alive()) {
+                    ear = ble::Ear::new();
+                }
+            }
+            if let Some(ours) = ear.as_ref().and_then(|e| e.take()).and_then(|s| calls.hear(s)) {
+                if ours != h.link {
+                    sh.change(|c| c.halo.link = ours);
+                    self.news.store(true, Relaxed);
+                    continue;
+                }
+            }
 
             // ---- the connection
             if self.poke.swap(false, Relaxed) {
@@ -711,6 +747,20 @@ mod tests {
         assert_eq!(answer(&real[..11]), None);
         assert_eq!(answer(&[0; 12]), None);
         assert_eq!(answer(&[]), None);
+    }
+
+    #[test]
+    fn hears_the_phone_once_for_each_call() {
+        assert_eq!(signal(b"IVYH\x01\x12\x34"), Some((true, 0x1234)));
+        assert_eq!(signal(b"IVYH\x00\x00\x07"), Some((false, 7)));
+        for bad in [&b""[..], b"IVYH", b"IVYH\x02\x00\x07", b"IVYX\x01\x00\x07", b"IVYH\x01\x00\x07\x00"] {
+            assert_eq!(signal(bad), None);
+        }
+        let mut c = Calls::default();
+        assert_eq!(c.hear((true, 5)), Some(false), "the phone takes it");
+        assert_eq!(c.hear((true, 5)), None, "still the same call");
+        assert_eq!(c.hear((false, 6)), Some(true), "and gives it back");
+        assert_eq!(c.hear((true, 7)), Some(false));
     }
 
     #[test]

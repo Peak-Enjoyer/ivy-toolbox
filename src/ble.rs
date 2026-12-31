@@ -106,6 +106,50 @@ impl Link {
     }
 }
 
+/// Hears the phone app ask for the strip or give it back. The phone calls out a few bytes
+/// (`halo::signal`); nothing is connected or paired, and Windows sorts out everything else.
+pub struct Ear {
+    w: BluetoothLEAdvertisementWatcher,
+    heard: Arc<Mutex<Option<(bool, u16)>>>,
+}
+impl Drop for Ear {
+    fn drop(&mut self) {
+        let _ = self.w.Stop();
+    }
+}
+impl Ear {
+    pub fn new() -> Option<Ear> {
+        let go = || -> Result<Ear> {
+            let data = DataWriter::new()?;
+            data.WriteBytes(&[&[0xFF, 0xFF][..], &crate::halo::SIGNAL].concat())?;
+            let only = BluetoothLEAdvertisementFilter::new()?;
+            only.BytePatterns()?.Append(&BluetoothLEAdvertisementBytePattern::Create(0xFF, 0, &data.DetachBuffer()?)?)?;
+            let w = BluetoothLEAdvertisementWatcher::Create(&only)?;
+            w.SetScanningMode(BluetoothLEScanningMode::Passive)?;
+            let heard: Arc<Mutex<Option<(bool, u16)>>> = Default::default();
+            let h = heard.clone();
+            w.Received(&TypedEventHandler::new(move |_, e: Ref<BluetoothLEAdvertisementReceivedEventArgs>| {
+                for m in e.ok()?.Advertisement()?.ManufacturerData()? {
+                    if let Some(s) = crate::halo::signal(&bytes(&m.Data()?)?) {
+                        *h.lock().unwrap() = Some(s);
+                    }
+                }
+                Ok(())
+            }))?;
+            w.Start()?;
+            Ok(Ear { w, heard })
+        };
+        go().ok()
+    }
+    /// Still listening? Bluetooth switched off, or sleep, ends it.
+    pub fn alive(&self) -> bool {
+        self.w.Status().is_ok_and(|s| s == BluetoothLEAdvertisementWatcherStatus::Started || s == BluetoothLEAdvertisementWatcherStatus::Created)
+    }
+    pub fn take(&self) -> Option<(bool, u16)> {
+        self.heard.lock().unwrap().take()
+    }
+}
+
 struct Found {
     address: u64,
     kind: BluetoothAddressType,

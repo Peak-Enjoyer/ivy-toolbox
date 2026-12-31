@@ -1435,7 +1435,7 @@ function drawHaloSide() {
     field("When IVY Toolbox starts", [["last", "As it was last time"], ["on", "Always on, with the last look"], ["off", "Always off"]], h.start, v => { h.start = v; saveHalo(); }),
     field("When the PC shuts down", [["off", "Turn the room lights off"], ["stay", "Leave them on"]], h.stop, v => { h.stop = v; saveHalo(); }),
     el("p", { className: "hint", style: "margin-top:2px" }, "Also when you quit IVY Toolbox. For locking the PC, see “Lights off when the PC is locked” in the settings."),
-    el("h3", {}, "Your phone"), flip("Control the strip from this PC", h.link, v => { h.link = v; saveHalo(); drawHalo(); }, "The strip listens to one device at a time. Switch this off to use HappyLighting."));
+    el("h3", {}, "Your phone"), flip("Control the strip from this PC", h.link, v => { h.link = v; saveHalo(); drawHalo(); }, "The strip listens to one device at a time. The IVY Halo app on your phone switches this by itself; for HappyLighting, do it here."));
   box.replaceChildren(...kids); box.scrollTop = y;
 }
 function drawHalo() { if (!S) return; $("#hnote").dataset.key = "-"; drawPicker(); drawLooks(); drawDamage(); drawHaloSide(); drawHaloState(); }

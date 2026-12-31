@@ -1,13 +1,13 @@
 IVY TOOLBOX
 ===========
 
-Version 3.4.1
+Version 3.5.0
 
 
 WHAT IT IS
 ----------
 
-One program for the lights and screens of the PC, with six apps in it:
+One program for the lights and screens of the PC, with seven apps in it:
 
   IVY Light       light modes for the LED strip behind the main monitor
   Side Monitors   the other monitors glow in the colors of the main one
@@ -15,12 +15,27 @@ One program for the lights and screens of the PC, with six apps in it:
                   water cooler
   IVY Glow        the RGB lights inside the PC (fans, cooler, graphics
                   card, mainboard, memory), in place of SignalRGB
+  IVY Halo        the LED strip on the walls of the room, over Bluetooth, in
+                  place of the phone app HappyLighting
   IVY Bright      one brightness for all monitors, in place of a brightness
                   app such as Brightness Control
   IVY Volume      the mouse wheel at the bottom of any monitor turns the
                   volume, in place of Volume Scroller
 
 The Sync Presets tab sets the strip, the PC and the cooler screen together.
+
+
+NEW IN 3.5
+----------
+
+  - IVY Halo: the LED strip in the room, from the PC. On and off, a color
+    wheel, brightness, twelve ready-made looks and up to thirty of your
+    own. Alt+H switches the room lights on and off from anywhere.
+  - Repair mode for a strip with damaged LEDs.
+  - IVY Halo stands on its own: sync presets and Alt+C leave the room
+    lights as they are.
+  - A sync preset can set the brightness of the monitors, too (IVY Bright).
+    It is off until you switch it on in the preset's settings.
 
 
 NEW IN 3.4.1
@@ -112,6 +127,9 @@ WHAT YOU NEED FIRST
     free PawnIO driver (pawnio.eu) and two sticks of one known kind; anything
     else is left alone.
 
+  - IVY Halo: Bluetooth in the PC, and a strip that works with HappyLighting.
+    Made and tested with one whose Bluetooth name is QHM-9A1C.
+
 You can use one app without having the hardware of the others.
 
 
@@ -142,6 +160,7 @@ HOW TO USE IT
           the side monitors. Press it again and everything is as before.
   Alt+X   lays the side monitors' glow over the main monitor. Press it
           again, or double-click the glow, to get your screen back.
+  Alt+H   switches the room lights on and off (you can change the key).
 
   While a sync preset with an effect of its own runs, Alt+W and Alt+X glow
   in that effect's colors instead of the screen's.
@@ -165,6 +184,25 @@ HOW TO USE IT
   IVY Glow: click a part in the picture to change just that one. If a color
   looks wrong, change "Color order" at the bottom. For the memory lights,
   install PawnIO, then press "Allow" under "RAM lights".
+
+  IVY Halo: it finds the strip by itself; the label at the top left says how
+  it stands. Pick a color on the wheel or click a look. "+ Save this look"
+  keeps your own. On the right are brightness, effect, the shortcut and what
+  happens when the PC starts and shuts down (at first: room lights off).
+
+  The strip listens to one device at a time. The IVY Halo app for Android
+  takes it over with its switch "Control the strip from this phone" and
+  gives it back the same way. For another app such as HappyLighting, switch
+  off "Control the strip from this PC" at the bottom right, and on again
+  after.
+  If it says "Strip not found", check its power and close HappyLighting.
+
+  Repair mode: the strip shows one color as a whole, so single LEDs cannot
+  be switched off. An LED with a dead part shows a wrong color only when
+  that part is mixed with another. So red and green mix, and blue is shown
+  alone: white becomes yellow, purple blue, cyan green. If your strip has
+  other damage, open "Repair the strip" and set red, green and blue to
+  Mixes, Alone or Never. If it has none, switch Repair mode off.
 
   Sync Presets: click a card to start it. "Edit" on a card changes its
   settings for all four apps; they are remembered for that preset only.

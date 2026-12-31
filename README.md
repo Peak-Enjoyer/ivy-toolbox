@@ -108,6 +108,9 @@ No brightness command is known, so the color is scaled. **The strip is not addre
   thread of its own ("halo"), so slow Bluetooth never holds up the window or the other lights.
 - At most 20 colors a second, always the newest one; once it settles, it is sent again with confirmation (`Sender`).
 - It accepts one connection. Every service and the device must be closed, or Windows keeps the strip from the phone.
+- The phone app (`ivy_halo_phone`) takes the strip over without a network: it calls out a Bluetooth advertisement with
+  manufacturer data `FFFF` `"IVYH"`, `01` (take) or `00` (give back) and two random bytes. `ble::Ear` listens for it all the
+  time (passive, filtered by Windows) and switches `halo.link`, the same as the switch on the page. Each call counts once.
 - On its own by the user's wish: sync presets, personal presets and Alt+C never touch it. Settings from the test version
   that did are cleared away in `Config::tidy`. The looks "Gaming" (screen) and "Party" (sound) are its own.
 - The user's strip: red works everywhere, green is dead in 3 LEDs, blue in a number of spots (most of the strip is fine).
