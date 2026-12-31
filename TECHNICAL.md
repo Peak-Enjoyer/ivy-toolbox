@@ -194,7 +194,30 @@ message is followed by 60 ms of rest, as in the original.
 - `cargo test --lib -- --ignored --nocapture real_mouse` asks the real mouse for its battery; `-- --ignored carriers` presses the
   four media keys; `IVY_SAMPLE=file cargo test --lib -- --ignored sample` writes what the page gets.
 
-The keyboard (CIY X79, over its cable `258A:0049`) has been looked into but not built yet.
+## IVY Gear: the keyboard
+
+CIY X79 (69 keys, French), SinoWealth chip, over its cable USB `258A:0049`. Many keyboards share this number, so
+`board.rs` first looks whether the channels of MI_01 have exactly the sizes 42, 379, 505 and 1921 and whether the answer
+to `0A` makes sense. All are HID feature reports on usage `FF00:0001`. The meaning of `0A` and `0B` comes from public
+notes about this model and was confirmed on the user's keyboard on 2026-12-31.
+
+| Report | Size | Contents |
+| --- | --- | --- |
+| `0A` light | 42 | mode (0 off, 1 to 18 its own effects, 15 one color, 19 the colors of `0B`), palette 0 to 10, slowness 0 to 4, brightness 0 to 5. Can be read back, a little late. Kept by the keyboard, so it is written only when it changes |
+| `0B` colors | 379 | 126 reds, 126 greens, 126 blues. A lamp sits one place after its number in the key table. Memory that forgets, so often is fine. One takes 52 ms: at most 19 pictures a second |
+| `09` key table | 505 | 126 x 4 bytes. **Only ever read, never written**: how to change it is written down nowhere |
+| `05`, `0C` | 6, 1921 | firmware, and unknown. **Never touched** |
+
+- `src/keyboard.rs`: settings, a color for every key (inside the light engine), and the thread that sends. Effects run on the
+  strip's layout and each key takes the color of the strip's place above it; flames, rain, snow and the equalizer are drawn for the keys.
+- Mode 19 is set once, then only `0B` goes out. The report the keyboard had before is `keyboard.own` and goes back when the
+  program ends. If the mode is another one twice in a row, somebody used the Fn keys: hands off until something is set here.
+- `src/remap.rs`: what keys do. `Machine` decides without Windows, so the tests try everything, also at random.
+  A low-level keyboard hook feeds it, only while a key is changed or game mode is on; keys typed by programs pass.
+  Nothing typed is kept. Esc for five seconds switches it all off (`WAY_OUT`).
+- The wireless receiver (`25A7:FA70`) has no channel for any of this. Direction, sleep time and battery are not known.
+- `cargo test --lib -- --ignored --nocapture board_reads` only asks; `board_shows` (needs `IVY_STOP`) and `board_speed` show colors
+  and put the light back.
 
 ## IVY Frost
 

@@ -22,7 +22,9 @@ One program for the lights, screens and mouse of the PC, with eight apps in it:
   IVY Volume      the mouse wheel at the bottom of any monitor turns the
                   volume, in place of Volume Scroller
   IVY Gear        your mouse (IVY Mouse): buttons, DPI, macros, profiles and
-                  light, in place of the program that came with it
+                  light, in place of the program that came with it; and your
+                  keyboard (IVY Keyboard): light for every key, changed keys,
+                  layers and game mode
 
 Sync Presets sets the strip, the PC and the cooler screen together.
 
@@ -30,6 +32,13 @@ Sync Presets sets the strip, the PC and the cooler screen together.
 NEW IN 4.0
 ----------
 
+  - IVY Keyboard, for the CIY X79. Over its cable every key gets a color of
+    its own: the light strip's effect runs on over the keys, or the PC's,
+    the room's or the mouse's, or an effect or colors just for the keys.
+    Keys can do other things: another key, a shortcut, a macro, a program,
+    a sync preset; when pressed, pressed twice or held. Up to three more
+    layers, profiles that change with the program, and a game mode that
+    switches off the Windows key and Alt+Tab.
   - A new window. All apps are in a menu on the left, sorted into Lights,
     Screens, and Sound and devices. The home page shows your presets, every
     brightness and a live picture of each app with its switch.
@@ -327,6 +336,25 @@ HOW TO USE IT
   If the mouse is too bright: IVY Gear, Light, "How dark the colors are".
   The choice counts for its own colors, the synced ones and the DPI stages.
   "Natural" is on at first; "Full" sends the colors as they are.
+
+  IVY Keyboard, light: plug in the cable and press MODE under the keyboard
+  until the USB light is on. Then choose under Light where the colors come
+  from. Nothing is sent before that. What the keyboard played by itself is
+  remembered and comes back when IVY Toolbox is closed. If you change the
+  light with the Fn keys, IVY Toolbox leaves it alone until you say so.
+  Wirelessly the keyboard takes no colors from the PC.
+
+  IVY Keyboard, keys: click a key in the picture and choose what it does.
+  This works wirelessly too, with every keyboard on the PC, but only while
+  IVY Toolbox runs, and not in windows that run as administrator. Fn works
+  inside the keyboard and cannot be changed.
+
+  Way out: hold Esc for five seconds. All changed keys and game mode are off
+  then, whatever was set. What you type is never kept or sent anywhere.
+
+  Games: some online games do not like programs that change or watch keys.
+  IVY Toolbox only does so while a changed key or game mode needs it. Switch
+  "Changed keys work" and game mode off for such games.
 
   Left out of the original program: the Windows sliders for pointer speed,
   double-click and scrolling (they are in Windows' own settings), the

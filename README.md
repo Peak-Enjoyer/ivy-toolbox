@@ -15,7 +15,7 @@ One Windows program for the lights, screens and mouse of the PC and the lights o
 | **IVY Halo** | The LED strip in the room, over Bluetooth, with a repair mode for damaged strips |
 | **IVY Bright** | One brightness for all monitors |
 | **IVY Volume** | The mouse wheel at the bottom of a monitor turns the volume |
-| **IVY Gear** | The mouse (IVY Mouse): buttons, DPI, macros, profiles, battery and light |
+| **IVY Gear** | The mouse (IVY Mouse): buttons, DPI, macros, profiles, battery and light. The keyboard (IVY Keyboard): live light for every key, changed keys, layers, macros, game mode |
 
 **Sync Presets** set the light strip, the PC, the cooler screen and the side monitors together with one click. IVY Halo stands on its own.
 
@@ -33,7 +33,7 @@ The window has 34 themes (ponies, pastels, classics), each for day and night, a 
 | IVY Frost | Thermalright Frozen Warframe Pro 360 with its 320 x 320 screen |
 | IVY Glow | a Gigabyte mainboard with RGB Fusion 2; memory lights also need the free PawnIO driver |
 | IVY Halo | Bluetooth in the PC and a strip that works with HappyLighting (`QHM-9A1C`) |
-| IVY Gear | the Inphic IN9 mouse with its wireless receiver (USB `248A:5B2F`) |
+| IVY Gear | the Inphic IN9 mouse with its wireless receiver (USB `248A:5B2F`); the CIY X79 keyboard on its cable (USB `258A:0049`) for the light, any keyboard for changed keys |
 
 ## Install
 
