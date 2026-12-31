@@ -4,13 +4,13 @@ use crate::capture::{self, Capture};
 use crate::color::*;
 use crate::config::Config;
 use crate::layout::Layout;
-use crate::{frost, glow, presets, ram, side};
+use crate::{frost, glow, halo, presets, ram, side};
 use crate::modes::*;
 use crate::output::{self, Look};
 use crate::player::*;
 use crate::strip::{Job, Strip};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -91,6 +91,15 @@ pub struct Shared {
     pub frost_wash: AtomicU32,
     pub ram_helper: AtomicBool,
     pub pawnio: AtomicBool,
+    /// IVY Halo: what the look on the room's strip needs, and what it gets
+    pub halo_needs: AtomicU8,
+    pub halo_live: Mutex<crate::halo::Live>,
+    /// its page is open
+    pub halo_view: AtomicBool,
+    /// start its look from the beginning (the sleep timer)
+    pub halo_again: AtomicBool,
+    /// a plain color for the test of a damaged strip, until then
+    pub halo_test: Mutex<Option<(C, Instant)>>,
 }
 
 impl Shared {
@@ -221,6 +230,9 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
         if cooler_live {
             needs |= SCREEN;
         }
+        // The strip in the room listens and looks along.
+        let room = sh.halo_needs.load(Relaxed);
+        needs |= room & (SCREEN | AUDIO);
         cap.want.store(needs & SCREEN != 0 || sh.side_want.load(Relaxed), Relaxed);
         ears.want.store(needs & AUDIO != 0, Relaxed);
         if needs & AUDIO != 0 {
@@ -361,6 +373,11 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
             let mut l = sh.lamps.lock().unwrap();
             l.clear();
             l.extend(out.iter().map(|c| c.clamp() * k));
+        }
+
+        if room != 0 {
+            let strip = if room & halo::LAMPS != 0 { halo::boil(out.iter()) } else { BLACK };
+            *sh.halo_live.lock().unwrap() = halo::Live { audio: inp.audio.clone(), screen: inp.screen.clone(), strip };
         }
 
         // ---- to the cooler: lightning and bursts of a sync preset light up its screen too

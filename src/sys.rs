@@ -222,7 +222,7 @@ pub enum News {
     /// somebody started the program a second time
     Show,
     /// key 1: on/off, 2: next favourite, 3: brighter, 4: darker, 5: side monitors, 6: all the
-    /// ambience, 7: the glow over the main monitor
+    /// ambience, 7: the glow over the main monitor, 8: the strip in the room
     Key(usize),
     ScreensChanged,
 }
@@ -236,11 +236,13 @@ const WM_KEYS: u32 = WM_APP + 2;
 const WM_SIDE: u32 = WM_APP + 3;
 const WM_GLOW: u32 = WM_APP + 4;
 const WM_MAIN: u32 = WM_APP + 5;
+const WM_HALO: u32 = WM_APP + 6;
 /// False while another program holds the shortcut for the side monitors.
 pub static SIDE_KEY_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 /// The same for the glow over the main monitor, and for all the ambience.
 pub static MAIN_KEY_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 pub static GLOW_KEY_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+pub static HALO_KEY_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// "Alt+W" -> what Windows wants to hear. A plain letter alone is refused: it would be lost for typing.
 pub fn parse_key(s: &str) -> Option<(u32, u32)> {
@@ -290,6 +292,11 @@ pub fn glow_key(s: &str) {
 /// Sets the shortcut for the glow over the main monitor.
 pub fn main_key(s: &str) {
     post_key(WM_MAIN, s);
+}
+
+/// Sets the shortcut for the strip in the room.
+pub fn halo_key(s: &str) {
+    post_key(WM_HALO, s);
 }
 
 fn post_key(message: u32, s: &str) {
@@ -384,10 +391,11 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 }
             }
         }
-        WM_SIDE | WM_GLOW | WM_MAIN => {
+        WM_SIDE | WM_GLOW | WM_MAIN | WM_HALO => {
             let (id, state) = match m {
                 WM_SIDE => (5, &SIDE_KEY_OK),
                 WM_GLOW => (6, &GLOW_KEY_OK),
+                WM_HALO => (8, &HALO_KEY_OK),
                 _ => (7, &MAIN_KEY_OK),
             };
             let _ = UnregisterHotKey(Some(h), id);

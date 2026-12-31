@@ -1,4 +1,5 @@
 pub mod audio;
+pub mod ble;
 pub mod bright;
 pub mod capture;
 pub mod color;
@@ -9,6 +10,7 @@ pub mod frost;
 pub mod fusion;
 pub mod glow;
 pub mod gpu;
+pub mod halo;
 pub mod heat;
 pub mod hid;
 pub mod icon;

@@ -1,6 +1,6 @@
 # IVY Toolbox
 
-One program with four parts:
+One program with these parts:
 
 - **IVY Light** replaces SyncLight 2.19.1 for the 71-lamp strip behind the 34" monitor
   (Robobloq controller, USB `1A86:FE07`, model `000501`, firmware 1.7.3).
@@ -8,6 +8,7 @@ One program with four parts:
 - **IVY Frost** replaces TRCC 2.1.4 for the 320 x 320 screen of the Thermalright Frozen Warframe Pro 360
   (USB `87AD:70DB`, calls itself `SSCRM-V2`, model 32).
 - **IVY Glow** replaces SignalRGB for the RGB lights inside the PC.
+- **IVY Halo** replaces the phone app HappyLighting for the LED strip on the walls (Bluetooth, `QHM-9A1C`).
 
 - `app/IVY Toolbox.exe` is the program. Its settings are in `app/data/config.json`,
   files added to IVY Frost in `app/data/frost/`.
@@ -78,9 +79,9 @@ as "where in the settings file" to value (`/side/style`), applied when it runs a
 - Testing with simulated input: move and turn the wheel in one `mouse_event` call, or a hand on the mouse moves
   the pointer in between.
 
-## IVY Halo (the strip on the walls), being built
+## IVY Halo (the strip on the walls)
 
-What was read from the real controller on 2026-12-31, without sending it a command:
+What was read from the real controller on 2026-12-31:
 
 - Bluetooth Low Energy, advertises as `QHM-9A1C`, no services in its advertisement, public address type.
   Connects without pairing; connecting and listing everything takes about 2 seconds.
@@ -88,8 +89,27 @@ What was read from the real controller on 2026-12-31, without sending it a comma
 - Service `FFD0`: `FFD1` (write without reply) and `FFD4` (notify).
 - Service `1800`: the name. No battery, firmware or update service.
 
-That is the layout of the "Triones" controllers, whose commands go to `FFD9`. The commands themselves are not
-confirmed yet.
+That is the layout of the "Triones" controllers. Commands go to `FFD9`; each of these was sent to the real strip and the
+user saw it do the right thing (2026-12-31):
+
+| What | Bytes |
+| --- | --- |
+| On, off | `CC 23 33`, `CC 24 33` |
+| One color | `56 RR GG BB 00 F0 AA` |
+| "What do you show?" | `EF 01 77` |
+
+The answer comes on `FFD4`: `66 E3 23 41 20 01 RR GG BB 00 03 99`. Byte 3 is `23` for on, byte 4 is `41` for one fixed color.
+Not confirmed yet: the built-in effects (`BB <effect> <speed> 44`), so the program does not send them.
+No brightness command is known, so the color is scaled. The status holds one color for the whole strip, and the dead
+spots come in groups of three LEDs: both point to a strip that is not addressable. Still to be checked with a moving effect.
+
+- `src/ble.rs` finds the controller and carries the bytes, `src/halo.rs` decides what to show and when to send it. All in one
+  thread of its own ("halo"), so slow Bluetooth never holds up the window or the other lights.
+- At most 20 colors a second, always the newest one; once it settles, it is sent again with confirmation (`Sender`).
+- It accepts one connection. Every service and the device must be closed, or Windows keeps the strip from the phone.
+- `halo::following`: with a sync preset or Alt+C the room takes one color, made from the light strip or the screen (`boil`).
+- `halo::even`: a damaged strip keeps to colors that look even. Works on channels, not on single LEDs.
+- A sync preset can carry `/halo/on`, `/halo/follow` and `/screen/level` (IVY Bright).
 
 ## IVY Frost
 

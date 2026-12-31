@@ -25,10 +25,19 @@ fontdue = "0.9"
 tray-icon = "0.29"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Part of "windows" anyway; named here for its waiting operations.
+windows-future = "0.3.2"
 
 [dependencies.windows]
 version = "0.62.2"
 features = [
+  "Devices_Bluetooth",
+  "Devices_Bluetooth_Advertisement",
+  "Devices_Bluetooth_GenericAttributeProfile",
+  "Devices_Radios",
+  "Foundation",
+  "Foundation_Collections",
+  "Storage_Streams",
   "Win32_Foundation",
   "Win32_Security",
   "Win32_Security_Authorization",

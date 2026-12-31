@@ -27,6 +27,10 @@ pub struct Look {
     pub side: SideCfg,
     pub frost: FrostCfg,
     pub glow: GlowCfg,
+    /// the strip in the room; None = kept before there was one
+    pub halo: Option<crate::halo::Kept>,
+    /// brightness of the monitors, if the places take it along
+    pub level: Option<u32>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -45,10 +49,12 @@ pub struct MineCfg {
     pub at: Option<usize>,
     /// how it looked before the first place was loaded
     pub before: Option<Box<Look>>,
+    /// the places keep the brightness of the monitors as well
+    pub level: bool,
 }
 impl Default for MineCfg {
     fn default() -> Self {
-        MineCfg { places: vec![Place::default(); PLACES], at: None, before: None }
+        MineCfg { places: vec![Place::default(); PLACES], at: None, before: None, level: false }
     }
 }
 
@@ -62,7 +68,7 @@ impl MineCfg {
 fn snapshot(c: &Config) -> Look {
     let mut glow = c.glow.clone();
     (glow.before, glow.their_start) = (None, None);
-    Look { mode: c.mode.clone(), on: c.on, brightness: c.brightness, modes: c.modes.clone(), paint: c.paint.clone(), side: c.side.clone(), frost: c.frost.clone(), glow }
+    Look { mode: c.mode.clone(), on: c.on, brightness: c.brightness, modes: c.modes.clone(), paint: c.paint.clone(), side: c.side.clone(), frost: c.frost.clone(), glow, halo: Some(crate::halo::kept(&c.halo)), level: c.mine.level.then_some(c.screen.level) }
 }
 
 fn put(c: &mut Config, l: &Look) {
@@ -84,6 +90,12 @@ fn put(c: &mut Config, l: &Look) {
     }
     glow.parts = parts;
     c.glow = glow;
+    if let Some(k) = &l.halo {
+        crate::halo::put_back(&mut c.halo, k);
+    }
+    if let Some(v) = l.level.filter(|_| c.mine.level) {
+        c.screen.level = v;
+    }
     *c = std::mem::take(c).tidy();
 }
 
@@ -243,7 +255,7 @@ pub fn summary(c: &Config) -> Value {
             }
         })
         .collect();
-    json!({ "at": c.mine.at, "back": c.mine.before.is_some(), "places": places })
+    json!({ "at": c.mine.at, "back": c.mine.before.is_some(), "level": c.mine.level, "places": places })
 }
 
 #[cfg(test)]
@@ -334,6 +346,23 @@ mod tests {
         save(&sh, 3);
         assert_eq!(look(&sh), ("snow".into(), Some(3)));
         assert_eq!(sh.cfg.lock().unwrap().frost.item, "ivy:snow");
+    }
+
+    #[test]
+    fn places_take_the_brightness_of_the_monitors_along_if_told_to() {
+        let sh = setup(|c| c.screen.level = 80);
+        load(&sh, 0);
+        sh.change(|c| c.screen.level = 40);
+        load(&sh, 1);
+        load(&sh, 0);
+        assert_eq!(sh.cfg.lock().unwrap().screen.level, 40, "left alone");
+        sh.change(|c| c.mine.level = true);
+        load(&sh, 1);
+        sh.change(|c| c.screen.level = 90);
+        load(&sh, 0);
+        assert_eq!(sh.cfg.lock().unwrap().screen.level, 40);
+        load(&sh, 1);
+        assert_eq!(sh.cfg.lock().unwrap().screen.level, 90);
     }
 
     #[test]

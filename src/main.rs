@@ -4,7 +4,7 @@
 use ivy::config::{self, Config};
 use ivy::engine::{self, Shared};
 use ivy::modes::{self, Kind, MODES};
-use ivy::{bright, glow, gpu, heat, presets, ram, scroll, side};
+use ivy::{bright, glow, gpu, halo, heat, presets, ram, scroll, side};
 use ivy::strip::Strip;
 use ivy::sys::{self, News};
 use ivy::{audio, capture, frost, icon, media, mine, overlay};
@@ -36,6 +36,7 @@ struct App {
     sh: Arc<Shared>,
     strip: Strip,
     pc: glow::Output,
+    halo: halo::Halo,
     cap_error: Arc<Mutex<Option<String>>>,
     grids: side::Grids,
     side_at: Instant,
@@ -47,6 +48,7 @@ struct App {
     busy: Arc<Mutex<Option<(String, f32)>>>,
     wrong: Vec<String>,
     cool_said: String,
+    room_said: Value,
     cool_seen: usize,
     proxy: EventLoopProxy<Ev>,
     web: WebContext,
@@ -68,11 +70,13 @@ fn main() {
         return;
     }
     let hidden = std::env::args().any(|a| a == "--hidden");
-    let cfg = Config::load();
+    let mut cfg = Config::load();
+    cfg.halo.begin();
     let keys = cfg.hotkeys;
     sys::side_key(&cfg.side.key);
     sys::glow_key(&cfg.glow.key);
     sys::main_key(&cfg.main_key);
+    sys::halo_key(&cfg.halo.key);
     let sh = Arc::new(Shared { cfg: Mutex::new(cfg), ..Default::default() });
     sh.other_app.store(!sys::find_processes("SyncLight.exe").is_empty(), Relaxed);
     // The ambience shortcut or the screen preset was on when the program closed: the side
@@ -99,6 +103,7 @@ fn main() {
         let sh = sh.clone();
         std::thread::Builder::new().name("frost".into()).spawn(move || frost::run(sh)).unwrap();
     }
+    let room = halo::Halo::start(sh.clone());
     // The program had another name and place before: starting with Windows moves along.
     if sys::run_entry(sys::MINE_BEFORE).is_some() {
         sys::set_run_entry(sys::MINE, Some(&start_command()));
@@ -109,18 +114,27 @@ fn main() {
     let ev = EventLoopBuilder::<Ev>::with_user_event().build();
     let proxy = ev.create_proxy();
     {
-        let (p, sh, strip, pc) = (proxy.clone(), sh.clone(), strip.clone(), pc.clone());
+        let (p, sh, strip, pc, room) = (proxy.clone(), sh.clone(), strip.clone(), pc.clone(), room.clone());
         sys::listen(Box::new(move |n| {
             match n {
-                News::Away => sh.away.store(sh.cfg.lock().unwrap().lock_off, Relaxed),
+                News::Away => {
+                    let off = sh.cfg.lock().unwrap().lock_off;
+                    sh.away.store(off, Relaxed);
+                    // Before the PC sleeps and Bluetooth is gone.
+                    if off {
+                        room.settle();
+                    }
+                }
                 News::Back => {
                     pc.reopen();
                     sh.away.store(false, Relaxed);
+                    room.poke.store(true, Relaxed);
                 }
                 // Windows does not wait for long, so this happens right here.
                 News::Ending => {
                     let _ = sh.cfg.lock().unwrap().save();
                     sh.quit.store(true, Relaxed);
+                    room.settle();
                     strip.stop();
                     pc.stop();
                 }
@@ -147,7 +161,7 @@ fn main() {
         _ => {}
     }));
 
-    let mut app = App { sh, strip, pc, cap_error, grids, side_at: Instant::now(), pc_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ticks: vec![], ready: false, said: String::new(), started: Instant::now() };
+    let mut app = App { sh, strip, pc, halo: room, cap_error, grids, side_at: Instant::now(), pc_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), room_said: Value::Null, cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ticks: vec![], ready: false, said: String::new(), started: Instant::now() };
     ev.run(move |e, target, flow| {
         match e {
             Event::NewEvents(StartCause::Init) => {
@@ -182,6 +196,7 @@ fn main() {
                     app.sh.quit.store(true, Relaxed);
                     app.tray = None;
                     app.close();
+                    app.halo.settle();
                     app.strip.stop();
                     app.pc.stop();
                     *flow = ControlFlow::Exit;
@@ -203,6 +218,11 @@ fn main() {
                     if let Ok(v) = id[7..].parse() {
                         bright::set(v);
                     }
+                }
+                "halo" => {
+                    app.sh.change(|c| c.halo.on = !c.halo.on);
+                    app.make_tray();
+                    app.push();
                 }
                 "frost" => {
                     app.sh.change(|c| c.frost.on = !c.frost.on);
@@ -417,8 +437,9 @@ impl App {
             let _ = sides.append(&CheckMenuItem::with_id(format!("side:{k}"), text, true, c.side.when == k, None));
         }
         let cool = CheckMenuItem::with_id("frost", "Water cooling screen", true, c.frost.on, None);
+        let room = CheckMenuItem::with_id("halo", "Room lights (IVY Halo)", true, c.halo.on, None);
         let volume = CheckMenuItem::with_id("volume", "Scroll on taskbar for volume", true, c.volume.on, None);
-        let _ = more.append_items(&[&PredefinedMenuItem::separator(), &sides, &cool, &volume, &PredefinedMenuItem::separator(), &MenuItem::with_id("screens_off", "Turn off screens", true, None)]);
+        let _ = more.append_items(&[&PredefinedMenuItem::separator(), &sides, &cool, &room, &volume, &PredefinedMenuItem::separator(), &MenuItem::with_id("screens_off", "Turn off screens", true, None)]);
 
         let menu = Menu::new();
         self.ticks = bright::STEPS.iter().map(|&v| (v, CheckMenuItem::with_id(format!("bright:{v}"), format!("{v}%"), true, v == level, None))).collect();
@@ -448,6 +469,14 @@ impl App {
             self.sh.change(|c| c.screen.level = v);
         }
         self.js("screen", &json!({ "level": v, "screens": bright::monitors() }));
+    }
+
+    /// A preset may bring a brightness for the monitors, and give the old one back.
+    fn level(&self) {
+        let v = self.sh.cfg.lock().unwrap().screen.level;
+        if v != bright::level() {
+            bright::set(v);
+        }
     }
 
     fn side_when(&mut self, when: &str) {
@@ -505,6 +534,8 @@ impl App {
         self.sh.side_view.store(false, Relaxed);
         self.sh.frost_view.store(false, Relaxed);
         self.sh.glow_view.store(false, Relaxed);
+        self.sh.halo_view.store(false, Relaxed);
+        *self.sh.halo_test.lock().unwrap() = None;
         self.page_view = None;
         self.win = None;
         self.ready = false;
@@ -525,6 +556,12 @@ impl App {
             "gpu": *self.sh.gpu.lock().unwrap(), "load": if self.sh.cfg.lock().unwrap().mode == "load" { let (c, m) = *self.sh.cpu_mem.lock().unwrap(); json!([(c * 100.0).round(), (m * 100.0).round()]) } else { json!(null) },
             "pc": self.pc_state(),
             "waited": self.started.elapsed() > Duration::from_secs(4) })
+    }
+
+    fn room_state(&self) -> Value {
+        let mut v = serde_json::to_value(&*self.halo.state.lock().unwrap()).unwrap_or_default();
+        v["key_ok"] = json!(sys::HALO_KEY_OK.load(Relaxed));
+        v
     }
 
     fn pc_state(&self) -> Value {
@@ -574,7 +611,7 @@ impl App {
         let mine = mine::summary(&c);
         // The window needs the names and little pictures, not all that each place keeps.
         let c = Config { mine: Default::default(), ..c };
-        let v = json!({ "presets_sync": presets::PRESETS, "screens": bright::monitors(), "mine": mine, "cfg": c, "modes": list, "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
+        let v = json!({ "presets_sync": presets::PRESETS, "halo": halo::about(), "room": self.room_state(), "screens": bright::monitors(), "mine": mine, "cfg": c, "modes": list, "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
             "theirs": sys::run_entry(sys::THEIRS).is_some(), "strip": self.strip_state(), "view": self.view, "library": frost::library(), "frames": frost::frames(),
             "presets": overlay::PRESETS.iter().map(|p| json!({ "id": p.0, "name": p.1, "items": overlay::preset(p.0) })).collect::<Vec<_>>(),
             "fonts": overlay::FONTS.iter().map(|f| json!([f.0, f.1])).collect::<Vec<_>>(), "cool": self.cool_state(),
@@ -667,6 +704,13 @@ impl App {
             self.cool_said = c.to_string();
             self.js("coolState", &c);
         }
+        if self.view == "halo" || self.view == "home" {
+            let r = self.room_state();
+            if r != self.room_said {
+                self.js("room", &r);
+                self.room_said = r;
+            }
+        }
         let s = self.strip_state();
         let text = s.to_string();
         if text != self.said {
@@ -692,7 +736,12 @@ impl App {
             News::Key(6) => {
                 glow::toggle_ambience(&self.sh);
                 self.strip.take_back();
+                self.level();
                 // The tick at "Water cooling screen" may have changed.
+                self.make_tray();
+            }
+            News::Key(8) => {
+                self.sh.change(|c| c.halo.on = !c.halo.on);
                 self.make_tray();
             }
             News::Key(7) => {
@@ -816,6 +865,7 @@ impl App {
             }
             "preset_set" => {
                 presets::edit(&sh, &text("id"), &text("key"), m["value"].clone());
+                self.level();
                 // One reading for everything changes the strip as well, which the page has to hear.
                 if text("key") == "/glow/load/all" {
                     self.push();
@@ -834,6 +884,8 @@ impl App {
                     Some("preset_reset") => presets::reset(&sh, &text("id")),
                     _ => presets::stop(&sh),
                 }
+                self.level();
+                self.make_tray();
                 self.push();
             }
             "mine" => {
@@ -845,8 +897,10 @@ impl App {
                     "rename" => mine::rename(&sh, i, &text("name")),
                     "done" => mine::done(&sh),
                     "back" => mine::back(&sh),
+                    "level" => sh.change(|c| c.mine.level = m["v"].as_bool().unwrap_or(false)),
                     _ => return,
                 }
+                self.level();
                 self.strip.take_back();
                 self.make_tray();
                 self.push();
@@ -860,10 +914,39 @@ impl App {
             }
             "glow_ambience" => {
                 glow::toggle_ambience(&sh);
+                self.level();
                 self.strip.take_back();
                 self.make_tray();
                 self.push();
             }
+            "halo" => {
+                if let Ok(mut h) = serde_json::from_value::<halo::HaloCfg>(m["v"].clone()) {
+                    let was = sh.cfg.lock().unwrap().halo.on;
+                    let on = h.on;
+                    sh.change(|c| {
+                        // Which strip it is, is the program's own note.
+                        (h.address, h.name) = (std::mem::take(&mut c.halo.address), std::mem::take(&mut c.halo.name));
+                        h.tidy();
+                        c.halo = h;
+                    });
+                    if m["again"].as_bool() == Some(true) {
+                        sh.halo_again.store(true, Relaxed);
+                    }
+                    if was != on {
+                        self.make_tray();
+                    }
+                }
+            }
+            "halo_key" => {
+                let v = text("v");
+                if sys::parse_key(&v).is_some() {
+                    sh.change(|c| c.halo.key = v.clone());
+                }
+                sys::halo_key(&v);
+            }
+            "halo_find" => self.halo.poke.store(true, Relaxed),
+            // One of the test colors, for as long as it takes to look at the whole strip.
+            "halo_test" => *sh.halo_test.lock().unwrap() = ivy::color::from_hex(&text("v")).map(|c| (c, Instant::now() + Duration::from_secs(120))),
             "glow_find" => *sh.find.lock().unwrap() = Some((text("id"), Instant::now() + Duration::from_secs(4))),
             "glow_defaults" => {
                 sh.change(|c| c.glow.parts = glow::default_parts());
@@ -893,7 +976,12 @@ impl App {
             "view" => {
                 self.view = text("v");
                 self.pc_said.clear();
+                self.room_said = Value::Null;
                 sh.glow_view.store(self.view == "glow" || self.view == "home", Relaxed);
+                sh.halo_view.store(self.view == "halo", Relaxed);
+                if self.view != "halo" {
+                    *sh.halo_test.lock().unwrap() = None;
+                }
                 sh.side_view.store(self.view == "side" || self.view == "home", Relaxed);
                 sh.frost_view.store(self.view == "frost" || self.view == "home", Relaxed);
                 self.cool_seen = 0;

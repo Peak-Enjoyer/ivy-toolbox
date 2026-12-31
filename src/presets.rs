@@ -76,6 +76,8 @@ pub struct Before {
     pub side_touched: bool,
     /// what the preset's own settings replaced
     pub extra: Tweaks,
+    /// the strip in the room: on, and on a look of its own. None = it does not go along
+    pub halo: Option<(bool, bool)>,
     /// the personal preset that was in use
     pub mine: Option<usize>,
 }
@@ -112,6 +114,7 @@ pub fn allowed(key: &str) -> bool {
         "/frost/on", "/frost/item", "/frost/brightness", "/frost/screen_look",
         "/glow/on", "/glow/bright", "/glow/flip", "/glow/ambience/look", "/glow/ambience/spread", "/glow/ambience/vivid", "/glow/ambience/smooth",
         "/glow/load/look", "/glow/load/all", "/glow/load/shows", "/glow/gauge/vals", "/glow/gauge/colors",
+        "/halo/on", "/halo/follow", "/screen/level",
     ];
     KEYS.contains(&key) || key.strip_prefix("/modes/").is_some_and(|m| crate::modes::def(m).is_some())
 }
@@ -192,6 +195,13 @@ pub fn apply(sh: &Shared, id: &str) {
         c.glow.together = true;
         c.frost.on = true;
         c.frost.item = p.cooler.into();
+        if c.halo.along {
+            let was = (c.halo.on, c.halo.free);
+            if let Some(b) = &mut c.sync.before {
+                b.halo.get_or_insert(was);
+            }
+            (c.halo.on, c.halo.free) = (true, false);
+        }
         let mut glow_along = p.side.then_some(true);
         let mut own = c.sync.tweaks.get(p.id).cloned().unwrap_or_default();
         if !p.colors.is_empty() {
@@ -208,6 +218,9 @@ pub fn apply(sh: &Shared, id: &str) {
         for (key, v) in own {
             if key == "/side_on" {
                 glow_along = v.as_bool();
+                continue;
+            }
+            if key.starts_with("/halo/") && !c.halo.along {
                 continue;
             }
             let old = write(c, &key, &v);
@@ -254,7 +267,7 @@ pub fn edit(sh: &Shared, id: &str, key: &str, v: Value) {
         } else {
             own.insert(key.into(), v.clone());
         }
-        if active(c).is_none_or(|r| r.id != p.id) || c.sync.before.is_none() {
+        if active(c).is_none_or(|r| r.id != p.id) || c.sync.before.is_none() || key.starts_with("/halo/") && !c.halo.along {
             return;
         }
         if key == "/side_on" {
@@ -304,6 +317,9 @@ pub fn stop(sh: &Shared) {
             c.glow.together = b.together;
             c.frost.on = b.cooler_on;
             c.frost.item = b.cooler_item;
+            if let Some((on, free)) = b.halo {
+                (c.halo.on, c.halo.free) = (on, free);
+            }
             if let Some(i) = b.mine {
                 crate::mine::back_to(c, i);
             }
@@ -385,6 +401,42 @@ mod tests {
         edit(&sh, "fire", "/brightness", json!(30));
         stop(&sh);
         assert_eq!(settings(&sh), start);
+    }
+
+    #[test]
+    fn a_preset_may_bring_the_room_and_the_brightness_of_the_monitors() {
+        let sh = Shared::default();
+        sh.change(|c| c.screen.level = 60);
+        let now = |sh: &Shared| {
+            let c = sh.cfg.lock().unwrap();
+            (c.screen.level, c.halo.on, c.halo.follow)
+        };
+        let start = now(&sh);
+        apply(&sh, "ocean");
+        assert_eq!(now(&sh).0, 60, "left alone unless asked for");
+        edit(&sh, "fire", "/screen/level", json!(20));
+        edit(&sh, "fire", "/halo/on", json!(false));
+        edit(&sh, "fire", "/halo/follow", json!(35));
+        assert_eq!(now(&sh), start, "nothing changes until the preset runs");
+        apply(&sh, "fire");
+        assert_eq!(now(&sh), (20, false, 35.0));
+        // Changed while it runs, and given up again.
+        edit(&sh, "fire", "/screen/level", json!(30));
+        assert_eq!(now(&sh).0, 30);
+        edit(&sh, "fire", "/screen/level", Value::Null);
+        assert_eq!(now(&sh).0, 60);
+        edit(&sh, "fire", "/screen/level", json!(10));
+        apply(&sh, "ocean");
+        assert_eq!(now(&sh), start);
+        apply(&sh, "fire");
+        stop(&sh);
+        assert_eq!(now(&sh), start);
+        // A room that does not go along keeps out of it.
+        sh.change(|c| c.halo.along = false);
+        apply(&sh, "fire");
+        assert_eq!(now(&sh), (10, start.1, start.2));
+        edit(&sh, "fire", "/halo/on", json!(false));
+        assert_eq!(now(&sh).1, start.1);
     }
 
     #[test]

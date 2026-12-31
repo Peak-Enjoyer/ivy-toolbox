@@ -44,6 +44,7 @@ pub struct Config {
     pub side: crate::side::SideCfg,
     pub frost: crate::frost::FrostCfg,
     pub glow: crate::glow::GlowCfg,
+    pub halo: crate::halo::HaloCfg,
     pub sync: crate::presets::SyncCfg,
     /// IVY Bright: the brightness of the monitors themselves
     pub screen: crate::bright::ScreenCfg,
@@ -83,6 +84,7 @@ impl Default for Config {
             side: Default::default(),
             frost: Default::default(),
             glow: Default::default(),
+            halo: Default::default(),
             sync: Default::default(),
             screen: Default::default(),
             volume: Default::default(),
@@ -182,6 +184,7 @@ impl Config {
         }
         self.frost.tidy();
         self.glow.tidy();
+        self.halo.tidy();
         self.screen.level = self.screen.level.min(100);
         self.mine.tidy();
         self.favs.retain(|f| crate::modes::def(f).is_some());
