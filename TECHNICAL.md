@@ -159,6 +159,11 @@ message is followed by 60 ms of rest, as in the original.
 - `Profile::tidy` and `plan` make sure one button is always a plain left click, whatever the settings file says.
 - Before anything is sent: the original program must be closed and the mouse awake (status). Changes wait until they have
   been still for a second; a light that follows IVY Light, IVY Glow or IVY Halo changes at most every 5 seconds.
+- Which color the mouse follows (`followed` in `gear.rs`): effects with fixed colors are played for two minutes in no time and
+  the hue with the most light wins (`Hues` in `color.rs`). Effects that depend on the screen, the heat or the hour are watched
+  while they shine (`gear_ask`, `gear_live`, ten looks a second in `engine.rs`). `Pace` lets a live color through when it differs clearly, has
+  stayed for three seconds, and not more than six at once plus one every two minutes, to spare the mouse's memory.
+  How many writes that memory stands is not known. `-- --ignored --nocapture preset_colors` lists the color of every preset.
 - `TONES` in `gear.rs`: the mouse shows half of a color far brighter than a monitor, so every color goes through a curve
   (gamma 1.4 to 2.2) and a level before it is sent. The user found the uncorrected colors too bright.
 - Macros are in `app/data/macros.json`, which Git ignores, because people record passwords. The recorder is part of the

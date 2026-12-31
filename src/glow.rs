@@ -413,7 +413,7 @@ fn playing<'a>(c: &'a Config, p: &'a Part) -> &'a str {
     } else if !p.mode.is_empty() && presets::active(c).is_none() {
         &p.mode
     } else {
-        mode_of_everything(c)
+        plays(c)
     }
 }
 
@@ -446,7 +446,8 @@ fn settings(c: &Config, id: &str) -> ModeCfg {
     c.glow.modes.get(id).or_else(|| c.modes.get(id)).cloned().unwrap_or_default()
 }
 
-fn mode_of_everything(c: &Config) -> &str {
+/// The effect the PC shows, apart from parts with an own one.
+pub fn plays(c: &Config) -> &str {
     if c.glow.before.is_some() {
         AMBIENCE
     } else if c.glow.together && !on_chip(&c.mode) {
@@ -454,6 +455,16 @@ fn mode_of_everything(c: &Config) -> &str {
     } else {
         &c.glow.mode
     }
+}
+
+/// Most of the lights show something of their own, so the common effect says little.
+pub fn mostly_own(c: &Config) -> bool {
+    let (mut own, mut all) = (0, 0);
+    for p in c.glow.parts.iter().filter(|p| p.on) {
+        all += p.count;
+        own += if playing(c, p).is_empty() || wants_own(c, p) { p.count } else { 0 };
+    }
+    own * 2 > all
 }
 
 /// A part with its own effect, colors or speed needs its own player.
@@ -464,7 +475,7 @@ fn wants_own(c: &Config, p: &Part) -> bool {
 
 /// The effect of a part with wishes of its own, and its settings.
 fn own_settings<'a>(c: &'a Config, p: &'a Part) -> (&'a str, ModeCfg) {
-    let id = if p.mode.is_empty() { mode_of_everything(c) } else { &p.mode };
+    let id = if p.mode.is_empty() { plays(c) } else { &p.mode };
     let mut m = if p.mode.is_empty() && follows_strip(c) { c.modes.get(id).cloned().unwrap_or_default() } else { settings(c, id) };
     if !p.colors.is_empty() {
         m.colors = p.colors.clone();
@@ -477,7 +488,7 @@ fn own_settings<'a>(c: &'a Config, p: &'a Part) -> (&'a str, ModeCfg) {
 
 /// "Spin" as it is set for everything in the PC.
 fn spin_settings(c: &Config) -> ModeCfg {
-    if follows_strip(c) || mode_of_everything(c) != "spin" { c.modes.get("spin").cloned().unwrap_or_default() } else { settings(c, "spin") }
+    if follows_strip(c) || plays(c) != "spin" { c.modes.get("spin").cloned().unwrap_or_default() } else { settings(c, "spin") }
 }
 
 /// Color, tail and glow of a "Spin", and how many turns it makes a second.
@@ -518,7 +529,7 @@ impl Glow {
     /// After any change of the settings.
     pub fn tune(&mut self, c: &Config) {
         self.screen.forget();
-        self.all = if follows_strip(c) || mode_of_everything(c) == AMBIENCE {
+        self.all = if follows_strip(c) || plays(c) == AMBIENCE {
             None
         } else {
             self.seed += 1;

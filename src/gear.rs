@@ -537,7 +537,90 @@ pub fn plan(p: &Profile, macros: &Macros) -> (Vec<Block>, [Option<usize>; 6]) {
     (blocks, carried)
 }
 
-/// The color that stands for a whole palette: the brightest, most colorful one.
+/// What the mouse is to show when it follows another light.
+#[derive(Clone, Debug, PartialEq)]
+enum Follow {
+    /// nothing to follow: its own light
+    Own,
+    Off,
+    /// the colors of the effect, and the one that stands for it
+    Colors(Vec<C>, C),
+    /// all colors at once, so the mouse plays its own rainbow
+    Colorful,
+    /// depends on the screen, the heat or the hour: what shines right now. 1 = strip, 2 = PC
+    Live(u8),
+}
+
+/// The effects whose color cannot be known beforehand.
+fn is_live(d: &crate::modes::ModeDef) -> bool {
+    use crate::modes::*;
+    d.needs & (SCREEN | HEAT | GPU | LOAD) != 0 || ["sky", "day", "timer", "paint"].contains(&d.id)
+}
+
+/// Plays an effect for two minutes in no time and looks which color it shows most. That is
+/// closer to the real light than its list of colors: Galaxy has blue in it, but looks violet.
+fn typical(id: &str, set: &crate::config::ModeCfg) -> Follow {
+    use crate::{modes, player};
+    static KNOWN: Mutex<Vec<(String, Follow)>> = Mutex::new(vec![]);
+    let Some(d) = modes::def(id) else { return Follow::Own };
+    if modes::on_chip(id) {
+        return Follow::Colorful;
+    }
+    let key = format!("{id} {:?} {:?}", set.colors, set.vals.iter().collect::<BTreeMap<_, _>>());
+    if let Some((_, f)) = KNOWN.lock().unwrap().iter().find(|k| k.0 == key) {
+        return f.clone();
+    }
+    let palette = |list: &mut dyn Iterator<Item = &str>| list.filter_map(from_hex).collect::<Vec<C>>();
+    let mut p = palette(&mut set.colors.iter().map(|s| s.as_str()));
+    if p.is_empty() {
+        p = palette(&mut d.colors.iter().copied());
+    }
+    let lay = crate::layout::Layout::new(15, 41, 15, 0, true, 2.39);
+    let mut play = player::Player::new(d, set.vals.clone(), &set.colors, 11);
+    let mut hues = Hues::default();
+    for k in 0..1200 {
+        play.step(&lay, &player::demo_inputs(k as f64 / 10.0, &[]), 0.1);
+        play.out.iter().for_each(|c| hues.add(*c));
+    }
+    let f = match hues.main() {
+        Some((c, share)) if share > 0.3 => Follow::Colors(if p.is_empty() { vec![c] } else { p }, c),
+        Some(_) => Follow::Colorful,
+        None => p.iter().copied().max_by(|a, b| a.peak().total_cmp(&b.peak())).map_or(Follow::Own, |c| Follow::Colors(p.clone(), c)),
+    };
+    let mut known = KNOWN.lock().unwrap();
+    // Colors being dragged about would fill it up.
+    if known.len() > 60 {
+        known.clear();
+    }
+    known.push((key, f.clone()));
+    f
+}
+
+fn followed(c: &Config) -> Follow {
+    let effect = |id: &str, set: Option<&crate::config::ModeCfg>, who: u8| match crate::modes::def(id) {
+        Some(d) if is_live(d) => Follow::Live(who),
+        _ => typical(id, set.unwrap_or(&Default::default())),
+    };
+    match c.gear.mouse_light.follow.as_str() {
+        "light" if !c.on => Follow::Off,
+        "light" => effect(&c.mode, c.modes.get(&c.mode), 1),
+        "glow" if !c.glow.on => Follow::Off,
+        "glow" if crate::glow::mostly_own(c) => Follow::Live(2),
+        "glow" => {
+            let id = crate::glow::plays(c);
+            let set = if crate::glow::follows_strip(c) { None } else { c.glow.modes.get(id) };
+            effect(id, set.or_else(|| c.modes.get(id)), 2)
+        }
+        "halo" if !(c.halo.link && c.halo.on) => Follow::Off,
+        "halo" => {
+            let p: Vec<C> = c.halo.look.colors.iter().filter_map(|c| from_hex(c)).collect();
+            main_color(&p).map_or(Follow::Own, |one| Follow::Colors(p, one))
+        }
+        _ => Follow::Own,
+    }
+}
+
+/// The color that stands for a list of colors: the brightest, most colorful one.
 fn main_color(list: &[C]) -> Option<C> {
     let rank = |c: &C| {
         let (_, s, v) = hue_sat_val(*c);
@@ -546,50 +629,87 @@ fn main_color(list: &[C]) -> Option<C> {
     list.iter().copied().filter(|c| c.peak() > 0.05).max_by(|a, b| rank(a).total_cmp(&rank(b)))
 }
 
-/// The colors the mouse is to take over. `None` = nothing to follow, so its own light stays;
-/// an empty list = that light is off.
-fn followed(c: &Config) -> Option<Vec<C>> {
-    let palette = |list: &[String]| list.iter().filter_map(|c| from_hex(c)).collect::<Vec<C>>();
-    let effect = |id: &str, own: Option<&crate::config::ModeCfg>| -> Option<Vec<C>> {
-        let mine = own.map(|m| palette(&m.colors)).filter(|p| !p.is_empty());
-        mine.or_else(|| crate::modes::def(id).map(|d| d.colors.iter().filter_map(|c| from_hex(c)).collect())).filter(|p: &Vec<C>| !p.is_empty())
-    };
-    match c.gear.mouse_light.follow.as_str() {
-        "light" if !c.on => Some(vec![]),
-        "light" => effect(&c.mode, c.modes.get(&c.mode)),
-        "glow" if !c.glow.on => Some(vec![]),
-        "glow" if c.glow.together => effect(&c.mode, c.modes.get(&c.mode)),
-        "glow" => effect(&c.glow.mode, c.glow.modes.get(&c.glow.mode).or_else(|| c.modes.get(&c.glow.mode))),
-        "halo" if !(c.halo.link && c.halo.on) => Some(vec![]),
-        "halo" => Some(palette(&c.halo.look.colors)).filter(|p| !p.is_empty()),
-        _ => None,
-    }
-}
-
-pub fn light_block(c: &Config) -> Block {
+/// The light as the mouse should have it. `live` is what the strip or the PC shows; nothing
+/// is sent while that is still unknown.
+fn light_block(c: &Config, live: Option<C>) -> Option<Block> {
     let (l, tone) = (&c.gear.mouse_light, c.gear.mouse_tone.as_str());
     let dark = |c: C| toned(c, tone);
-    let own: Vec<C> = l.colors.iter().filter_map(|c| from_hex(c)).map(dark).collect();
-    match followed(c) {
-        Some(p) if p.is_empty() => mouse::light("off", &[], l.speed, l.bright, l.back),
-        Some(p) => {
-            // Effects with colors of their own would show nothing of what they follow.
-            let takes = mouse::EFFECTS.iter().find(|e| e.id == l.effect).map_or(0, |e| e.colors);
-            let one = dark(main_color(&p).unwrap_or(C(1.0, 1.0, 1.0)));
-            let p: Vec<C> = p.into_iter().map(dark).collect();
-            if takes > 1 { mouse::light(&l.effect, &p, l.speed, l.bright, l.back) } else { mouse::light("steady", &[one], l.speed, l.bright, l.back) }
+    let made = |id: &str, p: &[C]| mouse::light(id, &p.iter().map(|c| dark(*c)).collect::<Vec<_>>(), l.speed, l.bright, l.back);
+    // Effects with colors of their own would show nothing of what they follow.
+    let takes = mouse::EFFECTS.iter().find(|e| e.id == l.effect).map_or(0, |e| e.colors);
+    let show = |p: &[C], one: C| if takes > 1 { made(&l.effect, p) } else { made("steady", &[one]) };
+    Some(match followed(c) {
+        Follow::Own => made(&l.effect, &l.colors.iter().filter_map(|c| from_hex(c)).collect::<Vec<_>>()),
+        Follow::Off => made("off", &[]),
+        Follow::Colorful => made("stream", &[]),
+        Follow::Colors(p, one) => show(&p, one),
+        Follow::Live(_) => show(&[live?], live?),
+    })
+}
+
+/// Lets a live color through to the mouse only when it is worth it. Every change is written
+/// into the mouse's memory, which does not last forever.
+struct Pace {
+    /// what the mouse has, and the new color with how long it has been there
+    has: Option<C>,
+    next: Option<(C, f32)>,
+    /// how long it has been the same light, and how many changes may still be made
+    age: f32,
+    left: f32,
+}
+impl Pace {
+    /// a color this different counts as a new one (0..1 of the strongest part)
+    const STEP: f32 = 0.22;
+    const STAYS: f32 = 3.0;
+    const MOST: f32 = 6.0;
+    /// one more change every two minutes
+    const REFILL: f32 = 120.0;
+
+    fn new() -> Pace {
+        Pace { has: None, next: None, age: 0.0, left: Self::MOST }
+    }
+    /// Another preset or effect: its first color goes through at once.
+    fn fresh(&mut self) {
+        (self.has, self.next, self.age) = (None, None, 0.0);
+    }
+    /// `true` when `has` is a new color to send.
+    fn look(&mut self, c: Option<C>, dt: f32) -> bool {
+        self.age += dt;
+        self.left = (self.left + dt / Self::REFILL).min(Self::MOST);
+        let Some(c) = c else { return false };
+        let far = |a: C, b: C| (a.0 - b.0).abs().max((a.1 - b.1).abs()).max((a.2 - b.2).abs()) >= Self::STEP;
+        let Some(has) = self.has else {
+            // A moment, so it is not the last bit of the light before.
+            self.has = (self.age >= 1.5).then_some(c);
+            return self.has.is_some();
+        };
+        if !far(c, has) {
+            self.next = None;
+            return false;
         }
-        None => mouse::light(&l.effect, &own, l.speed, l.bright, l.back),
+        let since = match self.next {
+            Some((n, t)) if !far(c, n) => t + dt,
+            _ => 0.0,
+        };
+        // The first color of the wait stays the measure, so a slow drift comes through too.
+        self.next = Some((self.next.filter(|(n, _)| !far(c, *n)).map_or(c, |n| n.0), since));
+        if since < Self::STAYS || self.left < 1.0 {
+            return false;
+        }
+        self.left -= 1.0;
+        (self.has, self.next) = (Some(c), None);
+        true
     }
 }
 
 /// Everything the mouse should have in its memory. Macros come before the buttons that use them.
-pub fn wanted(c: &Config, profile: usize, macros: &Macros) -> (Vec<Block>, [Option<usize>; 6]) {
+fn wanted(c: &Config, profile: usize, macros: &Macros, live: Option<C>) -> (Vec<Block>, [Option<usize>; 6]) {
     let Some(p) = c.gear.profiles.get(profile).or_else(|| c.gear.profiles.first()) else { return (vec![], [None; 6]) };
     let (mut v, carried) = plan(p, macros);
     let colors: Vec<C> = p.stages.iter().map(|s| toned(from_hex(&s.color).unwrap_or_default(), &c.gear.mouse_tone)).collect();
     v.push(mouse::dpi(&p.stages.iter().map(|s| s.dpi).collect::<Vec<_>>(), p.stage));
-    v.extend([mouse::dpi_colors(&colors), mouse::rate(p.rate), mouse::lift(p.lift), mouse::debounce(p.debounce), mouse::sleep(p.sleep, p.dark), mouse::wake(p.wake), light_block(c)]);
+    v.extend([mouse::dpi_colors(&colors), mouse::rate(p.rate), mouse::lift(p.lift), mouse::debounce(p.debounce), mouse::sleep(p.sleep, p.dark), mouse::wake(p.wake)]);
+    v.extend(light_block(c, live));
     (v, carried)
 }
 
@@ -715,6 +835,8 @@ pub struct State {
     pub ours: [bool; 6],
     /// another program holds one of the media codes these buttons use
     pub taken: bool,
+    /// the colors it takes from the light it follows, before they are made darker
+    pub shows: Vec<String>,
     /// what the buttons sent through the Toolbox lately, to try them out
     pub last: Option<(usize, String)>,
 }
@@ -803,6 +925,8 @@ impl Gear {
         let mut front = (None, 0);
         let mut light_at = None::<Instant>;
         let mut keys_set = [None; 6];
+        let (mut pace, mut source) = (Pace::new(), Follow::Own);
+        let mut config = Config::default();
         while !self.sh.quit.load(Relaxed) {
             std::thread::sleep(Duration::from_millis(500));
             let past = |t: Option<Instant>, s: u64| t.is_none_or(|t| t.elapsed() > Duration::from_secs(s));
@@ -818,6 +942,7 @@ impl Gear {
                 }
                 rev = u64::MAX;
                 dev = None;
+                self.sh.gear_ask.store(0, Relaxed);
                 continue;
             }
             // Switching with programs: only once one has been in front for two looks.
@@ -832,10 +957,26 @@ impl Gear {
                 if front.1 == 1 || !by_app || profile == usize::MAX {
                     profile = now;
                 }
-                let c = self.sh.cfg.lock().unwrap().clone();
-                (blocks, carried) = wanted(&c, profile, &self.macros.lock().unwrap());
+                let old = std::mem::replace(&mut config, self.sh.cfg.lock().unwrap().clone());
+                // Something else to follow: its first color counts at once.
+                let to = followed(&config);
+                let look = |c: &Config| (c.mode.clone(), c.modes.get(&c.mode).map(|m| (m.colors.clone(), m.vals.clone())), c.glow.mode.clone(), c.glow.together, c.sync.preset.clone(), c.mine.at);
+                if to != source || matches!(to, Follow::Live(_)) && look(&old) != look(&config) {
+                    source = to;
+                    pace.fresh();
+                    *self.sh.gear_live.lock().unwrap() = None;
+                }
+                self.sh.gear_ask.store(if let (Follow::Live(who), true) = (&source, on) { *who } else { 0 }, Relaxed);
+                (blocks, carried) = wanted(&config, profile, &self.macros.lock().unwrap(), pace.has);
             } else {
                 calm += 1;
+            }
+            if self.sh.gear_ask.load(Relaxed) != 0 {
+                let shines = *self.sh.gear_live.lock().unwrap();
+                if pace.look(shines, 0.5) {
+                    blocks.retain(|b| b.id != "light");
+                    blocks.extend(light_block(&config, pace.has));
+                }
             }
             if on && carried != keys_set {
                 keys_set = carried;
@@ -908,6 +1049,12 @@ impl Gear {
             st.waiting = if on { blocks.iter().filter(|b| differs(b, &sent)).count() } else { 0 };
             st.ours = carried.map(|k| k.is_some());
             st.taken = !crate::sys::CARRIERS_OK.load(Relaxed);
+            st.shows = match &source {
+                Follow::Live(_) => pace.has.map(|c| vec![c.hex()]).unwrap_or_default(),
+                Follow::Colors(p, one) => if mouse::EFFECTS.iter().any(|e| e.id == config.gear.mouse_light.effect && e.colors > 1) { p.iter().map(|c| c.hex()).collect() } else { vec![one.hex()] },
+                Follow::Colorful => ["#ff0000", "#ffd500", "#00ff40", "#00b0ff", "#b000ff"].map(String::from).to_vec(),
+                _ => vec![],
+            };
             st.last = self.state.lock().unwrap().last.clone();
             *self.state.lock().unwrap() = st;
         }
@@ -1194,7 +1341,7 @@ mod tests {
         c
     }
     fn codes(c: &Config, m: &Macros) -> Vec<[u8; 3]> {
-        let (v, _) = wanted(c, c.gear.profile, m);
+        let (v, _) = wanted(c, c.gear.profile, m, None);
         (0..6).map(|i| { let b = &v.iter().find(|b| b.id == format!("button{i}")).unwrap().parts[0]; [b[3], b[4], b[5]] }).collect()
     }
 
@@ -1242,7 +1389,7 @@ mod tests {
         b[3].press = Action::with("open", "notepad.exe");
         b[4].press = Action::with("keys", "ControlLeft+KeyC");
         b[5] = Button { press: Action::of("play"), double: Action::of("next"), hold: Action::default() };
-        let (v, carried) = wanted(&c, 0, &m);
+        let (v, carried) = wanted(&c, 0, &m, None);
         assert_eq!(carried, [None, None, None, Some(1), None, Some(3)]);
         let at = |id: &str| v.iter().position(|b| b.id == id).unwrap();
         assert!(at("macro3") < at("button2"), "the macro is there before its button");
@@ -1300,22 +1447,94 @@ mod tests {
         let mut c = cfg();
         c.gear.mouse_tone = "full".into();
         c.gear.mouse_light = Light { effect: "steady".into(), colors: vec!["#00ff00".into()], ..Default::default() };
-        let color = |c: &Config| { let b = light_block(c).parts[0].clone(); (b[2], [b[4], b[5], b[6]]) };
+        let color = |c: &Config| { let b = light_block(c, None).unwrap().parts[0].clone(); (b[2], [b[4], b[5], b[6]]) };
         assert_eq!(color(&c), (3, [0, 255, 0]));
         c.gear.mouse_light.follow = "light".into();
         c.mode = "solid".into();
         c.modes.entry("solid".into()).or_default().colors = vec!["#0a0002".into(), "#ff5a00".into()];
-        assert_eq!(color(&c), (3, [255, 90, 0]), "the color that stands out, not the dark one");
+        assert_eq!(color(&c), (3, [10, 0, 2]), "One Color shows only the first");
+        c.mode = "galaxy".into();
+        c.modes.entry("galaxy".into()).or_default().colors = vec!["#0a0002".into(), "#ff5a00".into()];
+        let (_, [r, g, b]) = color(&c);
+        assert!(r > 240 && (70..150).contains(&g) && b < 60, "the color that stands out, not the dark one: {r} {g} {b}");
         c.on = false;
-        assert_eq!(light_block(&c).parts[0][2], 0);
+        assert_eq!(light_block(&c, None).unwrap().parts[0][2], 0);
         c.gear.mouse_light.follow = "halo".into();
         c.halo.look.colors = vec!["#ff0000".into()];
         assert_eq!(color(&c), (3, [255, 0, 0]));
-        // An effect that shows the live screen has no color to take: its own light stays.
+        // The live screen: nothing is made up before it is known.
         c.on = true;
         c.gear.mouse_light.follow = "light".into();
         c.mode = "sync".into();
-        assert_eq!(color(&c), (3, [0, 255, 0]));
+        assert!(light_block(&c, None).is_none());
+        assert_eq!(light_block(&c, Some(C(0.0, 0.0, 1.0))).unwrap().parts[0][2..7], [3, 0x22, 0, 0, 255]);
+    }
+
+    /// Every ready-made preset, with the mouse following the strip and following the PC, and with
+    /// its own effect switched off: it always shines, and in the color of the preset.
+    #[test]
+    fn it_follows_every_preset() {
+        for p in crate::presets::PRESETS {
+            let sh = Shared::default();
+            sh.change(|c| (c.gear.mouse_light.effect, c.gear.mouse_tone) = ("off".into(), "full".into()));
+            crate::presets::apply(&sh, p.id);
+            let mut got = vec![];
+            for (who, name) in [(1, "light"), (2, "glow")] {
+                sh.change(|c| c.gear.mouse_light.follow = name.into());
+                let c = sh.cfg.lock().unwrap().clone();
+                let f = followed(&c);
+                assert!(!matches!(f, Follow::Own | Follow::Off), "{} {name}", p.id);
+                let live = ["screen", "load"].contains(&p.id);
+                assert_eq!(live, f == Follow::Live(who), "{} {name}", p.id);
+                let b = light_block(&c, Some(C(0.0, 1.0, 0.0))).unwrap().parts[0].clone();
+                assert!(b[2] != 0, "{} {name}: dark", p.id);
+                got.push(if live { b[4..7].to_vec() } else { b });
+            }
+            assert_eq!(got[0], got[1], "{}: strip and PC show the same", p.id);
+        }
+    }
+
+    #[test]
+    fn the_typical_color_is_the_one_you_see() {
+        let hue = |id: &str, colors: &[&str]| match typical(id, &crate::config::ModeCfg { colors: colors.iter().map(|s| s.to_string()).collect(), ..Default::default() }) {
+            Follow::Colors(_, c) => (hue_sat_val(c).0 * 360.0) as i32,
+            f => panic!("{id}: {f:?}"),
+        };
+        assert!((10..40).contains(&hue("fire", &[])));
+        assert!((255..320).contains(&hue("galaxy", &[])), "violet, although blue is in its list");
+        assert!((190..230).contains(&hue("ocean", &[])));
+        assert_eq!(hue("spin", &["#00ff00"]), 120);
+        assert_eq!(typical("rainbow", &Default::default()), Follow::Colorful);
+        assert_eq!(typical("chip", &Default::default()), Follow::Colorful);
+        // A dark color someone picked stays dark.
+        let Follow::Colors(_, c) = typical("solid", &crate::config::ModeCfg { colors: vec!["#400000".into()], ..Default::default() }) else { panic!() };
+        assert!(c.peak() < 0.3);
+    }
+
+    #[test]
+    fn a_live_color_comes_through_but_is_not_written_all_the_time() {
+        let (green, yellow, red) = (C(0.1, 1.0, 0.0), C(1.0, 0.85, 0.0), C(1.0, 0.1, 0.2));
+        let mut p = Pace::new();
+        // The first one quickly, then nothing as long as it is about the same.
+        assert_eq!((0..10).filter(|_| p.look(Some(green), 0.5)).count(), 1);
+        assert!(!(0..200).any(|k| p.look(Some(C(0.1 + (k % 5) as f32 * 0.03, 1.0, 0.0)), 0.5)));
+        // A short flash is not worth it, a color that stays is.
+        assert!(!(0..4).any(|_| p.look(Some(red), 0.5)) && !p.look(Some(green), 0.5));
+        assert_eq!((0..10).position(|_| p.look(Some(yellow), 0.5)), Some(6));
+        // Another preset: at once again.
+        p.fresh();
+        assert_eq!((0..10).position(|_| p.look(Some(red), 0.5)), Some(2));
+        // A slow drift from green to red arrives in the end.
+        p.fresh();
+        for k in 0..2400 {
+            p.look(Some(mix(green, red, k as f32 / 2399.0)), 0.5);
+        }
+        assert!((p.has.unwrap().0 - red.0).abs() < 0.23 && (p.has.unwrap().1 - red.1).abs() < 0.23);
+        // A wild screen for five hours: at most the six in hand and thirty an hour.
+        let mut p = Pace::new();
+        let n = (0..36000).filter(|k| p.look(Some([green, red, C(0.0, 0.0, 1.0)][k / 9 % 3]), 0.5)).count();
+        assert!((100..=158).contains(&n), "{n}");
+        assert!(!p.look(None, 0.5));
     }
 
     #[test]
@@ -1345,14 +1564,14 @@ mod tests {
             for effect in ["steady", "breathe"] {
                 c.mode = "lava".into();
                 c.gear.mouse_light = Light { effect: effect.into(), follow: follow.into(), colors: vec!["#ff7b00".into()], ..Default::default() };
-                let peak = |c: &Config| { let b = light_block(c).parts[0].clone(); *b[if effect == "steady" { 4 } else { 5 }..].iter().max().unwrap() };
+                let peak = |c: &Config| { let b = light_block(c, None).unwrap().parts[0].clone(); *b[if effect == "steady" { 4 } else { 5 }..].iter().max().unwrap() };
                 c.gear.mouse_tone = "full".into();
                 let full = peak(&c);
                 c.gear.mouse_tone = "dim".into();
                 assert!(peak(&c) < full / 2 && peak(&c) > 0, "{follow} {effect}");
             }
         }
-        let dpi = |c: &Config| wanted(c, 0, &Macros::default()).0.iter().find(|b| b.id == "dpi_colors").unwrap().parts[0][2];
+        let dpi = |c: &Config| wanted(c, 0, &Macros::default(), None).0.iter().find(|b| b.id == "dpi_colors").unwrap().parts[0][2];
         assert!(dpi(&c) < 100);
     }
 
@@ -1468,6 +1687,34 @@ mod tests {
     impl Macros {
         fn set_for_test(&mut self, l: Vec<MacroDef>) {
             self.0 = l;
+        }
+    }
+}
+#[cfg(test)]
+mod look {
+    use super::*;
+    /// `cargo test --lib -- --ignored --nocapture preset_colors` lists what the mouse shows with each preset.
+    #[test]
+    #[ignore]
+    fn preset_colors() {
+        let t = Instant::now();
+        for p in crate::presets::PRESETS {
+            let sh = Shared::default();
+            sh.change(|c| c.gear.mouse_light.follow = "light".into());
+            crate::presets::apply(&sh, p.id);
+            let f = followed(&sh.cfg.lock().unwrap());
+            println!("preset {:<10} {}", p.id, match f { Follow::Colors(_, c) => c.hex(), f => format!("{f:?}") });
+        }
+        println!("preset all: {} ms", t.elapsed().as_millis());
+        // The user's own places, from the settings of this copy.
+        let Some(c) = std::fs::read("app/data/config.json").ok().and_then(|b| serde_json::from_slice::<Config>(&b).ok()) else { return };
+        for i in 0..c.mine.places.len() {
+            let sh = Shared::default();
+            *sh.cfg.lock().unwrap() = c.clone();
+            if c.mine.places[i].look.is_none() { continue }
+            crate::mine::load(&sh, i);
+            let c = sh.cfg.lock().unwrap();
+            println!("preset place {i} {} follows {}: {}", c.mine.places[i].name, c.gear.mouse_light.follow, match followed(&c) { Follow::Colors(_, c) => c.hex(), f => format!("{f:?}") });
         }
     }
 }

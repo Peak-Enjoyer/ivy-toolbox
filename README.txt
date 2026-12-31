@@ -1,7 +1,7 @@
 IVY TOOLBOX
 ===========
 
-Version 3.6.0
+Version 3.6.1
 
 
 WHAT IT IS
@@ -25,6 +25,16 @@ One program for the lights, screens and mouse of the PC, with eight apps in it:
                   light, in place of the program that came with it
 
 The Sync Presets tab sets the strip, the PC and the cooler screen together.
+
+
+NEW IN 3.6.1
+------------
+
+  - Fixed: the mouse stayed yellow or orange with PC Load & Heat. It now
+    shows what the light strip or the PC lights really show, with every
+    ready-made preset and with your own: green when the PC is cool, the
+    color of the screen with Screen Ambience, violet for Galaxy.
+  - IVY Gear shows which color the mouse is following ("Now").
 
 
 NEW IN 3.6
@@ -259,9 +269,13 @@ HOW TO USE IT
   longer macros are played by IVY Toolbox. Macros are kept in
   data\macros.json on this PC and are not part of the backup on GitHub.
 
-  Light: the mouse can take the main color of IVY Light, IVY Glow or IVY
-  Halo. It changes when you switch, not live with the picture, because
-  every change is written into the mouse.
+  Light: under "Colors from" choose what the mouse follows: IVY Light (the
+  strip behind the monitor), IVY Glow (the lights in the PC) or IVY Halo.
+  It then shows their main color with every preset. With a preset that goes
+  by the screen or a temperature it follows in steps, a few seconds behind:
+  every change is written into the mouse's memory, which does not last
+  forever, so at most about thirty changes an hour go through. A rainbow
+  becomes the mouse's own rainbow.
 
   Switch your own presets with one button: IVY Gear, Buttons, click a
   button, and under Press choose "Next personal preset". Each press goes to

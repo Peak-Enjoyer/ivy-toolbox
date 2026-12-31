@@ -228,3 +228,30 @@ mod tests {
         }
     }
 }
+
+/// Finds the color that stands for many: the hue with the most light in it, not the average,
+/// which would turn colorful light grey.
+#[derive(Clone, Default)]
+pub struct Hues([(f32, C, f32); 13]);
+impl Hues {
+    pub fn add(&mut self, c: C) {
+        let c = c.clamp();
+        let (h, s, v) = hue_sat_val(c);
+        let at = if s < 0.2 { 12 } else { (h * 12.0 + 0.5) as usize % 12 };
+        let w = v * v * (0.2 + s);
+        self.0[at].0 += w;
+        self.0[at].1 += c * w;
+        self.0[at].2 = self.0[at].2.max(v);
+    }
+    /// The color, as bright as it ever got, and how much of the light it makes up. `None` in the dark.
+    pub fn main(&self) -> Option<(C, f32)> {
+        let all: f32 = self.0.iter().map(|b| b.0).sum();
+        // Hues next to each other count together, but the color comes from the strongest of
+        // them: the middle between yellow and green may be on no lamp at all.
+        let near = |k: usize| if k == 12 { vec![12] } else { vec![k, (k + 1) % 12, (k + 11) % 12] };
+        let share = |k: usize| near(k).iter().map(|&i| self.0[i].0).sum::<f32>();
+        let best = (0..13).max_by(|&a, &b| share(a).total_cmp(&share(b)))?;
+        let (_, sum, top) = near(best).into_iter().map(|i| self.0[i]).max_by(|a, b| a.0.total_cmp(&b.0))?;
+        (all > 1e-4 && sum.peak() > 0.0).then(|| (sum * (top / sum.peak()), share(best) / all))
+    }
+}

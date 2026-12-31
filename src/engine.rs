@@ -98,6 +98,10 @@ pub struct Shared {
     pub halo_view: AtomicBool,
     /// the page of IVY Gear is open
     pub gear_view: AtomicBool,
+    /// the mouse takes over what really shines: 1 = the strip, 2 = the PC, 0 = nothing. And its
+    /// color at the moment, as bright as it goes.
+    pub gear_ask: AtomicU8,
+    pub gear_live: Mutex<Option<C>>,
     /// start its look from the beginning (the sleep timer)
     pub halo_again: AtomicBool,
     /// a plain color for the test of a damaged strip, until then
@@ -139,6 +143,7 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
     let mut fade = 1.0f32;
     let mut master = 0.0f32;
     let mut soft: Vec<C> = vec![];
+    let mut mouse_eye = MouseEye::default();
     let mut inp = Inputs::default();
     let mut paint: Vec<C> = vec![];
     let mut thumbs: HashMap<String, Player> = HashMap::new();
@@ -415,6 +420,31 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
             *sh.glow_preview.lock().unwrap() = glow.parts.iter().flatten().flat_map(|c| c.bytes()).collect();
         }
 
+        // ---- to the mouse: the color that stands for what shines now
+        let ask = sh.gear_ask.load(Relaxed);
+        if ask == 0 {
+            mouse_eye = Default::default();
+        } else if mouse_eye.at.elapsed() > Duration::from_millis(100) {
+            let same = (ask, cfg.mode.clone(), cfg.glow.mode.clone(), cfg.glow.together);
+            if mouse_eye.of.as_ref() != Some(&same) {
+                (mouse_eye.of, mouse_eye.soft) = (Some(same), None);
+            }
+            let dt = mouse_eye.at.elapsed().as_secs_f32().min(0.5);
+            mouse_eye.at = Instant::now();
+            // Not while one effect melts into the next, or during a test.
+            if fade >= 1.0 && !testing && find.is_none() && if ask == 1 { lit } else { pc_lit } {
+                let mut hues = Hues::default();
+                if ask == 1 { out.iter().for_each(|c| hues.add(*c)) } else { glow.parts.iter().flatten().for_each(|c| hues.add(*c)) }
+                // In the dark it stays at the last one.
+                if let Some((c, _)) = hues.main().filter(|(c, _)| c.peak() > 0.03) {
+                    let c = c * (1.0 / c.peak());
+                    let soft = mouse_eye.soft.get_or_insert(c);
+                    *soft = mix(*soft, c, follow(dt, 1.5));
+                    *sh.gear_live.lock().unwrap() = Some(*soft * (1.0 / soft.peak().max(0.01)));
+                }
+            }
+        }
+
         // ---- pictures for the window
         if sh.window_open.load(Relaxed) {
             let b = look.brightness;
@@ -445,6 +475,18 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
     }
     cap.want.store(false, Relaxed);
     ears.want.store(false, Relaxed);
+}
+
+/// Looks for the mouse which color shines.
+struct MouseEye {
+    at: Instant,
+    of: Option<(u8, String, String, bool)>,
+    soft: Option<C>,
+}
+impl Default for MouseEye {
+    fn default() -> Self {
+        MouseEye { at: Instant::now(), of: None, soft: None }
+    }
 }
 
 fn make_look(c: &Config) -> Look {
