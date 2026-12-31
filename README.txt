@@ -1,7 +1,7 @@
 IVY TOOLBOX
 ===========
 
-Version 3.3.0
+Version 3.3.1
 
 
 WHAT IT IS
@@ -21,6 +21,13 @@ One program for the lights and screens of the PC, with six apps in it:
                   place of Volume Scroller
 
 The Sync Presets tab sets the strip, the PC and the cooler screen together.
+
+
+NEW IN 3.3.1
+------------
+
+  - The version stands next to the name, in the title bar and the taskbar.
+  - Fixed: Spin went dark for a moment on every turn.
 
 
 NEW IN 3.3

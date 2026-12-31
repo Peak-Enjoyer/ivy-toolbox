@@ -375,8 +375,11 @@ fn picture(size: usize, lit: bool) -> Vec<u8> {
     icon::rgba(size, lit)
 }
 
+/// The name with the version, as the title bar, the taskbar and the tray icon show it.
+const NAME: &str = concat!("IVY Toolbox ", env!("CARGO_PKG_VERSION"));
+
 fn tray_words(level: u32) -> String {
-    format!("IVY Toolbox, brightness {level}% (scroll to change)")
+    format!("{NAME}, brightness {level}% (scroll to change)")
 }
 
 impl App {
@@ -463,7 +466,7 @@ impl App {
             return;
         }
         let win = WindowBuilder::new()
-            .with_title("IVY Toolbox")
+            .with_title(NAME)
             .with_inner_size(LogicalSize::new(1220.0, 840.0))
             .with_min_inner_size(LogicalSize::new(760.0, 600.0))
             .with_theme(Some(Theme::Dark))
