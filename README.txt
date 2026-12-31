@@ -32,13 +32,6 @@ Sync Presets sets the strip, the PC and the cooler screen together.
 NEW IN 4.0
 ----------
 
-  - IVY Keyboard, for the CIY X79, as an option in the settings. Over its cable every key gets a color of
-    its own: those of the light strip, the PC, the room or the mouse, of an
-    effect, or colors you paint yourself.
-    Keys can do other things: another key, a shortcut, a macro, a program,
-    a sync preset; when pressed, pressed twice or held. Up to three more
-    layers, profiles that change with the program, and a game mode that
-    switches off the Windows key and Alt+Tab.
   - A new window. All apps are in a menu on the left, sorted into Lights,
     Screens, and Sound and devices. The home page shows your presets, every
     brightness and a live picture of each app with its switch.
@@ -56,6 +49,17 @@ NEW IN 4.0
     the size you like. The window remembers its size too, and also works
     when it is small.
   - Search with Ctrl+K: apps, light modes, presets, settings and themes.
+  - IVY Keyboard, an extra for the CIY X79 on its cable. Switch it on under
+    Settings, General. Every key gets a color of its own: those of the light
+    strip, the PC, the room or the mouse, of an effect, or colors you paint
+    yourself. Keys can do other things: another key, a shortcut, a macro, a
+    program, a sync preset; when pressed, pressed twice or held. Up to three
+    more layers, profiles that change with the program, and a game mode that
+    switches off the Windows key and Alt+Tab.
+  - Fixed: what you were choosing could get lost when the program updated
+    its window at the same moment.
+  - Less load: the lights of the memory, looking for other programs, lights
+    that are off, and the window while it is behind others.
 
 
 NEW IN 3.6.2
