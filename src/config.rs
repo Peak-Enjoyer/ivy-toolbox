@@ -1,0 +1,204 @@
+//! Settings, kept in `data/config.json` next to the program.
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ModeCfg {
+    pub vals: HashMap<String, f32>,
+    pub colors: Vec<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub mode: String,
+    pub on: bool,
+    /// 0..100
+    pub brightness: f32,
+    pub modes: HashMap<String, ModeCfg>,
+    pub favs: Vec<String>,
+    /// one colour per lamp, in path order
+    pub paint: Vec<String>,
+    pub left: usize,
+    pub top: usize,
+    pub right: usize,
+    pub bottom: usize,
+    pub reverse: bool,
+    pub wire: String,
+    pub display: String,
+    /// 0..100, how much darker dark colours get
+    pub depth: f32,
+    pub cal: [f32; 3],
+    /// keep bright whites down for weak USB ports
+    pub limit: bool,
+    /// soften hard flashes
+    pub gentle: bool,
+    pub lock_off: bool,
+    pub hotkeys: bool,
+    /// most colour segments sent in one frame
+    pub max_segs: usize,
+    pub side: crate::side::SideCfg,
+    pub frost: crate::frost::FrostCfg,
+    /// SyncLight's own start-with-Windows entry, kept so it can be put back
+    pub old_start: Option<String>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            mode: "sync".into(),
+            on: true,
+            brightness: 100.0,
+            modes: HashMap::new(),
+            favs: vec![],
+            paint: vec![],
+            left: 15,
+            top: 41,
+            right: 15,
+            bottom: 0,
+            reverse: true,
+            wire: "RGB".into(),
+            display: String::new(),
+            depth: 55.0,
+            cal: [1.0; 3],
+            limit: false,
+            gentle: false,
+            lock_off: true,
+            hotkeys: false,
+            max_segs: 254,
+            side: Default::default(),
+            frost: Default::default(),
+            old_start: None,
+        }
+    }
+}
+
+pub fn dir() -> PathBuf {
+    let exe = std::env::current_exe().unwrap_or_default();
+    exe.parent().map(|p| p.join("data")).unwrap_or_else(|| "data".into())
+}
+
+/// Lamps per side for the screen sizes SyncLight knows (its table for this strip).
+pub fn lamps_for(inches: u64) -> Option<(usize, usize)> {
+    match inches {
+        24 => Some((26, 14)),
+        27 => Some((31, 17)),
+        32 => Some((37, 20)),
+        34 => Some((41, 15)),
+        _ => None,
+    }
+}
+
+impl Config {
+    pub fn load() -> Config {
+        if let Ok(s) = std::fs::read_to_string(dir().join("config.json")) {
+            match serde_json::from_str::<Config>(&s) {
+                Ok(c) => return c.tidy(),
+                // Never throw a broken file away, the paintings in it may be worth saving.
+                Err(_) => {
+                    let _ = std::fs::rename(dir().join("config.json"), dir().join("config.broken.json"));
+                }
+            }
+        }
+        let mut c = Config::default();
+        if let Some(p) = std::env::var_os("APPDATA") {
+            if let Ok(s) = std::fs::read_to_string(PathBuf::from(p).join("quiklight-desktop/config.json")) {
+                c.take_over(&s);
+            }
+        }
+        c.tidy()
+    }
+
+    /// Start from what was set up in SyncLight, so the strip fits right away.
+    pub fn take_over(&mut self, json: &str) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return };
+        let Some(d) = v["devices"].as_array().and_then(|a| a.iter().find(|d| d["type"] == "hid" && d["productType"] == "light")) else { return };
+        let total = d["lampsAmount"].as_u64().unwrap_or(0) as usize;
+        let four = d["edgeNumber"].as_u64() == Some(4);
+        if total > 0 {
+            let (top, side) = match lamps_for(d["displaySize"].as_u64().unwrap_or(0)) {
+                Some((t, s)) if t + 2 * s == total || (four && 2 * (t + s) == total) => (t, s),
+                _ => {
+                    let side = (total as f32 / if four { 2.0 * (1.0 + 1.78) } else { 1.78 + 2.0 }) as usize;
+                    (if four { total / 2 - side } else { total - 2 * side }, side)
+                }
+            };
+            (self.left, self.right, self.top) = (side, side, top);
+            self.bottom = if four { total - top - 2 * side } else { 0 };
+        }
+        self.reverse = d["installationMethod"].as_u64() == Some(1);
+        if let Some(w) = d["wireMap"].as_str() {
+            self.wire = w.into();
+        }
+        if let Some(n) = d["displayId"].as_str() {
+            self.display = n.into();
+        }
+        for (k, n) in ["r", "g", "b"].iter().enumerate() {
+            self.cal[k] = d["colorCalibration"][n].as_f64().unwrap_or(255.0) as f32 / 255.0;
+        }
+        self.limit = v["isLightCompression"].as_u64().unwrap_or(1) == 1;
+        if let Some(h) = d["hue"].as_str() {
+            self.modes.entry("solid".into()).or_default().colors = vec![h.into()];
+        }
+    }
+
+    pub fn tidy(mut self) -> Config {
+        if crate::modes::def(&self.mode).is_none() {
+            self.mode = "sync".into();
+        }
+        for v in [&mut self.left, &mut self.top, &mut self.right, &mut self.bottom] {
+            *v = (*v).min(120);
+        }
+        if self.left + self.top + self.right + self.bottom == 0 || self.lamps() > 254 {
+            (self.left, self.top, self.right, self.bottom) = (15, 41, 15, 0);
+        }
+        self.brightness = self.brightness.clamp(1.0, 100.0);
+        self.depth = self.depth.clamp(0.0, 100.0);
+        self.max_segs = self.max_segs.clamp(8, 254);
+        self.cal = self.cal.map(|c| c.clamp(0.0, 1.0));
+        for v in [&mut self.side.brightness, &mut self.side.vivid, &mut self.side.smooth, &mut self.side.spread] {
+            *v = v.clamp(0.0, 100.0);
+        }
+        self.frost.tidy();
+        self.favs.retain(|f| crate::modes::def(f).is_some());
+        self
+    }
+
+    pub fn lamps(&self) -> usize {
+        self.left + self.top + self.right + self.bottom
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        let d = dir();
+        std::fs::create_dir_all(&d)?;
+        let tmp = d.join("config.new");
+        std::fs::write(&tmp, serde_json::to_string_pretty(self)?)?;
+        std::fs::rename(tmp, d.join("config.json"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn takes_over_synclight_settings() {
+        let mut c = Config::default();
+        c.take_over(r##"{"devices":[{"type":"hid","productType":"light","lampsAmount":71,"installationMethod":1,"edgeNumber":3,"displaySize":34,"wireMap":"GRB","displayId":"\\\\.\\DISPLAY1","hue":"#0300ff","colorCalibration":{"r":255,"g":128,"b":255}}],"isLightCompression":0}"##);
+        assert_eq!((c.left, c.top, c.right, c.bottom), (15, 41, 15, 0));
+        assert!(c.reverse && !c.limit && c.wire == "GRB" && c.display == r"\\.\DISPLAY1");
+        assert!((c.cal[1] - 0.502).abs() < 0.01);
+        // A size that is not in the table still adds up to the right number of lamps.
+        let mut c = Config::default();
+        c.take_over(r##"{"devices":[{"type":"hid","productType":"light","lampsAmount":60,"installationMethod":0,"edgeNumber":4,"displaySize":29}]}"##);
+        assert_eq!(c.lamps(), 60);
+        assert!(!c.reverse);
+    }
+    #[test]
+    fn survives_nonsense() {
+        let c: Config = serde_json::from_str(r#"{"mode":"gone","left":0,"top":0,"right":0,"bottom":0,"brightness":-4}"#).unwrap();
+        let c = c.tidy();
+        assert_eq!((c.mode.as_str(), c.lamps(), c.brightness), ("sync", 71, 1.0));
+    }
+}

@@ -1,0 +1,397 @@
+//! The small bits of Windows: pointer, load, other programs, lock, sleep, shutdown, start-up.
+use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
+use std::sync::OnceLock;
+use windows::core::{w, HSTRING, PCWSTR};
+use windows::Win32::Foundation::*;
+use windows::Win32::System::Diagnostics::ToolHelp::*;
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Registry::*;
+use windows::Win32::System::RemoteDesktop::*;
+use windows::Win32::System::SystemInformation::*;
+use windows::Win32::System::Threading::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+pub fn pointer() -> (i32, i32) {
+    let mut p = POINT::default();
+    unsafe {
+        let _ = GetCursorPos(&mut p);
+    }
+    (p.x, p.y)
+}
+
+pub fn mouse_buttons() -> [bool; 2] {
+    unsafe { [GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0, GetAsyncKeyState(VK_RBUTTON.0 as i32) < 0] }
+}
+
+pub fn hour() -> f32 {
+    let t = unsafe { GetLocalTime() };
+    t.wHour as f32 + t.wMinute as f32 / 60.0
+}
+
+/// Is something full screen on this monitor and in use? A maximized window is not.
+pub fn full_screen_on(m: &RECT) -> bool {
+    unsafe {
+        let h = GetForegroundWindow();
+        if h.is_invalid() {
+            return false;
+        }
+        let mut name = [0u16; 64];
+        let n = GetClassNameW(h, &mut name) as usize;
+        let class = String::from_utf16_lossy(&name[..n]);
+        if ["Progman", "WorkerW", "Shell_TrayWnd", "XamlExplorerHostIslandWindow", "Windows.UI.Core.CoreWindow", "IvyLightSide"].contains(&class.as_str()) {
+            return false;
+        }
+        let mut r = RECT::default();
+        if GetWindowRect(h, &mut r).is_err() {
+            return false;
+        }
+        let framed = GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0;
+        !framed && r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
+    }
+}
+
+/// Real pixels on every monitor, whatever its scaling. Has to come before anything else.
+pub fn real_pixels() {
+    use windows::Win32::UI::HiDpi::*;
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+}
+
+/// Share of the processor in use since the last call, and share of memory in use.
+#[derive(Default)]
+pub struct Load(u64, u64);
+impl Load {
+    pub fn read(&mut self) -> (f32, f32) {
+        let n = |f: FILETIME| (f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64;
+        let (mut i, mut k, mut u) = Default::default();
+        let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+        unsafe {
+            let _ = GetSystemTimes(Some(&mut i), Some(&mut k), Some(&mut u));
+            let _ = GlobalMemoryStatusEx(&mut m);
+        }
+        let (idle, all) = (n(i), n(k) + n(u));
+        let (di, da) = (idle.saturating_sub(self.0), all.saturating_sub(self.1));
+        *self = Load(idle, all);
+        (if da > 0 { 1.0 - di as f32 / da as f32 } else { 0.0 }, m.dwMemoryLoad as f32 / 100.0)
+    }
+}
+
+/// Gigabytes of memory in use.
+pub fn memory_gb() -> f32 {
+    let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    unsafe {
+        let _ = GlobalMemoryStatusEx(&mut m);
+    }
+    (m.ullTotalPhys - m.ullAvailPhys) as f32 / 1073741824.0
+}
+
+/// The processor's real speed: Windows tells it in percent of the speed on the box.
+pub struct Clock {
+    query: windows::Win32::System::Performance::PDH_HQUERY,
+    counter: windows::Win32::System::Performance::PDH_HCOUNTER,
+    base: f32,
+}
+impl Clock {
+    pub fn open() -> Option<Clock> {
+        use windows::Win32::System::Performance::*;
+        unsafe {
+            let (mut mhz, mut len) = (0u32, 4u32);
+            RegGetValueW(HKEY_LOCAL_MACHINE, w!("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0"), w!("~MHz"), RRF_RT_REG_DWORD, None, Some(&mut mhz as *mut _ as *mut _), Some(&mut len)).ok().ok()?;
+            let (mut query, mut counter) = Default::default();
+            if PdhOpenQueryW(None, 0, &mut query) != 0 || PdhAddEnglishCounterW(query, w!("\\Processor Information(_Total)\\% Processor Performance"), 0, &mut counter) != 0 {
+                return None;
+            }
+            PdhCollectQueryData(query);
+            Some(Clock { query, counter, base: mhz as f32 })
+        }
+    }
+    pub fn mhz(&self) -> Option<f32> {
+        use windows::Win32::System::Performance::*;
+        unsafe {
+            PdhCollectQueryData(self.query);
+            let mut v = PDH_FMT_COUNTERVALUE::default();
+            (PdhGetFormattedCounterValue(self.counter, PDH_FMT_DOUBLE, None, &mut v) == 0 && v.Anonymous.doubleValue > 1.0).then(|| v.Anonymous.doubleValue as f32 / 100.0 * self.base)
+        }
+    }
+}
+
+/// The usual window for choosing files.
+pub fn pick_files(title: &str, endings: &[&str]) -> Vec<std::path::PathBuf> {
+    use windows::Win32::System::Com::*;
+    use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+    use windows::Win32::UI::Shell::*;
+    let ask = || -> windows::core::Result<Vec<std::path::PathBuf>> {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+            d.SetTitle(&HSTRING::from(title))?;
+            d.SetOptions(d.GetOptions()? | FOS_ALLOWMULTISELECT | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM)?;
+            let list = HSTRING::from(endings.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";"));
+            d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("Pictures, GIFs and videos"), pszSpec: PCWSTR(list.as_ptr()) }, COMDLG_FILTERSPEC { pszName: w!("All files"), pszSpec: w!("*.*") }])?;
+            d.Show(Some(GetForegroundWindow()))?;
+            let r = d.GetResults()?;
+            (0..r.GetCount()?)
+                .map(|i| {
+                    let p = r.GetItemAt(i)?.GetDisplayName(SIGDN_FILESYSPATH)?;
+                    let s = p.to_string().unwrap_or_default();
+                    CoTaskMemFree(Some(p.0 as *const _));
+                    Ok(s.into())
+                })
+                .collect()
+        }
+    };
+    ask().unwrap_or_default()
+}
+
+pub fn find_processes(name: &str) -> Vec<u32> {
+    let mut v = vec![];
+    unsafe {
+        let Ok(s) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return v };
+        let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut ok = Process32FirstW(s, &mut e).is_ok();
+        while ok {
+            let n = &e.szExeFile[..e.szExeFile.iter().position(|c| *c == 0).unwrap_or(0)];
+            if String::from_utf16_lossy(n).eq_ignore_ascii_case(name) {
+                v.push(e.th32ProcessID);
+            }
+            ok = Process32NextW(s, &mut e).is_ok();
+        }
+        let _ = CloseHandle(s);
+    }
+    v
+}
+
+pub fn end_processes(name: &str) -> bool {
+    let list = find_processes(name);
+    for id in &list {
+        unsafe {
+            if let Ok(h) = OpenProcess(PROCESS_TERMINATE, false, *id) {
+                let _ = TerminateProcess(h, 0);
+                let _ = CloseHandle(h);
+            }
+        }
+    }
+    !list.is_empty()
+}
+
+// ---- start with Windows
+
+const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+pub const MINE: &str = "IVY Toolbox";
+/// what the program was called at first
+pub const MINE_BEFORE: &str = "IVY Light";
+pub const THEIRS: &str = "electron.app.SyncLight";
+
+pub fn run_entry(name: &str) -> Option<String> {
+    unsafe {
+        let mut len = 0u32;
+        let n = HSTRING::from(name);
+        RegGetValueW(HKEY_CURRENT_USER, RUN, &n, RRF_RT_REG_SZ, None, None, Some(&mut len)).ok().ok()?;
+        let mut b = vec![0u16; len as usize / 2 + 1];
+        len = b.len() as u32 * 2;
+        RegGetValueW(HKEY_CURRENT_USER, RUN, &n, RRF_RT_REG_SZ, None, Some(b.as_mut_ptr() as *mut _), Some(&mut len)).ok().ok()?;
+        Some(String::from_utf16_lossy(&b[..b.iter().position(|c| *c == 0).unwrap_or(b.len())]))
+    }
+}
+
+pub fn set_run_entry(name: &str, cmd: Option<&str>) -> bool {
+    unsafe {
+        let n = HSTRING::from(name);
+        match cmd {
+            Some(c) => {
+                let v: Vec<u16> = c.encode_utf16().chain([0]).collect();
+                RegSetKeyValueW(HKEY_CURRENT_USER, RUN, &n, REG_SZ.0, Some(v.as_ptr() as *const _), v.len() as u32 * 2).is_ok()
+            }
+            None => RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, &n).is_ok(),
+        }
+    }
+}
+
+// ---- one copy only, and news from Windows
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum News {
+    /// screen locked or PC going to sleep
+    Away,
+    Back,
+    /// Windows is shutting down; we have a moment
+    Ending,
+    /// somebody started the program a second time
+    Show,
+    /// key 1: on/off, 2: next favourite, 3: brighter, 4: darker, 5: side monitors
+    Key(usize),
+    ScreensChanged,
+}
+
+type Handler = Box<dyn Fn(News) + Send + Sync>;
+static HANDLER: OnceLock<Handler> = OnceLock::new();
+static WINDOW: AtomicIsize = AtomicIsize::new(0);
+const CLASS: PCWSTR = w!("IvyLightNews");
+const WM_SHOW: u32 = WM_APP + 1;
+const WM_KEYS: u32 = WM_APP + 2;
+const WM_SIDE: u32 = WM_APP + 3;
+/// False while another program holds the shortcut for the side monitors.
+pub static SIDE_KEY_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// "Alt+W" -> what Windows wants to hear. A plain letter alone is refused: it would be lost for typing.
+pub fn parse_key(s: &str) -> Option<(u32, u32)> {
+    let (mut mods, mut key) = (0u32, None);
+    for p in s.split('+').map(str::trim) {
+        match p {
+            "Ctrl" => mods |= MOD_CONTROL.0,
+            "Alt" => mods |= MOD_ALT.0,
+            "Shift" => mods |= MOD_SHIFT.0,
+            "Win" => mods |= MOD_WIN.0,
+            _ if key.is_some() => return None,
+            _ => {
+                let b = p.as_bytes();
+                key = Some(match p {
+                    "Space" => 0x20,
+                    "PageUp" => 0x21,
+                    "PageDown" => 0x22,
+                    "End" => 0x23,
+                    "Home" => 0x24,
+                    "Left" => 0x25,
+                    "Up" => 0x26,
+                    "Right" => 0x27,
+                    "Down" => 0x28,
+                    "Insert" => 0x2D,
+                    "Delete" => 0x2E,
+                    _ if b.len() == 1 && (b[0].is_ascii_uppercase() || b[0].is_ascii_digit()) => b[0] as u32,
+                    _ if b.first() == Some(&b'F') => 0x6F + p[1..].parse::<u32>().ok().filter(|n| (1..=24).contains(n))?,
+                    _ => return None,
+                });
+            }
+        }
+    }
+    let key = key?;
+    (mods & !MOD_SHIFT.0 != 0 || (0x70..=0x87).contains(&key)).then_some((mods, key))
+}
+
+/// Sets the shortcut for the side monitors, or takes it away.
+pub fn side_key(s: &str) {
+    let (m, k) = parse_key(s).unwrap_or((0, 0));
+    std::thread::spawn(move || {
+        // At program start the hidden window may not be there yet.
+        for _ in 0..40 {
+            let w = WINDOW.load(Relaxed);
+            if w != 0 {
+                unsafe {
+                    let _ = PostMessageW(Some(HWND(w as *mut _)), WM_SIDE, WPARAM(k as usize), LPARAM(m as isize));
+                }
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    });
+}
+
+/// True if we are the first. Otherwise the running copy is asked to show itself.
+pub fn first_copy() -> bool {
+    unsafe {
+        let _ = CreateMutexW(None, false, w!("Local\\IvyLightRunning"));
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            if let Ok(h) = FindWindowW(CLASS, PCWSTR::null()) {
+                let _ = AllowSetForegroundWindow(ASFW_ANY);
+                let _ = PostMessageW(Some(h), WM_SHOW, WPARAM(0), LPARAM(0));
+            }
+            return false;
+        }
+        true
+    }
+}
+
+pub fn listen(h: Handler) {
+    let _ = HANDLER.set(h);
+    std::thread::Builder::new()
+        .name("news".into())
+        .spawn(|| unsafe {
+            let inst = GetModuleHandleW(None).unwrap_or_default();
+            let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst.into(), lpszClassName: CLASS, ..Default::default() };
+            RegisterClassW(&wc);
+            // A real (hidden) window: message-only windows do not hear about sleep and shutdown.
+            let Ok(win) = CreateWindowExW(WS_EX_TOOLWINDOW, CLASS, w!("IVY Light"), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst.into()), None) else { return };
+            WINDOW.store(win.0 as isize, Relaxed);
+            let _ = WTSRegisterSessionNotification(win, NOTIFY_FOR_THIS_SESSION);
+            let mut m = MSG::default();
+            while GetMessageW(&mut m, None, 0, 0).as_bool() {
+                DispatchMessageW(&m);
+            }
+        })
+        .unwrap();
+}
+
+/// Ctrl+Alt+Shift with L, N, Up and Down.
+pub fn hotkeys(on: bool) {
+    let w = WINDOW.load(Relaxed);
+    if w != 0 {
+        unsafe {
+            let _ = PostMessageW(Some(HWND(w as *mut _)), WM_KEYS, WPARAM(on as usize), LPARAM(0));
+        }
+    }
+}
+
+unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    let tell = |n: News| {
+        if let Some(f) = HANDLER.get() {
+            f(n)
+        }
+    };
+    match m {
+        WM_POWERBROADCAST => match wp.0 as u32 {
+            PBT_APMSUSPEND => tell(News::Away),
+            PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND => tell(News::Back),
+            _ => {}
+        },
+        WM_WTSSESSION_CHANGE => match wp.0 as u32 {
+            WTS_SESSION_LOCK => tell(News::Away),
+            WTS_SESSION_UNLOCK => tell(News::Back),
+            _ => {}
+        },
+        WM_QUERYENDSESSION => return LRESULT(1),
+        WM_ENDSESSION if wp.0 != 0 => tell(News::Ending),
+        WM_DISPLAYCHANGE => tell(News::ScreensChanged),
+        WM_SHOW => tell(News::Show),
+        WM_HOTKEY => tell(News::Key(wp.0)),
+        WM_KEYS => {
+            for (i, k) in [VK_L, VK_N, VK_UP, VK_DOWN].into_iter().enumerate() {
+                let _ = UnregisterHotKey(Some(h), i as i32 + 1);
+                if wp.0 != 0 {
+                    let _ = RegisterHotKey(Some(h), i as i32 + 1, MOD_CONTROL | MOD_ALT | MOD_SHIFT, k.0 as u32);
+                }
+            }
+        }
+        WM_SIDE => {
+            let _ = UnregisterHotKey(Some(h), 5);
+            let ok = wp.0 == 0 || RegisterHotKey(Some(h), 5, HOT_KEY_MODIFIERS(lp.0 as u32) | MOD_NOREPEAT, wp.0 as u32).is_ok();
+            SIDE_KEY_OK.store(ok, Relaxed);
+        }
+        _ => return DefWindowProcW(h, m, wp, lp),
+    }
+    LRESULT(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn shortcuts() {
+        assert_eq!(parse_key("Alt+W"), Some((1, 0x57)));
+        assert_eq!(parse_key("Ctrl+Shift+F5"), Some((6, 0x74)));
+        assert_eq!(parse_key("F9"), Some((0, 0x78)));
+        for bad in ["", "W", "Shift+W", "Alt", "Alt+W+Q", "Alt+F99", "Alt+é"] {
+            assert_eq!(parse_key(bad), None, "{bad}");
+        }
+    }
+    #[test]
+    fn load_is_a_share() {
+        let mut l = Load::default();
+        l.read();
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        let (c, m) = l.read();
+        assert!((0.0..=1.0).contains(&c) && (0.01..=1.0).contains(&m));
+        assert!((0.0..24.0).contains(&hour()));
+    }
+}

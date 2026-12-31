@@ -1,0 +1,286 @@
+//! Sixty times a second: ask the current mode for colours and hand them to the strip.
+use crate::audio::Listener;
+use crate::capture::{self, Capture};
+use crate::color::*;
+use crate::config::Config;
+use crate::layout::Layout;
+use crate::modes::*;
+use crate::output::{self, Look};
+use crate::player::*;
+use crate::strip::{Job, Strip};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+#[derive(Default)]
+pub struct Shared {
+    pub cfg: Mutex<Config>,
+    /// goes up with every change to `cfg`
+    pub rev: AtomicU64,
+    /// locked, asleep: lights out until it is over
+    pub away: AtomicBool,
+    /// SyncLight is running and would fight over the strip
+    pub other_app: AtomicBool,
+    pub window_open: AtomicBool,
+    /// what the strip shows, path order, as it looks (not as it is sent)
+    pub preview: Mutex<Vec<u8>>,
+    pub thumbs_want: Mutex<Vec<String>>,
+    pub thumbs: Mutex<HashMap<String, Vec<u8>>>,
+    /// start the current mode from the beginning (the timer)
+    pub again: AtomicBool,
+    /// show red left, green top, blue right for a few seconds
+    pub test_until: Mutex<Option<Instant>>,
+    pub cpu_mem: Mutex<(f32, f32)>,
+    pub heat_want: AtomicBool,
+    /// IVY Frost: needs of its overlay, state and preview
+    pub stats: Mutex<crate::overlay::Stats>,
+    pub frost_heat: AtomicBool,
+    pub frost_gpu: AtomicBool,
+    pub frost_on: AtomicBool,
+    pub frost_view: AtomicBool,
+    pub frost_changed: AtomicBool,
+    pub frost_fps: AtomicU64,
+    pub frost_preview: Mutex<Vec<u8>>,
+    pub frost_error: Mutex<Option<String>>,
+    pub frost_note: Mutex<Option<String>>,
+    /// TRCC is running and holds the cooler
+    pub trcc: AtomicBool,
+    pub gpu_want: AtomicBool,
+    pub gpu: Mutex<Option<Card>>,
+    pub temp: Mutex<Option<f32>>,
+    pub quit: AtomicBool,
+    /// goes up when a monitor is plugged in, turned or resized
+    pub screens: AtomicU64,
+    /// the side monitors need the picture of the main one
+    pub side_want: AtomicBool,
+    /// what each lamp shows right now, for monitors that follow the strip
+    pub lamps: Mutex<Vec<C>>,
+    pub side_showing: AtomicBool,
+    /// cleared by a double-click or the shortcut, until the game ends or the setting changes
+    pub side_dismissed: AtomicBool,
+    /// called up by the shortcut, until it is pressed again or the setting changes
+    pub side_called: AtomicBool,
+    /// the page about the side monitors is open
+    pub side_view: AtomicBool,
+}
+
+impl Shared {
+    pub fn change(&self, f: impl FnOnce(&mut Config)) {
+        f(&mut self.cfg.lock().unwrap());
+        self.rev.fetch_add(1, Relaxed);
+    }
+}
+
+pub fn layout(c: &Config) -> (Layout, Option<capture::Display>) {
+    let d = capture::pick(&c.display);
+    let aspect = d.as_ref().map(|d| (d.rect.right - d.rect.left) as f32 / (d.rect.bottom - d.rect.top).max(1) as f32).unwrap_or(1.78);
+    (Layout::new(c.left, c.top, c.right, c.bottom, c.reverse, aspect), d)
+}
+
+fn player(c: &Config, id: &str, seed: u64) -> Player {
+    let def = def(id).unwrap_or(&MODES[0]);
+    let m = c.modes.get(id).cloned().unwrap_or_default();
+    Player::new(def, m.vals, &m.colors, seed)
+}
+
+pub fn run(sh: Arc<Shared>, strip: Strip, cap: Capture, ears: Listener) {
+    let (mut rev, mut screens) = (u64::MAX, 0u64);
+    let mut cfg = sh.cfg.lock().unwrap().clone();
+    let (mut lay, mut disp) = layout(&cfg);
+    let mut order = lay.physical();
+    let mut look = make_look(&cfg);
+    let mut cur = player(&cfg, &cfg.mode, 1);
+    let mut old: Option<Player> = None;
+    let mut fade = 1.0f32;
+    let mut master = 0.0f32;
+    let mut soft: Vec<C> = vec![];
+    let mut inp = Inputs::default();
+    let mut paint: Vec<C> = vec![];
+    let mut thumbs: HashMap<String, Player> = HashMap::new();
+    let mut thumb_at = Instant::now();
+    let mut buttons = [false; 2];
+    let (start, mut last) = (Instant::now(), Instant::now());
+    let mut seed = 2u64;
+    let tick = Duration::from_micros(16_667);
+    let mut next = Instant::now();
+
+    while !sh.quit.load(Relaxed) {
+        next += tick;
+        let now = Instant::now();
+        if next > now {
+            std::thread::sleep(next - now);
+        } else {
+            next = now;
+        }
+        let dt = last.elapsed().as_secs_f32().min(0.25);
+        last = Instant::now();
+
+        // ---- changed settings
+        let r = sh.rev.load(Relaxed);
+        let s = sh.screens.load(Relaxed);
+        if r != rev || s != screens {
+            rev = r;
+            let new = sh.cfg.lock().unwrap().clone();
+            if (new.left, new.top, new.right, new.bottom, new.reverse, &new.display) != (cfg.left, cfg.top, cfg.right, cfg.bottom, cfg.reverse, &cfg.display) || disp.is_none() || s != screens {
+                screens = s;
+                (lay, disp) = layout(&new);
+                order = lay.physical();
+            }
+            look = make_look(&new);
+            paint = new.paint.iter().map(|s| from_hex(s).unwrap_or(BLACK)).collect();
+            if new.mode != cur.def.id {
+                seed += 1;
+                let p = player(&new, &new.mode, seed);
+                old = Some(std::mem::replace(&mut cur, p));
+                fade = 0.0;
+            } else {
+                let m = new.modes.get(&new.mode).cloned().unwrap_or_default();
+                cur.vals = m.vals;
+                cur.set_colors(&m.colors);
+            }
+            for (id, p) in thumbs.iter_mut() {
+                let m = new.modes.get(id).cloned().unwrap_or_default();
+                p.vals = m.vals;
+                p.set_colors(&m.colors);
+            }
+            *cap.display.lock().unwrap() = new.display.clone();
+            cfg = new;
+        }
+        if sh.again.swap(false, Relaxed) {
+            cur.restart();
+        }
+
+        // ---- what the mode may look at
+        let away = sh.away.load(Relaxed);
+        let other = sh.other_app.load(Relaxed);
+        let lit = cfg.on && !away;
+        let awake = lit || master > 0.0;
+        let needs = if awake { needs(cur.def, &cur.vals) | old.as_ref().map(|o| needs(o.def, &o.vals)).unwrap_or(0) } else { 0 };
+        cap.want.store(needs & SCREEN != 0 || sh.side_want.load(Relaxed), Relaxed);
+        ears.want.store(needs & AUDIO != 0, Relaxed);
+        if needs & AUDIO != 0 {
+            inp.audio = ears.latest.lock().unwrap().clone();
+        }
+        if needs & SCREEN != 0 {
+            inp.screen = cap.latest.lock().unwrap().clone();
+        }
+        inp.clicks.clear();
+        inp.mouse = None;
+        if needs & MOUSE != 0 {
+            if let Some(d) = &disp {
+                let (x, y) = crate::sys::pointer();
+                let u = (x - d.rect.left) as f32 / (d.rect.right - d.rect.left).max(1) as f32;
+                let v = (y - d.rect.top) as f32 / (d.rect.bottom - d.rect.top).max(1) as f32;
+                let p = (u.clamp(-0.3, 1.3), v.clamp(-0.3, 1.3));
+                inp.mouse = Some(p);
+                for (was, down) in buttons.iter_mut().zip(crate::sys::mouse_buttons()) {
+                    if down && !*was && (0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v) {
+                        inp.clicks.push(p);
+                    }
+                    *was = down;
+                }
+            }
+        }
+        sh.heat_want.store(needs & HEAT != 0, Relaxed);
+        inp.temp = *sh.temp.lock().unwrap();
+        sh.gpu_want.store(needs & GPU != 0, Relaxed);
+        inp.gpu = *sh.gpu.lock().unwrap();
+        inp.hour = crate::sys::hour();
+        (inp.cpu, inp.mem) = *sh.cpu_mem.lock().unwrap();
+        if inp.paint != paint {
+            inp.paint = paint.clone();
+        }
+
+        // ---- colours
+        let mut out = vec![BLACK; lay.n];
+        if awake {
+            cur.step(&lay, &inp, dt);
+            out.copy_from_slice(&cur.out);
+            if fade < 1.0 {
+                fade += dt / 0.5;
+                if let Some(o) = &mut old {
+                    o.step(&lay, &inp, dt);
+                    for (a, b) in out.iter_mut().zip(&o.out) {
+                        *a = mix(*b, *a, ease(fade));
+                    }
+                }
+                if fade >= 1.0 {
+                    old = None;
+                }
+            }
+        }
+        if cfg.gentle && soft.len() == out.len() {
+            let k = follow(dt, 0.16);
+            for (a, s) in out.iter_mut().zip(soft.iter()) {
+                *a = *s * (1.0 - k) + *a * k;
+            }
+        }
+        soft.clone_from(&out);
+        let goal = if lit { 1.0 } else { 0.0 };
+        master = if master < goal { (master + dt / 0.5).min(goal) } else { (master - dt / 0.5).max(goal) };
+
+        let testing = sh.test_until.lock().unwrap().is_some_and(|t| t > Instant::now());
+        if testing {
+            for (a, p) in out.iter_mut().zip(&lay.pts) {
+                *a = match p.side {
+                    crate::layout::Side::Left => C(1.0, 0.0, 0.0),
+                    crate::layout::Side::Top => C(0.0, 1.0, 0.0),
+                    crate::layout::Side::Right => C(0.0, 0.0, 1.0),
+                    crate::layout::Side::Bottom => C(1.0, 1.0, 1.0),
+                };
+            }
+        }
+        let m = if testing { 1.0 } else { ease(master) };
+
+        // ---- to the strip
+        let chip = on_chip(cur.def.id) && lit && !testing;
+        if other {
+            strip.put(Job::Nothing);
+        } else if chip {
+            let v = |k: &str| cur.vals.get(k).copied().or_else(|| cur.def.params.iter().find(|p| p.key == k).map(|p| p.def)).unwrap_or(1.0);
+            let sound = cur.def.id == "chipmic";
+            strip.put(Job::Chip(if sound { 3 } else { 2 }, (v("which") as u8).clamp(1, 7) - 1, v(if sound { "sense" } else { "speed" }) as u8));
+        } else {
+            let lamps = order.iter().map(|i| output::lamp(out[*i] * m, &look)).collect();
+            strip.put(Job::Frame(lamps, cfg.max_segs));
+        }
+
+        if sh.side_want.load(Relaxed) {
+            let k = m * look.brightness;
+            let mut l = sh.lamps.lock().unwrap();
+            l.clear();
+            l.extend(out.iter().map(|c| c.clamp() * k));
+        }
+
+        // ---- pictures for the window
+        if sh.window_open.load(Relaxed) {
+            let b = look.brightness;
+            let show: Vec<u8> = out.iter().flat_map(|c| (*c * m * b).bytes()).collect();
+            *sh.preview.lock().unwrap() = show;
+            if thumb_at.elapsed() > Duration::from_millis(66) {
+                let dt = thumb_at.elapsed().as_secs_f32().min(0.2);
+                thumb_at = Instant::now();
+                let want = sh.thumbs_want.lock().unwrap().clone();
+                thumbs.retain(|k, _| want.contains(k));
+                let demo = demo_inputs(start.elapsed().as_secs_f64(), &paint);
+                let mut res = HashMap::new();
+                for id in want.iter().filter(|w| def(w).is_some() && !on_chip(w)) {
+                    let p = thumbs.entry(id.clone()).or_insert_with(|| player(&cfg, id, 5));
+                    p.step(&lay, &demo, dt);
+                    let px: Vec<u8> = (0..36).flat_map(|k| p.out[k * (lay.n - 1) / 35].bytes()).collect();
+                    res.insert(id.clone(), px);
+                }
+                *sh.thumbs.lock().unwrap() = res;
+            }
+        } else if !thumbs.is_empty() {
+            thumbs.clear();
+        }
+    }
+    cap.want.store(false, Relaxed);
+    ears.want.store(false, Relaxed);
+}
+
+fn make_look(c: &Config) -> Look {
+    Look { brightness: c.brightness / 100.0, gamma: 1.0 + c.depth / 100.0 * 2.0, cal: c.cal, limit: c.limit, wire: output::wire(&c.wire) }
+}

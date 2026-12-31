@@ -1,0 +1,40 @@
+# Never upload passwords, keys or sign-in files
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+*.ppk
+id_rsa*
+id_ed25519*
+*credentials*
+*secret*
+*token*.json
+.claude/settings.local.json
+
+# Never upload original game files
+*.rpf
+*.asi
+larp.exe
+GTA*.exe
+*.ytd
+*.yft
+*.ydr
+*.ydd
+*.awc
+
+# Release zips go to GitHub Releases, not in the project
+dist/
+
+# Built again from the source
+target/
+
+# The built programs are attached to each GitHub release
+app/*.exe
+
+# Artwork by Thermalright (from TRCC): not ours to upload
+app/media/trcc/
+
+# Browser cache of the program window (holds login databases)
+app/data/web/

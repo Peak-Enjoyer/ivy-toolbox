@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>IVY Toolbox</title>
+<style>
+:root {
+  --bg: #141517; --wall: #1b1c1f; --panel: #1a1b1e; --raise: #232529; --line: #2c2e33;
+  --text: #f1f1ee; --soft: #a9abb1; --faint: #7d8087; --on: #f1f1ee; --warn: #ffcf70;
+  --r: 10px;
+  font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  color: var(--text); background: var(--bg); color-scheme: dark;
+}
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #44474e transparent; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body { display: grid; grid-template-rows: auto auto minmax(0, 1fr); user-select: none; -webkit-user-select: none; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+h1, h2, h3, p { margin: 0; }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+/* ---- the bar on top, the same everywhere */
+#top { display: flex; align-items: center; gap: 6px; padding: 8px 14px; background: var(--bg); border-bottom: 1px solid var(--line); }
+#top button { background: none; border: 0; border-radius: 8px; padding: 6px 12px; color: var(--soft); }
+#top button:hover { color: var(--text); }
+#top .home { font: 600 16px/1.2 "Segoe UI Variable Display", "Segoe UI", sans-serif; color: var(--text); margin-right: 10px; padding-left: 6px; }
+#top .go[aria-current=page] { background: var(--raise); color: var(--text); font-weight: 600; }
+#top #gear { padding: 6px 10px; display: flex; align-items: center; gap: 8px; }
+#top #gear[aria-pressed=true] { background: var(--raise); color: var(--text); }
+
+/* ---- which page is open */
+#home, #frost { display: none; grid-row: 2 / -1; min-height: 0; }
+body[data-view=home] #home { display: grid; }
+body[data-view=frost] #frost { display: grid; }
+body[data-view=home] :is(#stage, #work), body[data-view=frost] :is(#stage, #work) { display: none; }
+body[data-view=side] #stage, body[data-view=side] #tabs { display: none; }
+body[data-view=side] #work { grid-row: 2 / -1; }
+body[data-view=side] #grid { padding-top: 22px; }
+
+/* ---- home */
+#home { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; padding: 26px 26px 30px; align-items: stretch; overflow-y: auto; }
+.tile { display: flex; flex-direction: column; padding: 0; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; min-height: 400px; }
+.tile:hover { border-color: #6a6d74; }
+.tile .see { flex: 1; position: relative; display: grid; place-items: center; background: var(--wall); overflow: hidden; }
+.tile .see canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tile .see #homeglow { filter: blur(26px) saturate(1.25); mix-blend-mode: screen; }
+.tile .mon { position: relative; width: 58%; aspect-ratio: 2.39; border-radius: 5px; background: #08090a; box-shadow: inset 0 0 0 1px #2a2c30; }
+.tile .words { padding: 18px 22px 22px; border-top: 1px solid var(--line); }
+.tile h2 { font: 600 22px/1.2 "Segoe UI Variable Display", "Segoe UI", sans-serif; }
+.tile p { color: var(--soft); margin-top: 5px; min-height: 3em; text-wrap: pretty; }
+.tile .state { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
+.dot.ok { background: #58d68a; } .dot.bad { background: var(--warn); }
+#homedesk { position: relative; }
+#homedesk canvas { position: absolute; border-radius: 4px; box-shadow: 0 0 0 1px #44474e; width: auto; height: auto; inset: auto; background: #08090a; }
+
+/* ---- the cooler */
+.pump { position: relative; border-radius: 15%; background: linear-gradient(145deg, #2b2e33, #0d0e10 55%); padding: 5.5%; box-shadow: inset 0 0 0 1px #3a3d43, 0 14px 40px rgba(0,0,0,.45); aspect-ratio: 1; }
+.pump img { display: block; width: 100%; aspect-ratio: 1; border-radius: 9%; background: #000; }
+.tile .pump { width: min(62%, 270px); }
+#frost { grid-template-columns: 330px minmax(0, 1fr) 318px; }
+#cool { padding: 22px 22px 24px; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; border-right: 1px solid var(--line); background: var(--wall); }
+#cool .pump img { touch-action: none; cursor: grab; }
+#cool .pump img.over { cursor: move; }
+#coolname { font: 600 20px/1.2 "Segoe UI Variable Display", "Segoe UI", sans-serif; text-align: center; overflow-wrap: anywhere; }
+#coolstate { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; color: var(--soft); text-align: center; }
+#coolnote { display: none; background: #101113; border: 1px solid #4a4433; border-radius: 10px; padding: 11px 13px; font-size: 13px; text-wrap: pretty; }
+#coolnote.show { display: block; } #coolnote button { margin-top: 9px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#shelf { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+#shelves { display: flex; gap: 2px; padding: 12px 16px 0; flex-wrap: wrap; }
+#shelves button { background: none; border: 0; border-radius: 8px; padding: 5px 10px; color: var(--soft); }
+#shelves button:hover { color: var(--text); }
+#shelves button[aria-selected=true] { background: var(--raise); color: var(--text); font-weight: 600; }
+#items { flex: 1; overflow-y: auto; padding: 12px 16px 20px; display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 12px; align-content: start; }
+.pic1 { position: relative; }
+.pic1 > .pick { display: block; width: 100%; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; text-align: left; }
+.pic1 > .pick:hover { border-color: #6a6d74; }
+.pic1.sel > .pick { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
+.pic1 .sq { position: relative; display: block; aspect-ratio: 1; background: #000; }
+.pic1 .sq > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pic1 .name { display: block; padding: 6px 26px 7px 9px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pic1 .star { width: 26px; height: 26px; right: 2px; bottom: 3px; } .pic1:hover .star { opacity: 1; }
+.pic1 .del { position: absolute; right: 6px; top: 6px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: rgba(0,0,0,.72); font-size: 14px; line-height: 20px; padding: 0; display: none; }
+.pic1:hover .del, .pic1 .del:focus-visible { display: block; }
+.adder { grid-column: 1 / -1; border: 1.5px dashed #55585f; border-radius: 12px; background: none; padding: 20px; color: var(--soft); text-align: center; }
+.adder:hover { border-color: var(--text); color: var(--text); }
+.adder b { display: block; color: var(--text); font-weight: 600; }
+.wrong { grid-column: 1 / -1; color: var(--warn); font-size: 13px; }
+.progress { height: 4px; border-radius: 2px; background: #3b3e44; margin-top: 10px; overflow: hidden; } .progress i { display: block; height: 100%; background: var(--on); }
+#knobs { border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; padding: 14px 18px 26px; }
+.two { display: grid; grid-template-columns: 1fr 1fr; background: var(--bg); border-radius: 9px; padding: 3px; margin-bottom: 14px; }
+.two button { background: none; border: 0; border-radius: 7px; padding: 6px; color: var(--soft); }
+.two button[aria-selected=true] { background: var(--raise); color: var(--text); font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.chips button { background: var(--raise); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; font-size: 13px; }
+.chips button:hover { border-color: #6a6d74; }
+.chips button[aria-pressed=true] { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
+#knobs h3 { font-size: 14px; font-weight: 600; margin: 20px 0 2px; }
+.off3 { opacity: .4; pointer-events: none; }
+@media (max-width: 1000px) { #frost { grid-template-columns: 250px minmax(0, 1fr) 276px; } #home { grid-template-columns: 1fr; } .tile { min-height: 300px; } }
+
+/* ---- the wall with the monitor on it */
+#stage { position: relative; height: clamp(250px, 41vh, 400px); background: var(--wall); overflow: hidden; border-bottom: 1px solid var(--line); }
+#stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#far, #near { mix-blend-mode: screen; }
+#far { filter: blur(44px) saturate(1.2); opacity: .8; }
+#near { filter: blur(9px) saturate(1.15); }
+#monitor { position: absolute; border-radius: 7px; background: #08090a; box-shadow: inset 0 0 0 1px #2a2c30; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 12px 32px; pointer-events: none; }
+#monitor h1 { font: 600 28px/1.15 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -.01em; text-wrap: balance; }
+#monitor p { color: var(--soft); max-width: 44ch; margin-top: 6px; text-wrap: balance; }
+#stage.paint #glow { cursor: crosshair; }
+
+#bar { position: absolute; left: 0; right: 0; top: 0; padding: 12px 16px; display: flex; align-items: center; gap: 12px; }
+#state { display: flex; align-items: center; gap: 8px; color: var(--text); background: rgba(16,17,19,.72); border-radius: 99px; padding: 6px 13px 6px 11px; font-size: 13px; }
+#state i { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+#state.ok i { background: #58d68a; }
+#state.bad i { background: var(--warn); }
+.space { flex: 1; }
+.pill { display: flex; align-items: center; gap: 10px; background: rgba(16,17,19,.72); border-radius: 99px; padding: 0 14px; height: 36px; }
+.pill svg { flex: none; }
+.pill input { width: 130px; }
+.pill output { width: 38px; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; }
+.round { width: 36px; height: 36px; border-radius: 50%; border: 0; background: rgba(16,17,19,.72); display: grid; place-items: center; }
+.round:hover { background: #000; }
+.round[aria-pressed=true] { background: var(--on); color: #111; }
+
+#note { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: none; align-items: center; gap: 14px; background: #101113; border: 1px solid #4a4433; border-radius: 12px; padding: 9px 10px 9px 16px; max-width: calc(100% - 32px); }
+#note.show { display: flex; }
+
+/* ---- below the wall */
+#work { display: grid; grid-template-columns: minmax(0, 1fr) 318px; min-height: 0; }
+#left { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+#tabs { display: flex; gap: 2px; padding: 12px 16px 0; flex-wrap: wrap; }
+#tabs button { background: none; border: 0; border-radius: 8px; padding: 6px 12px; color: var(--soft); }
+#tabs button:hover { color: var(--text); }
+#tabs button[aria-selected=true] { background: var(--raise); color: var(--text); font-weight: 600; }
+#grid { flex: 1; overflow-y: auto; padding: 12px 16px 20px; display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 12px; align-content: start; }
+.card { position: relative; }
+.card > button.pick { display: block; width: 100%; padding: 0 0 9px; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.card > button.pick:hover { border-color: #4a4d54; }
+.card.sel > button.pick { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
+.card .pic { position: relative; height: 82px; background: var(--wall); overflow: hidden; }
+.card canvas { position: absolute; inset: 0; width: 100%; height: 100%; filter: blur(6px) saturate(1.15); mix-blend-mode: screen; }
+.card .pic::after { content: ""; position: absolute; left: 24%; right: 24%; top: 27%; bottom: 20%; border-radius: 3px; background: #08090a; box-shadow: inset 0 0 0 1px #2a2c30; }
+.card .name { display: block; padding: 8px 32px 0 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.star { position: absolute; right: 5px; bottom: 5px; width: 28px; height: 28px; border: 0; background: none; border-radius: 6px; color: var(--faint); display: grid; place-items: center; opacity: 0; }
+.card:hover .star, .star:focus-visible, .star[aria-pressed=true] { opacity: 1; }
+.star:hover { color: var(--text); }
+.star[aria-pressed=true] { color: var(--text); }
+.star[aria-pressed=true] svg { fill: currentColor; }
+.empty { grid-column: 1 / -1; color: var(--soft); padding: 26px 4px; max-width: 46ch; }
+
+#side { border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; padding: 16px 18px 24px; }
+#side h2, #settings h2 { font-size: 15px; font-weight: 600; }
+.head { display: flex; align-items: center; justify-content: space-between; min-height: 30px; margin-bottom: 10px; }
+.quiet { background: none; border: 0; color: var(--soft); padding: 4px 8px; border-radius: 6px; margin-right: -8px; }
+.quiet:hover { color: var(--text); background: var(--raise); }
+.btn { background: var(--raise); border: 1px solid var(--line); border-radius: 8px; padding: 7px 13px; white-space: nowrap; }
+.btn:hover { border-color: #55585f; }
+.btn.main { background: var(--on); color: #111; border-color: var(--on); font-weight: 600; }
+.btn.main:hover { background: #fff; }
+.row { margin: 14px 0; }
+.row > .top { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 5px; }
+.row output { color: var(--soft); font-variant-numeric: tabular-nums; }
+.flip { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin: 12px 0; cursor: pointer; }
+.flip small { display: block; color: var(--faint); font-size: 12.5px; }
+
+input[type=range] { appearance: none; width: 100%; height: 20px; background: none; margin: 0; cursor: pointer; --v: 50%; }
+input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--on) var(--v), #3b3e44 var(--v)); }
+input[type=range]::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; border-radius: 50%; background: var(--on); margin-top: -6px; box-shadow: 0 0 0 3px var(--panel); }
+input[type=checkbox] { appearance: none; flex: none; width: 38px; height: 22px; border-radius: 11px; background: #3b3e44; position: relative; margin: 0; cursor: pointer; transition: background .15s; }
+input[type=checkbox]::after { content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: #c9cace; transition: transform .15s; }
+input[type=checkbox]:checked { background: var(--on); }
+input[type=checkbox]:checked::after { transform: translateX(16px); background: #17181a; }
+
+.colors { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
+.sw { position: relative; width: 38px; height: 38px; }
+.sw input { width: 38px; height: 38px; padding: 0; border: 0; border-radius: 9px; background: none; cursor: pointer; }
+.sw input::-webkit-color-swatch-wrapper { padding: 0; }
+.sw input::-webkit-color-swatch { border: 1px solid rgba(255,255,255,.16); border-radius: 9px; }
+.sw button { position: absolute; right: -6px; top: -6px; width: 18px; height: 18px; border-radius: 50%; border: 0; background: #3b3e44; color: #fff; font-size: 12px; line-height: 16px; padding: 0; display: none; }
+.sw:hover button, .sw button:focus-visible { display: block; }
+.sides { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 8px 0 14px; }
+.sides label { display: flex; align-items: center; gap: 9px; cursor: pointer; }
+.add { width: 38px; height: 38px; border-radius: 9px; border: 1px dashed #55585f; background: none; font-size: 18px; color: var(--soft); }
+.add:hover { color: var(--text); border-color: var(--text); }
+.sets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+.sets button { height: 24px; border-radius: 6px; border: 1px solid rgba(255,255,255,.12); padding: 0; }
+.sets button:hover { border-color: var(--text); }
+#deg { font-size: 20px; font-weight: 600; margin: 2px 0 14px; font-variant-numeric: tabular-nums; }
+#deg span { display: inline-block; min-width: 46%; font-size: 17px; }
+#deg small { display: block; color: var(--soft); font-size: 12.5px; font-weight: 400; }
+.allow { background: var(--raise); border-radius: 10px; padding: 12px 14px 14px; margin: 4px 0 16px; }
+.allow p { color: var(--soft); font-size: 13px; margin-bottom: 10px; text-wrap: pretty; }
+.hint { color: var(--soft); font-size: 13px; margin-top: 10px; text-wrap: pretty; }
+.sub { color: var(--soft); margin: 18px 0 0; }
+
+/* ---- side monitors */
+#desk { grid-column: 1 / -1; }
+#desk p { color: var(--soft); max-width: 62ch; text-wrap: pretty; }
+.map { position: relative; margin: 18px auto 16px; }
+.scr { position: absolute; padding: 0; border: 1px solid #44474e; border-radius: 6px; overflow: hidden; background: #08090a; }
+.scr canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.scr span { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); text-align: center; font-weight: 600; font-size: 13px; line-height: 1.35; text-shadow: 0 0 6px #000, 0 0 2px #000; padding: 0 6px; }
+.scr small { display: block; font-weight: 400; }
+button.scr:hover { border-color: var(--text); }
+.scr.off canvas { display: none; }
+.scr.off span { color: var(--faint); }
+.scr[aria-pressed=true] { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
+.pickone { display: grid; gap: 6px; margin: 8px 0 18px; }
+.pickone button { text-align: left; background: var(--raise); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+.pickone button small { display: block; color: var(--soft); font-size: 12.5px; line-height: 1.35; }
+.pickone button:hover { border-color: #55585f; }
+.pickone button[aria-checked=true] { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
+
+/* ---- settings */
+#settings { display: none; grid-column: 1 / -1; overflow-y: auto; padding: 18px 24px 32px; }
+body.set #settings { display: block; }
+body.set #left, body.set #side { display: none; }
+#settings .cols { columns: 320px 3; column-gap: 40px; max-width: 1240px; }
+#settings section { break-inside: avoid; padding-bottom: 22px; }
+#settings section h2 { margin-bottom: 4px; }
+.nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 10px 0; }
+.nums label, .field { display: block; color: var(--soft); font-size: 13px; }
+.nums input, .field select { width: 100%; margin-top: 4px; background: var(--bg); border: 1px solid #3b3e44; border-radius: 8px; padding: 7px 9px; font-size: 14px; color: var(--text); }
+.field { margin: 12px 0; }
+@media (max-width: 860px) { #work { grid-template-columns: minmax(0, 1fr) 270px; } .pill input { width: 90px; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body data-view="home">
+<nav id="top" aria-label="Main">
+  <button class="home" data-go="home">IVY Toolbox</button>
+  <button class="go" data-go="light">IVY Light</button>
+  <button class="go" data-go="side">Side Monitors</button>
+  <button class="go" data-go="frost">IVY Frost</button>
+  <span class="space"></span>
+  <button id="gear" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg>Settings</button>
+</nav>
+<section id="home">
+  <button class="tile" data-go="light"><span class="see"><canvas id="homeglow"></canvas><span class="mon"></span></span>
+    <span class="words"><h2>IVY Light</h2><p>The light strip behind your main monitor.</p><span class="state" id="hs1"><i class="dot"></i><span></span></span></span></button>
+  <button class="tile" data-go="side"><span class="see"><span id="homedesk"></span></span>
+    <span class="words"><h2>Side Monitors</h2><p>Your other monitors carry on the colors of the game.</p><span class="state" id="hs2"><i class="dot"></i><span></span></span></span></button>
+  <button class="tile" data-go="frost"><span class="see"><span class="pump"><img id="homecool" alt=""></span></span>
+    <span class="words"><h2>IVY Frost</h2><p>Loops, pictures and live numbers on your water cooler.</p><span class="state" id="hs3"><i class="dot"></i><span></span></span></span></button>
+</section>
+<section id="frost">
+  <div id="cool">
+    <div class="pump"><img id="coolpic" alt="What the cooler shows" draggable="false"></div>
+    <div id="coolname"></div>
+    <div id="coolstate" role="status"><i class="dot"></i><span></span></div>
+    <div id="coolnote" role="alert"></div>
+    <div id="coolknobs"></div>
+  </div>
+  <div id="shelf"><div id="shelves" role="tablist"></div><div id="items"></div></div>
+  <aside id="knobs"></aside>
+</section>
+<header id="stage">
+  <canvas id="far"></canvas><canvas id="near"></canvas>
+  <div id="monitor"><h1 id="title"></h1><p id="about"></p></div>
+  <canvas id="glow"></canvas>
+  <div id="bar">
+    <div id="state" role="status"><i></i><span></span></div>
+    <span class="space"></span>
+    <label class="pill" title="Brightness">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      <input id="bright" type="range" min="1" max="100" aria-label="Brightness"><output id="brightv"></output>
+    </label>
+
+    <button id="power" class="round" aria-label="Lights on or off" title="Lights on or off"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v9M6.3 7.2a8 8 0 1 0 11.4 0"/></svg></button>
+  </div>
+  <div id="note" role="alert"><span></span><button class="btn main"></button></div>
+</header>
+<main id="work">
+  <div id="left"><div id="tabs" role="tablist"></div><div id="grid"></div></div>
+  <aside id="side"></aside>
+  <div id="settings"></div>
+</main>
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const send = (cmd, o) => window.ipc && window.ipc.postMessage(JSON.stringify({ cmd, ...o }));
+const el = (tag, props, ...kids) => { const e = document.createElement(tag); for (const k in props || {}) k in e ? e[k] = props[k] : e.setAttribute(k, props[k]); e.append(...kids); return e; };
+const SETS = [["#ff5f6d","#ffc371"],["#00e5ff","#0066ff","#9d4dff"],["#ff2bd6","#7a3cff","#00c8ff"],["#7dff00","#00d9a0","#0077ff"],["#ff0033","#ff7a00","#ffe08a"],["#1fa85a","#b7e36a","#0a5c36"],["#ffffff","#a8ccff","#4d7dff"],["#ff0066","#00e5ff","#ffe600","#7dff00","#9d4dff"]];
+let S = null, tab = null, brush = "#ff7a2f", pts = [], stepX = 8, stepY = 8, frame = null, thumbs = {};
+
+const SIDE = "Side Monitors";
+const HOW_MANY = { solid: [1, 1], candle: [1, 1], cinema: [1, 1], heart: [1, 1], drift: [2, 2] }; // fewest and most colors, otherwise 1 to 8
+const UNIT = { "temp.green": " °C", "temp.red": " °C", "load.cgreen": " °C", "load.cred": " °C", "load.ggreen": " °C", "load.gred": " °C", "timer.minutes": " min" };
+const PAIRS = { "temp.green": "red", "temp.red": "green", "load.cgreen": "cred", "load.cred": "cgreen", "load.ggreen": "gred", "load.gred": "ggreen" };
+let push = 0;
+// The gauges: 0 CPU usage, 1 its temperature, 2 both, 3 to 5 the same for the GPU, 6 memory, 7 VRAM.
+const gauge = k => val(mode("load"), mode("load").params.find(p => p.key === k));
+const shown = (m, p) => m.id !== "load" || !/^[cg](green|red)$/.test(p.key) || [gauge("left"), gauge("right")].some(x => (p.key[0] === "c" ? [1, 2] : [4, 5]).includes(x));
+function drawDeg() {
+  const d = $("#deg"), s = S.strip || {}, deg = t => t == null ? "…" : Math.round(t) + " °C", pc = v => v == null ? "…" : Math.round(v) + "%";
+  if (!d) return;
+  if (S.cfg.mode === "temp") { d.textContent = s.temp == null ? "Reading the temperature…" : "Your CPU is at " + deg(s.temp); return; }
+  const say = k => { const [cpu, mem] = s.load || [], g = s.gpu, gp = g ? g.busy * 100 : null, gt = g ? g.temp : null;
+    return ["CPU " + pc(cpu), "CPU " + deg(s.temp), `CPU ${pc(cpu)}, ${deg(s.temp)}`, "GPU " + pc(gp), "GPU " + deg(gt), `GPU ${pc(gp)}, ${deg(gt)}`, "Memory " + pc(mem), g && g.gb != null ? `VRAM ${g.gb.toFixed(1)} GB, ${pc(g.vram * 100)}` : "VRAM …"][gauge(k)]; };
+  d.replaceChildren(el("span", {}, el("small", {}, "Left"), say("left")), el("span", {}, el("small", {}, "Right"), say("right")));
+}
+const mode = id => S.modes.find(m => m.id === id);
+const mcfg = id => (S.cfg.modes[id] ||= { vals: {}, colors: [] });
+const val = (m, p) => mcfg(m.id).vals[p.key] ?? p.def;
+const colors = m => mcfg(m.id).colors.length ? mcfg(m.id).colors : m.colors;
+
+/* ---- controls */
+function range(min, max, v, show, on) {
+  const out = el("output", {}, show(v));
+  const i = el("input", { type: "range", min, max, step: 1, value: v });
+  const fill = () => i.style.setProperty("--v", (i.value - min) / (max - min) * 100 + "%");
+  i.oninput = () => { fill(); out.textContent = show(+i.value); on(+i.value); };
+  fill();
+  return [i, out];
+}
+function slider(label, min, max, v, show, on) {
+  const [i, out] = range(min, max, v, show, on);
+  i.setAttribute("aria-label", label);
+  return el("div", { className: "row" }, el("div", { className: "top" }, el("span", {}, label), out), i);
+}
+function flip(label, v, on, small) {
+  const i = el("input", { type: "checkbox", checked: v });
+  i.onchange = () => on(i.checked);
+  const t = el("span", {}, label);
+  if (small) t.append(el("small", {}, small));
+  return el("label", { className: "flip" }, t, i);
+}
+function button(text, on, cls = "btn") { return el("button", { className: cls, onclick: on }, text); }
+
+/* ---- mode list */
+function drawTabs() {
+  const groups = [...new Set(S.modes.map(m => m.group))];
+  const all = ["Favorites", ...groups];
+  tab ??= S.cfg.favs.length ? "Favorites" : mode(S.cfg.mode).group;
+  $("#tabs").replaceChildren(...all.map(g => el("button", { role: "tab", "aria-selected": g === tab, onclick: () => { tab = g; drawTabs(); drawGrid(); drawSide(); $("#grid").scrollTop = 0; } }, g)));
+}
+
+/* ---- pages */
+let view = "home", lightTab = null;
+function go(v, quiet) {
+  if (view === "light" && tab !== SIDE) lightTab = tab;
+  view = v; document.body.dataset.view = v;
+  if (v !== "light" || !quiet) { document.body.classList.remove("set"); $("#gear").setAttribute("aria-pressed", false); }
+  for (const b of document.querySelectorAll("#top .go")) b.dataset.go === v ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
+  send("view", { v });
+  if (!S) return;
+  tab = v === "side" ? SIDE : lightTab;
+  if (v === "light" || v === "side") { drawTabs(); drawGrid(); drawSide(); place(); drawTop(); }
+  if (v === "frost") { drawShelves(); drawItems(); drawKnobs(); }
+  if (v === "home") drawHome();
+}
+for (const b of document.querySelectorAll("[data-go]")) b.addEventListener("click", () => go(b.dataset.go));
+
+/* ---- home */
+function drawHome() {
+  const say = (id, good, text) => { const e = $(id); e.firstElementChild.className = "dot " + (good === null ? "" : good ? "ok" : "bad"); e.lastElementChild.textContent = text; };
+  const st = S.strip || {}, c = S.cfg;
+  say("#hs1", !c.on ? null : st.connected && !st.other, !c.on ? "Off" : st.other ? "SyncLight has the light" : st.connected ? mode(c.mode).name : "Light not found");
+  say("#hs2", c.side.when === "off" && !st.side ? null : true, st.side ? "Glowing now" : c.side.when === "off" ? "Off" : "Ready for the next full-screen game");
+  const k = coolWords(); say("#hs3", k[0], k[1]);
+  const ds = S.displays, box = $("#homedesk"), l = Math.min(...ds.map(d => d.x)), t = Math.min(...ds.map(d => d.y)), r = Math.max(...ds.map(d => d.x + d.w)), b = Math.max(...ds.map(d => d.y + d.h));
+  const see = box.parentElement, z = Math.min(see.clientWidth * .82 / (r - l), see.clientHeight * .78 / (b - t));
+  box.style.width = (r - l) * z + "px"; box.style.height = (b - t) * z + "px"; maps = {};
+  box.replaceChildren(...ds.map(d => { const cv = el("canvas", { width: 1, height: 1 }); maps[d.name] = cv; Object.assign(cv.style, { left: (d.x - l) * z + 2 + "px", top: (d.y - t) * z + 2 + "px", width: d.w * z - 4 + "px", height: d.h * z - 4 + "px" }); return cv; }));
+}
+function drawHomeGlow() {
+  const cv = $("#homeglow"), W = cv.clientWidth, H = cv.clientHeight; if (!W || !frame) return;
+  if (cv.width !== W >> 1) { cv.width = W >> 1; cv.height = H >> 1; }
+  const g = cv.getContext("2d"), m = $(".tile .mon"), w = m.offsetWidth, h = m.offsetHeight, x0 = (W - w) / 2, y0 = (H - h) / 2, c = S.cfg;
+  g.setTransform(.5, 0, 0, .5, 0, 0); g.clearRect(0, 0, W, H);
+  const n = c.left + c.top + c.right + c.bottom, dab = (i, x, y, a, b) => { g.fillStyle = `rgb(${frame[i * 3]},${frame[i * 3 + 1]},${frame[i * 3 + 2]})`; g.fillRect(x - a / 2, y - b / 2, a, b); };
+  if (frame.length < n * 3) return;
+  let i = 0; const t = 54;
+  for (let k = 0; k < c.left; k++, i++) dab(i, x0 - 4, y0 + h * (1 - (k + .5) / c.left), t, h / c.left + 1);
+  for (let k = 0; k < c.top; k++, i++) dab(i, x0 + w * (k + .5) / c.top, y0 - 4, w / c.top + 1, t);
+  for (let k = 0; k < c.right; k++, i++) dab(i, x0 + w + 4, y0 + h * (k + .5) / c.right, t, h / c.right + 1);
+  for (let k = 0; k < c.bottom; k++, i++) dab(i, x0 + w * (1 - (k + .5) / c.bottom), y0 + h + 4, w / c.bottom + 1, t);
+}
+
+/* ---- IVY Frost */
+const F = () => S.cfg.frost, O = () => F().overlay;
+const frostSave = () => send("frost", { v: F() });
+const look = () => (F().looks[F().item] = { zoom: 1, x: 0, y: 0, turn: 0, mirror: false, flip: false, ends: "auto", speed: 1, ...F().looks[F().item] });
+const entry = id => S.library.find(e => e.id === id);
+const url = (what, id) => "http://ivy.localhost/" + what + "/" + encodeURIComponent(id);
+const WHAT = [["cpu_temp", "CPU temperature"], ["cpu", "CPU usage"], ["cpu_mhz", "CPU speed"], ["gpu_temp", "GPU temperature"], ["gpu", "GPU usage"], ["gpu_mhz", "GPU speed"], ["vram", "VRAM in use"], ["vram_gb", "VRAM in GB"], ["mem", "Memory in use"], ["mem_gb", "Memory in GB"], ["time", "Time"], ["time12", "Time, 12 hours"], ["date", "Date"], ["weekday", "Weekday"], ["text", "Your own text"]];
+let shelf = null, knob = "pic", picked = -1;
+const starIcon = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.500 9.700l5.900-.8z"/></svg>';
+
+function coolWords() {
+  const c = S.cool || {};
+  if (!F().on) return [null, "Off"];
+  if (c.trcc) return [false, "TRCC has the cooler"];
+  if (c.on) return [true, (entry(F().item) || {}).name || "Playing"];
+  return [false, c.error === "missing" ? "Cooler not found" : c.error ? "Cannot reach the cooler" : "Connecting…"];
+}
+function drawCool() {
+  const c = S.cool || {}, e = entry(F().item), k = coolWords();
+  $("#coolname").textContent = e ? e.name : "Nothing chosen";
+  $("#coolstate").firstElementChild.className = "dot " + (k[0] === null ? "" : k[0] ? "ok" : "bad");
+  $("#coolstate").lastElementChild.textContent = k[0] ? "On your cooler now" : k[1];
+  const n = $("#coolnote"), say = c.trcc && F().on ? ["TRCC is open and holds the cooler.", "Close TRCC", () => send("close_trcc")]
+    : c.error === "missing" && F().on ? ["Check the cooler's USB plug inside the PC. It connects by itself."] : c.error && F().on && !c.on ? [c.error + " If TRCC is still open, quit it from its tray icon."] : c.note ? [c.note] : null;
+  n.classList.toggle("show", !!say);
+  if (say) { n.replaceChildren(say[0]); if (say[1]) n.append(el("br"), button(say[1], say[2], "btn main")); }
+  if (view === "home") drawHome();
+}
+function drawCoolKnobs() {
+  const f = F();
+  $("#coolknobs").replaceChildren(
+    flip("Show it on the cooler", f.on, v => { f.on = v; frostSave(); drawCool(); }),
+    slider("Brightness", 5, 100, Math.round(f.brightness), v => v + "%", v => { f.brightness = v; frostSave(); }),
+    el("div", { className: "row" }, el("div", { className: "top" }, el("span", {}, "Turn the whole screen"), el("output", {}, f.mount * 90 + "°")),
+      el("div", { className: "pair" }, button("↺ Left", () => { f.mount = (f.mount + 3) % 4; frostSave(); drawCoolKnobs(); }), button("↻ Right", () => { f.mount = (f.mount + 1) % 4; frostSave(); drawCoolKnobs(); }))),
+    el("p", { className: "hint" }, "Use this if the picture sits sideways on the cooler. This preview always stays upright."));
+}
+function drawShelves() {
+  const groups = [...new Set(S.library.map(e => e.group))], order = ["Favorites", "My Files", "Claude", "IVY Loops", ...groups.filter(g => !["My Files", "Claude", "IVY Loops"].includes(g))];
+  if (S.frames.length) order.push("Frames");
+  shelf = order.includes(shelf) ? shelf : (entry(F().item) || {}).group || "IVY Loops";
+  $("#shelves").replaceChildren(...order.map(g => el("button", { role: "tab", "aria-selected": g === shelf, onclick: () => { shelf = g; drawShelves(); drawItems(); $("#items").scrollTop = 0; } }, g)));
+}
+function drawItems() {
+  const f = F(), box = $("#items"), kids = [];
+  if (shelf === "Frames") {
+    kids.push(el("p", { className: "empty", style: "padding:0 0 4px" }, "TRCC's frames with their own numbers. They lie over whatever is playing."));
+    const none = el("button", { className: "pick", onclick: () => { O().frame = ""; O().items = structuredClone(S.presets[0].items); O().preset = S.presets[0].id; frostSave(); drawItems(); drawKnobs(); } }, el("span", { className: "sq", style: "display:grid;place-items:center" }, el("span", { style: "position:static;width:auto;height:auto;color:var(--soft)" }, "None")), el("span", { className: "name" }, "No frame"));
+    kids.push(el("div", { className: "pic1" + (O().frame ? "" : " sel") }, none));
+    for (const id of S.frames) kids.push(el("div", { className: "pic1" + (O().frame === id ? " sel" : "") }, el("button", { className: "pick", onclick: () => { knob = "over"; picked = -1; send("frost_frame", { id }); } }, el("span", { className: "sq" }, el("img", { src: url("thumb", "frame:" + id), loading: "lazy", alt: "" })), el("span", { className: "name" }, "Frame " + id.replace(/^0+(?=\d)/, "")))));
+    return box.replaceChildren(...kids);
+  }
+  const list = shelf === "Favorites" ? f.favs.map(entry).filter(Boolean) : S.library.filter(e => e.group === shelf);
+  if (shelf === "My Files") {
+    const b = (S.cool || {}).busy;
+    const a = el("button", { className: "adder", id: "adder", onclick: () => send("frost_add") }, el("b", {}, b ? "Adding " + b[0] : "Add pictures, GIFs or videos"), b ? "This can take a moment for long videos." : "Click to choose, or drop files anywhere in this window. PNG, JPG, GIF, WebP, BMP, MP4, MOV, MKV, AVI and more.");
+    if (b) a.append(el("div", { className: "progress" }, el("i", { style: `width:${Math.max(4, b[1] * 100)}%` })));
+    kids.push(a);
+    for (const w of (S.cool || {}).wrong || []) kids.push(el("p", { className: "wrong" }, w));
+  }
+  for (const e of list) {
+    const img = el("img", { src: url("thumb", e.id), loading: "lazy", alt: "" }), sq = el("span", { className: "sq" }, img), fav = f.favs.includes(e.id);
+    const star = el("button", { className: "star", "aria-pressed": fav, title: fav ? "Remove from favorites" : "Add to favorites", "aria-label": "Favorite: " + e.name });
+    star.innerHTML = starIcon; star.onclick = () => { f.favs = fav ? f.favs.filter(i => i !== e.id) : [...f.favs, e.id]; frostSave(); drawItems(); };
+    const card = el("div", { className: "pic1" + (e.id === f.item ? " sel" : "") }, el("button", { className: "pick", title: e.name, onclick: () => { f.item = e.id; f.on = true; frostSave(); drawItems(); drawKnobs(); drawCool(); drawCoolKnobs(); } }, sq, el("span", { className: "name" }, e.name)), star);
+    if (!e.still) {
+      // Moves while the pointer is on it.
+      card.onpointerenter = () => { const v = el("video", { src: url("play", e.id), muted: true, loop: true, autoplay: true, playsInline: true }); sq.append(v); };
+      card.onpointerleave = () => sq.querySelector("video")?.remove();
+    }
+    if (e.group === "My Files") card.append(el("button", { className: "del", title: "Remove from the library. Your original file stays.", "aria-label": "Remove " + e.name, onclick: () => send("frost_remove", { id: e.id }) }, "×"));
+    kids.push(card);
+  }
+  if (!list.length && shelf === "Favorites") kids.push(el("p", { className: "empty" }, "Nothing here yet. Point at any picture and press its star."));
+  box.replaceChildren(...kids);
+}
+function drawKnobs() {
+  drawCoolKnobs(); drawCool();
+  const f = F(), l = look(), o = O(), e = entry(f.item) || {}, kids = [], pc = v => v + "%";
+  kids.push(el("div", { className: "two", role: "tablist" }, ...[["pic", "Picture"], ["over", "Overlay"]].map(([k, n]) => el("button", { role: "tab", "aria-selected": knob === k, onclick: () => { knob = k; drawKnobs(); } }, n))));
+  const chips = (list, now, on) => el("div", { className: "chips" }, ...list.map(([k, n, t]) => el("button", { "aria-pressed": k === now, title: t || "", onclick: () => on(k) }, n)));
+  const color = (label, key) => { const i = el("input", { type: "color", value: o[key], "aria-label": label }); i.oninput = () => { o[key] = i.value; frostSave(); }; return el("label", {}, el("div", { className: "sw" }, i), label); };
+  if (knob === "pic") {
+    const save = () => { frostSave(); };
+    if (!e.still) kids.push(el("h3", { style: "margin-top:4px" }, "Where the loop starts over"), chips([["auto", "Automatic", "Blends only if there would be a jump"], ["blend", "Blend", "The end melts into the beginning"], ["back", "There and back", "Forwards, then backwards"], ["plain", "Hard cut", "Exactly as in the file"]], l.ends, k => { l.ends = k; save(); drawKnobs(); }),
+      slider("Speed", 25, 300, Math.round(l.speed * 100), pc, v => { l.speed = v / 100; save(); }));
+    kids.push(slider("Zoom", 50, 400, Math.round(l.zoom * 100), pc, v => { l.zoom = v / 100; save(); }),
+      el("div", { className: "pair", style: "margin:14px 0" }, button("↻ Turn", () => { l.turn = (l.turn + 1) % 4; save(); }), button("Center", () => { l.x = l.y = 0; l.zoom = 1; save(); drawKnobs(); })),
+      flip("Mirror left and right", l.mirror, v => { l.mirror = v; save(); }), flip("Mirror top and bottom", l.flip, v => { l.flip = v; save(); }),
+      el("p", { className: "hint" }, "Drag the picture on the left to move it, turn the mouse wheel to zoom."),
+      el("h3", {}, "Colors, for everything"), slider("Color shift", -180, 180, Math.round(f.hue), v => v + "°", v => { f.hue = v; save(); }), slider("Saturation", 0, 200, Math.round(f.sat), pc, v => { f.sat = v; save(); }),
+      el("h3", {}, "Change by itself"), slider("Next one after", 0, 60, Math.round(f.shuffle), v => v ? v + " min" : "never", v => { f.shuffle = v; save(); }), el("p", { className: "hint", style: "margin-top:0" }, f.favs.length > 1 ? "Goes through your favorites." : "Goes through this category. With two or more favorites it uses those."));
+  } else {
+    kids.push(flip("Show the overlay", o.on, v => { o.on = v; frostSave(); drawKnobs(); }));
+    const all = el("div", { className: o.on ? "" : "off3" }), add = (...x) => all.append(...x);
+    if (!(S.cool || {}).heat && o.items.some(i => i.what === "cpu_temp")) add(el("div", { className: "allow" }, el("p", {}, "Only administrators may read the CPU temperature. Allow it once, and a small helper reads it."), button("Allow", () => send("heat", { v: true }), "btn main")));
+    add(el("h3", { style: "margin-top:8px" }, "Layout"), chips(S.presets.map(p => [p.id, p.name]), o.frame ? "" : o.preset, k => { o.items = structuredClone(S.presets.find(p => p.id === k).items); o.preset = k; o.frame = ""; picked = -1; frostSave(); drawKnobs(); }),
+      el("p", { className: "hint", style: "margin-top:4px" }, "Or pick one of TRCC's 120 frames under Frames."),
+      el("div", { className: "sides", style: "margin-top:14px" }, color("CPU", "cpu"), color("GPU", "gpu"), color("Text", "text")),
+      slider("Darken the picture", 0, 100, Math.round(o.dim), pc, v => { o.dim = v; frostSave(); }),
+      el("h3", {}, "Font"), chips(S.fonts, o.font, k => { o.font = k; frostSave(); drawKnobs(); }),
+      flip("Shadow behind the text", o.shadow, v => { o.shadow = v; frostSave(); }), flip("Turn red when hot", o.heat, v => { o.heat = v; frostSave(); }, "Temperatures from about 75 °C up."),
+      el("h3", {}, "Parts"), el("p", { className: "hint", style: "margin:2px 0 6px" }, "Click a part here or on the cooler, then drag it where you want it."));
+    const name = i => i.what === "text" ? "“" + (i.text || "…") + "”" : WHAT.find(w => w[0] === i.what)?.[1] || i.what;
+    add(chips(o.items.map((i, k) => [k, name(i) + (i.style === "text" ? "" : i.style === "ring" ? " ring" : " bar")]), picked, k => { picked = picked === k ? -1 : k; drawKnobs(); }));
+    add(button("+ Add a part", () => { o.items.push({ what: "cpu", style: "text", x: 160, y: 160, size: 40, color: "text", unit: true, text: "", bold: true, thick: 10, form: 3 }); picked = o.items.length - 1; frostSave(); drawKnobs(); }));
+    const i = o.items[picked];
+    if (i) {
+      const save = () => { o.preset = ""; frostSave(); };
+      const sel = el("select", {}, ...WHAT.map(([k, n]) => el("option", { value: k, selected: k === i.what }, n))); sel.onchange = () => { i.what = sel.value; save(); drawKnobs(); };
+      add(el("h3", {}, "Selected part"), el("label", { className: "field" }, "Shows", sel));
+      if (i.what === "text") { const t = el("input", { type: "text", value: i.text, maxLength: 24, style: "width:100%;margin:2px 0 10px;background:var(--bg);border:1px solid #3b3e44;border-radius:8px;padding:7px 9px", "aria-label": "Text" }); t.oninput = () => { i.text = t.value; save(); }; add(t); }
+      const num = !["text", "time", "time12", "date", "weekday"].includes(i.what);
+      if (num) add(chips([["text", "Number"], ["ring", "Ring"], ["bar", "Bar"]], i.style, k => { if (k !== i.style) { i.style = k; i.size = k === "text" ? 40 : k === "ring" ? 60 : 140; } save(); drawKnobs(); }));
+      if (i.what === "date") add(chips([[0, "2026/12/31"], [1, "31/12/2026"], [2, "12/31"], [3, "31/12"]], i.form, k => { i.form = k; save(); drawKnobs(); }));
+      add(slider(i.style === "bar" ? "Length" : "Size", i.style === "text" ? 10 : 16, i.style === "text" ? 200 : i.style === "ring" ? 150 : 310, Math.round(i.size), String, v => { i.size = v; save(); }));
+      if (i.style !== "text") add(slider("Thickness", 2, 40, Math.round(i.thick), String, v => { i.thick = v; save(); }));
+      const own = el("input", { type: "color", value: /^#/.test(i.color) ? i.color : o[i.color] || "#ffffff", "aria-label": "Color of this part" }); own.oninput = () => { i.color = own.value; save(); };
+      add(el("div", { className: "sides" }, el("label", {}, el("div", { className: "sw" }, own), "Color")));
+      if (num && i.style === "text") add(flip("Show the unit", i.unit, v => { i.unit = v; save(); }));
+      add(button("Remove this part", () => { o.items.splice(picked, 1); picked = -1; save(); drawKnobs(); }));
+    }
+    kids.push(all);
+  }
+  const box = $("#knobs"), y = box.scrollTop; box.replaceChildren(...kids); box.scrollTop = y;
+}
+{ // Dragging on the cooler: a part of the overlay if one is there, otherwise the picture.
+  const pic = $("#coolpic"); let hold = null;
+  const spot = e => { const r = pic.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * 320, (e.clientY - r.top) / r.height * 320]; };
+  const hit = ([x, y]) => { if (!S || !O().on || knob !== "over") return -1; let best = -1, bd = 1e9;
+    O().items.forEach((i, k) => { let d; if (i.style === "ring") d = Math.abs(Math.hypot(x - i.x, y - i.y) - i.size) - i.thick; else if (i.style === "bar") d = Math.max(Math.abs(x - i.x) - i.size / 2, Math.abs(y - i.y) - i.thick / 2 - 4); else { const len = i.what === "text" ? i.text.length : 3.2; d = Math.max(Math.abs(x - i.x) - i.size * .3 * len, Math.abs(y - i.y) - i.size * .5); } d = Math.max(d, 0) + (k === picked ? -1 : 0); if (d < 9 && d < bd) { bd = d; best = k; } }); return best; };
+  pic.onpointerdown = e => { const p = spot(e), k = hit(p); pic.setPointerCapture(e.pointerId); if (k >= 0) { const i = O().items[k]; hold = { k, dx: i.x - p[0], dy: i.y - p[1] }; if (picked !== k) { picked = k; drawKnobs(); } } else { const l = look(); hold = { k: -1, x: l.x, y: l.y, p }; } };
+  pic.onpointermove = e => { const p = spot(e); if (!hold) { pic.classList.toggle("over", hit(p) >= 0); return; }
+    if (hold.k >= 0) { const i = O().items[hold.k]; let x = p[0] + hold.dx, y = p[1] + hold.dy; if (Math.abs(x - 160) < 5) x = 160; if (Math.abs(y - 160) < 5) y = 160; i.x = Math.round(x); i.y = Math.round(y); O().preset = ""; frostSave(); }
+    else { const l = look(), s = 1.6 / Math.max(l.zoom, .5); const d = (a, b) => Math.max(-1, Math.min(1, a - b / 160 * s)); l.x = d(hold.x, p[0] - hold.p[0]); l.y = d(hold.y, p[1] - hold.p[1]); frostSave(); } };
+  pic.onpointerup = pic.onpointercancel = () => { hold = null; };
+  pic.onwheel = e => { e.preventDefault(); const p = spot(e), k = hit(p), up = e.deltaY < 0 ? 1.06 : 1 / 1.06; if (k >= 0) { const i = O().items[k]; i.size = Math.max(10, Math.min(300, i.size * up)); O().preset = ""; } else { const l = look(); l.zoom = Math.max(.5, Math.min(4, l.zoom * up)); } frostSave(); clearTimeout(push); push = setTimeout(drawKnobs, 250); };
+}
+
+/* ---- the other monitors */
+const side = o => { Object.assign(S.cfg.side, o); send("set", { key: "side", v: S.cfg.side }); };
+let maps = {};
+function mainMonitor() { return S.displays.find(d => d.name === S.cfg.display) || S.displays.find(d => d.primary) || S.displays[0]; }
+function drawDesk() {
+  const main = mainMonitor(), ds = S.displays, box = $("#grid"), c = S.cfg.side; maps = {};
+  const l = Math.min(...ds.map(d => d.x)), t = Math.min(...ds.map(d => d.y)), r = Math.max(...ds.map(d => d.x + d.w)), b = Math.max(...ds.map(d => d.y + d.h));
+  const k = Math.min((box.clientWidth - 60) / (r - l), 290 / (b - t));
+  const map = el("div", { className: "map" });
+  map.style.width = (r - l) * k + "px"; map.style.height = (b - t) * k + "px";
+  for (const d of ds) {
+    const own = d === main, on = !c.skip.includes(d.name);
+    const cv = el("canvas", { width: 1, height: 1 }); maps[d.name] = cv;
+    const text = el("span", {}, own ? "Main" : "Monitor " + (ds.indexOf(d) + 1)); if (!own) text.append(el("small", {}, on ? "Glows" : "Left alone"));
+    const e = el(own ? "div" : "button", { className: "scr" + (own || on ? "" : " off") }, cv, text);
+    if (!own) { e.setAttribute("aria-pressed", on); e.onclick = () => { side({ skip: on ? [...c.skip, d.name] : c.skip.filter(n => n !== d.name) }); drawDesk(); }; }
+    Object.assign(e.style, { left: (d.x - l) * k + 2 + "px", top: (d.y - t) * k + 2 + "px", width: d.w * k - 4 + "px", height: d.h * k - 4 + "px" });
+    map.append(e);
+  }
+  const st = S.strip || {};
+  const now = ds.length < 2 ? "There is only one monitor right now. Plug in another one and it shows up here."
+    : st.side ? "On right now." : c.when === "off" ? "Off. Your other monitors stay as they are." : st.away ? "Cleared. Comes back with the next game or the shortcut."
+    : c.when === "auto" ? "Waiting for a full-screen game or video on the main monitor." : "On.";
+  box.replaceChildren(el("div", { id: "desk" }, el("p", {}, "Your other monitors carry on the colors of the main one, so a game is not framed by black screens. Click a monitor to leave it alone."), map, el("p", { style: "text-align:center;margin:auto" }, now)));
+  send("thumbs", { ids: [] });
+}
+function drawDeskSide() {
+  const c = S.cfg.side, pc = v => Math.round(v) + "%";
+  const one = (key, list, on) => el("div", { className: "pickone", role: "radiogroup" }, ...list.map(([k, name, about]) => {
+    const b = el("button", { role: "radio", "aria-checked": c[key] === k, onclick: () => { c[key] = k; on(k); drawSide(); drawDesk(); } }, name); b.append(el("small", {}, about)); return b; }));
+  const s = (label, key) => slider(label, 0, 100, Math.round(c[key]), pc, v => side({ [key]: v }));
+  const kids = [el("div", { className: "head" }, el("h2", {}, "When"), button("Reset", () => { side({ style: "flow", skip: [], brightness: 70, vivid: 40, smooth: 45, spread: 60 }); drawSide(); drawDesk(); }, "quiet")),
+    one("when", [["off", "Off", "Nothing happens."], ["auto", "With full-screen games", "Comes and goes by itself. Videos count too."], ["on", "Always", "Covers the other monitors until you turn it off."]], v => send("side_when", { v })),
+    el("h2", {}, "Colors"),
+    one("style", [["flow", "Flow out of the game", "Each side continues what is next to it."], ["strip", "Same as the light strip", "Follows any light mode, even Aurora or Fire."], ["picture", "Blurred picture", "A soft copy of the whole main screen."], ["one", "One color", "The average of the main screen."]], v => side({ style: v })),
+    s("Brightness", "brightness")];
+  if (c.style !== "strip") kids.push(s("Vividness", "vivid"));
+  kids.push(s("Smoothness", "smooth"));
+  if (c.style !== "one") kids.push(s(c.style === "picture" ? "Blur" : "How far it spreads", "spread"));
+  const nice = k => k.split("+").join(" + ");
+  const key = el("button", { className: "btn", id: "sidekey" }, nice(c.key));
+  key.onclick = () => {
+    key.textContent = "Press the keys…"; send("side_key", { v: "" });
+    const done = k => { removeEventListener("keydown", press, true); key.onblur = null; if (k) c.key = k; key.textContent = nice(c.key); send("side_key", { v: c.key }); };
+    const press = e => {
+      e.preventDefault(); e.stopPropagation();
+      if (e.code === "Escape") return done();
+      const name = e.code.replace(/^(Key|Digit|Arrow)/, "");
+      if (!/^([A-Z0-9]|F\d+|Space|PageUp|PageDown|End|Home|Left|Up|Right|Down|Insert|Delete)$/.test(name)) return;
+      if (!(e.ctrlKey || e.altKey || e.metaKey) && !/^F\d+$/.test(name)) { key.textContent = "Add Ctrl or Alt…"; return; }
+      done([e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Win", name].filter(Boolean).join("+"));
+    };
+    addEventListener("keydown", press, true); key.onblur = () => done();
+  };
+  kids.push(el("div", { className: "flip", style: "cursor:default" }, el("span", {}, "Shortcut", el("small", { id: "keynote" }, "Turns the glow on and off at any time.")), key));
+  kids.push(el("p", { className: "hint" }, "Double-click a glowing monitor to clear it."));
+  $("#side").replaceChildren(...kids);
+  keyNote();
+}
+function keyNote() { const n = $("#keynote"); if (n) n.textContent = S.strip && S.strip.key_ok === false ? "Another program already uses this one. Click to pick another." : "Turns the glow on and off at any time."; }
+function drawGrid() {
+  if (tab === SIDE) return drawDesk();
+  const list = tab === "Favorites" ? S.cfg.favs.map(mode).filter(Boolean) : S.modes.filter(m => m.group === tab);
+  thumbs = {};
+  $("#grid").replaceChildren(...list.map(m => {
+    const cv = el("canvas", { width: 158, height: 82 });
+    thumbs[m.id] = cv;
+    const fav = S.cfg.favs.includes(m.id);
+    const star = el("button", { className: "star", title: fav ? "Remove from favorites" : "Add to favorites", "aria-pressed": fav, "aria-label": "Favorite: " + m.name });
+    star.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.500 9.700l5.900-.8z"/></svg>';
+    star.onclick = () => { S.cfg.favs = fav ? S.cfg.favs.filter(f => f !== m.id) : [...S.cfg.favs, m.id]; send("favs", { list: S.cfg.favs }); drawGrid(); };
+    return el("div", { className: "card" + (m.id === S.cfg.mode ? " sel" : "") },
+      el("button", { className: "pick", title: m.about, "aria-pressed": m.id === S.cfg.mode, onclick: () => choose(m.id) },
+        el("span", { className: "pic", style: "display:block" }, cv), el("span", { className: "name" }, m.name)), star);
+  }));
+  if (!list.length) $("#grid").append(el("p", { className: "empty" }, "Nothing here yet. Point at any mode and press its star to keep it here. The tray icon lists your favorites too."));
+  for (const m of list) if (m.group === "Original") plain(thumbs[m.id]);
+  send("thumbs", { ids: list.map(m => m.id) });
+}
+function plain(cv) { // the controller does not tell us what it shows
+  const px = []; for (let i = 0; i < 36; i++) px.push(70, 74, 84);
+  drawThumb(cv, px);
+}
+function choose(id) {
+  const same = id === S.cfg.mode;
+  S.cfg.mode = id; S.cfg.on = true;
+  send("mode", { id });
+  document.body.classList.remove("set"); $("#gear").setAttribute("aria-pressed", false);
+  if (!same) { drawGrid(); drawSide(); }
+  drawTop();
+}
+
+/* ---- settings of the current mode */
+function drawSide() {
+  if (tab === SIDE) return drawDeskSide();
+  const m = mode(S.cfg.mode), panel = $("#side"), kids = [];
+  const put = (key, v) => { mcfg(m.id).vals[key] = v; send("val", { id: m.id, key, v }); };
+  const head = el("div", { className: "head" }, el("h2", {}, m.name));
+  if (m.params.length || m.colors.length) head.append(button("Reset", () => { S.cfg.modes[m.id] = { vals: {}, colors: [] }; send("reset", { id: m.id }); drawSide(); }, "quiet"));
+  kids.push(head);
+  if (m.id === "load") {
+    // Two colors alone are the two sides, three or four an older cool-to-hot list, five are both.
+    const set = colors(m), list = set.length > 4 ? [...set] : set.length > 2 ? [...m.colors.slice(0, 2), ...set, ...m.colors.slice(2 + set.length)] : [...set, ...m.colors.slice(set.length)];
+    const dot = (i, label) => {
+      const inp = el("input", { type: "color", value: list[i], "aria-label": label });
+      inp.oninput = () => { list[i] = inp.value; mcfg(m.id).colors = [...list]; send("colors", { id: m.id, list }); };
+      return el("div", { className: "sw" }, inp);
+    };
+    const by = k => val(m, m.params.find(p => p.key === "heat")) > .5 || [2, 5].includes(gauge(k));
+    const row = el("div", { className: "sides" });
+    if (!by("left")) row.append(el("label", {}, dot(0, "Color of the left side"), "Left color"));
+    if (!by("right")) row.append(el("label", {}, dot(1, "Color of the right side"), "Right color"));
+    if (row.children.length) kids.push(row);
+    if (by("left") || by("right")) kids.push(el("div", { className: "sides" }, el("label", {}, dot(2, "Cool"), dot(3, "Warm"), dot(4, "Hot"), "Cool to hot")));
+  } else if (m.colors.length) {
+    const wrap = el("div"), [min, max] = HOW_MANY[m.id] || [1, 8];
+    const draw = () => {
+      const list = [...colors(m)];
+      const save = redraw => { mcfg(m.id).colors = [...list]; send("colors", { id: m.id, list }); if (redraw) draw(); };
+      const row = el("div", { className: "colors" }, ...list.map((c, i) => {
+        const inp = el("input", { type: "color", value: c, "aria-label": "Color " + (i + 1) });
+        inp.oninput = () => { list[i] = inp.value; save(); };
+        const sw = el("div", { className: "sw" }, inp);
+        if (list.length > min) sw.append(el("button", { title: "Remove", "aria-label": "Remove color " + (i + 1), onclick: () => { list.splice(i, 1); save(true); } }, "×"));
+        return sw;
+      }));
+      if (list.length < max) row.append(el("button", { className: "add", title: "Add a color", "aria-label": "Add a color", onclick: () => { list.push(list[list.length - 1]); save(true); } }, "+"));
+      wrap.replaceChildren(row);
+      if (max > 1) wrap.append(el("div", { className: "sets" }, ...SETS.map(s => el("button", { title: "Use these colors", "aria-label": "Use colors " + s.join(", "), style: `background:linear-gradient(90deg,${s.join(",")})`, onclick: () => { list.splice(0, 99, ...(max === 2 ? [s[0], s[s.length - 1]] : s)); save(true); } }))));
+    };
+    draw();
+    kids.push(wrap);
+  }
+  if (m.id === "paint") {
+    const inp = el("input", { type: "color", value: brush, "aria-label": "Brush color" });
+    inp.oninput = () => brush = inp.value;
+    const all = c => { S.cfg.paint = pts.map(() => c); send("paint", { list: S.cfg.paint.map((c, i) => [i, c]) }); };
+    kids.push(el("div", { className: "colors" }, el("div", { className: "sw" }, inp), button("Fill all", () => all(brush)), button("Clear", () => all("#000000"))),
+      el("p", { className: "hint" }, "Pick a color, then drag along the edge of the monitor above. Black turns a lamp off."));
+  }
+  for (const p of m.params) {
+    const v = val(m, p);
+    if (!shown(m, p)) continue;
+    if (p.kind === "choice") {
+      const s = el("select", {}, ...p.list.map((t, i) => el("option", { value: i, selected: i === v }, t)));
+      s.onchange = () => { put(p.key, +s.value); drawSide(); };
+      kids.push(el("label", { className: "field" }, p.label, s));
+      continue;
+    }
+    if (p.kind === "toggle") kids.push(flip(p.label, v > .5, on => { put(p.key, on ? 1 : 0); if (p.key === "heat") drawSide(); }));
+    else kids.push(slider(p.label, p.min, p.max, v, x => p.kind === "range" ? x + (UNIT[m.id + "." + p.key] || "") : x + "%", x => {
+      put(p.key, x);
+      // Red has to stay above green, so one pushes the other along.
+      const pair = PAIRS[m.id + "." + p.key];
+      if (pair) {
+        const other = m.params.find(q => q.key === pair), o = val(m, other), w = p.key.endsWith("green") ? Math.max(o, x + 5) : Math.min(o, x - 5);
+        if (w !== o) { put(other.key, Math.max(other.min, Math.min(other.max, w))); clearTimeout(push); push = setTimeout(drawSide, 400); }
+      }
+    }));
+  }
+  if (m.id === "load") kids.splice(1, 0, el("p", { id: "deg" }));
+  if (m.id === "load") setTimeout(drawDeg);
+  if (m.id === "temp" || m.id === "load" && [1, 2].some(x => gauge("left") === x || gauge("right") === x)) {
+    const st = S.strip || {};
+    if (st.heat) {
+      if (m.id === "temp") kids.splice(1, 0, el("p", { id: "deg" }));
+      kids.push(button("Stop reading the temperature", () => send("heat", { v: false }), "quiet"));
+    } else kids.splice(1, 0, el("div", { className: "allow" }, el("p", {}, "Only administrators may read the temperature. Allow it once, and a small helper reads it whenever this mode is on. It does nothing else."), button("Allow", () => send("heat", { v: true }), "btn main")));
+    setTimeout(drawDeg);
+  }
+  if (m.id === "timer") kids.push(button("Start again", () => send("again"), "btn main"));
+  if (m.needs & 2) kids.push(el("p", { className: "hint" }, "Listens to the sound your PC plays, not to your microphone."));
+  if (m.id === "police" || m.id === "storm" || m.id === "dance") kids.push(el("p", { className: "hint" }, "This mode flashes. “Soften flashes” in the settings makes it calmer."));
+  if (m.group === "Original") kids.push(el("p", { className: "hint" }, "The light plays this by itself, so the picture above cannot show it."));
+  if (m.id === "solid" || m.group === "Screen" && !m.colors.length || kids.length > 1) { /* always something to set */ }
+  panel.replaceChildren(...kids);
+}
+
+/* ---- settings of the program */
+function drawSettings() {
+  const c = S.cfg, set = (key, v) => { c[key] = v; send("set", { key, v }); if (["left", "top", "right", "bottom"].includes(key)) place(); };
+  const num = (key, label) => { const i = el("input", { type: "number", min: 0, max: 120, value: c[key] }); i.onchange = () => { i.value = Math.max(0, Math.min(120, i.value | 0)); set(key, +i.value); }; return el("label", {}, label, i); };
+  const pick = (label, opts, v, on) => { const s = el("select", {}, ...opts.map(([k, t]) => el("option", { value: k, selected: k === v }, t))); s.onchange = () => on(s.value); return el("label", { className: "field" }, label, s); };
+  const pc = v => Math.round(v) + "%";
+  const cal = (i, label) => slider(label, 0, 100, Math.round(c.cal[i] * 100), pc, v => { c.cal[i] = v / 100; send("set", { key: "cal", v: c.cal }); });
+  const fits = c.left + c.top + c.right + c.bottom;
+  const lamps = S.strip && S.strip.lamps;
+  $("#settings").replaceChildren(el("div", { className: "cols" },
+    el("section", {}, el("h2", {}, "Start"),
+      flip("Start with Windows", S.auto, v => { S.auto = v; send("auto", { v }); }, "Opens quietly in the tray."),
+      flip("Keep SyncLight from starting", !S.theirs, v => { S.theirs = !v; send("theirs", { v }); }, "Two programs cannot share the light."),
+      flip("Lights off when the PC is locked", c.lock_off, v => set("lock_off", v)),
+      flip("Keyboard shortcuts", c.hotkeys, v => set("hotkeys", v), "Ctrl + Alt + Shift with L (on or off), N (next favorite), ↑ and ↓ (brightness).")),
+    el("section", {}, el("h2", {}, "Picture"),
+      slider("Contrast", 0, 100, Math.round(c.depth), pc, v => set("depth", v)),
+      flip("Soften flashes", c.gentle, v => set("gentle", v), "For lightning, police lights and strong beats."),
+      flip("Save USB power", c.limit, v => set("limit", v), "Dims bright whites. Turn on if the light flickers or drops out.")),
+    el("section", {}, el("h2", {}, "White balance"), el("p", { className: "hint", style: "margin-top:2px" }, "If white looks yellow, lower red and green a little."), cal(0, "Red"), cal(1, "Green"), cal(2, "Blue")),
+    el("section", {}, el("h2", {}, "Your strip"),
+      el("p", { className: "hint", style: "margin-top:2px" }, lamps ? `The light reports ${lamps} lamps. Set here: ${fits}.` : "Lamps on each side, seen from the front."),
+      el("div", { className: "nums" }, num("left", "Left"), num("top", "Top"), num("right", "Right"), num("bottom", "Bottom")),
+      pick("First lamp", [["right", "Bottom right"], ["left", "Bottom left"]], c.reverse ? "right" : "left", v => set("reverse", v === "right")),
+      pick("Monitor", S.displays.map(d => [d.name, d.label]), S.displays.some(d => d.name === c.display) ? c.display : (S.displays.find(d => d.primary) || {}).name, v => { set("display", v); }),
+      pick("Color order", ["RGB", "RBG", "GRB", "GBR", "BRG", "BGR"].map(x => [x, x]), c.wire, v => set("wire", v)),
+      slider("Detail", 8, Math.max(9, fits), Math.min(c.max_segs, fits), v => v + " zones", v => set("max_segs", v)),
+      button("Show test colors", () => send("test")),
+      el("p", { className: "hint" }, "Left turns red, the top green, right blue."))));
+}
+
+/* ---- the wall */
+const glow = $("#glow"), gx = glow.getContext("2d"), far = $("#far"), near = $("#near");
+function place() {
+  const st = $("#stage"), W = st.clientWidth, H = st.clientHeight, d = window.devicePixelRatio || 1;
+  glow.width = W * d; glow.height = H * d; gx.setTransform(d, 0, 0, d, 0, 0);
+  // The light itself is blurred anyway, so a quarter of the pixels is enough.
+  for (const c of [far, near]) { c.width = W / 2; c.height = H / 2; }
+  if (!S) return;
+  const a = S.aspect || 2.39, roomT = 82, roomB = 80;
+  let h = H - roomT - roomB, w = h * a;
+  if (w > W - 200) { w = W - 200; h = w / a; }
+  const x = (W - w) / 2, y = roomT + (H - roomT - roomB - h) / 2, m = $("#monitor");
+  Object.assign(m.style, { left: x + "px", top: y + "px", width: w + "px", height: h + "px" });
+  const c = S.cfg; pts = [];
+  stepX = w / Math.max(1, c.top, c.bottom); stepY = h / Math.max(1, c.left, c.right);
+  const mid = (i, n) => (i + .5) / n;
+  for (let i = 0; i < c.left; i++) pts.push([x, y + h * (1 - mid(i, c.left)), -1, 0]);
+  for (let i = 0; i < c.top; i++) pts.push([x + w * mid(i, c.top), y, 0, -1]);
+  for (let i = 0; i < c.right; i++) pts.push([x + w, y + h * mid(i, c.right), 1, 0]);
+  for (let i = 0; i < c.bottom; i++) pts.push([x + w * (1 - mid(i, c.bottom)), y + h, 0, 1]);
+  drawGlow();
+}
+function drawGlow() {
+  if (!S) return;
+  const chip = mode(S.cfg.mode).group === "Original", on = frame && !chip && frame.length >= pts.length * 3;
+  for (const [cv, wide, out] of [[far, 74, 6], [near, 17, 5]]) {
+    const c = cv.getContext("2d");
+    c.setTransform(.5, 0, 0, .5, 0, 0); c.clearRect(0, 0, 9999, 9999);
+    if (!on) continue;
+    pts.forEach(([x, y, dx, dy], i) => {
+      c.fillStyle = `rgb(${frame[i * 3]},${frame[i * 3 + 1]},${frame[i * 3 + 2]})`;
+      // Each lamp is a small block, just long enough to touch the next one.
+      const n = dx ? stepY : stepX, cx = x + dx * out, cy = y + dy * out;
+      dx ? c.fillRect(cx - wide / 2, cy - n / 2 - .5, wide, n + 1) : c.fillRect(cx - n / 2 - .5, cy - wide / 2, n + 1, wide);
+    });
+  }
+  gx.clearRect(0, 0, glow.clientWidth, glow.clientHeight);
+  if (S.cfg.mode === "paint") pts.forEach(([x, y, dx, dy], i) => {
+    gx.beginPath(); gx.arc(x + dx * 13, y + dy * 13, 4.2, 0, 7); gx.fillStyle = S.cfg.paint[i] || "#000"; gx.fill();
+    gx.lineWidth = 1; gx.strokeStyle = "rgba(255,255,255,.55)"; gx.stroke();
+  });
+}
+let painting = false;
+function dab(e) {
+  const r = glow.getBoundingClientRect(), X = e.clientX - r.left, Y = e.clientY - r.top;
+  let best = -1, bd = 46 ** 2;
+  pts.forEach(([x, y, dx, dy], i) => { const d = (x + dx * 13 - X) ** 2 + (y + dy * 13 - Y) ** 2; if (d < bd) { bd = d; best = i; } });
+  if (best < 0 || S.cfg.paint[best] === brush) return;
+  while (S.cfg.paint.length < pts.length) S.cfg.paint.push("#000000");
+  S.cfg.paint[best] = brush; send("paint", { list: [[best, brush]] });
+}
+glow.onpointerdown = e => { if (S && S.cfg.mode === "paint") { painting = true; glow.setPointerCapture(e.pointerId); dab(e); } };
+glow.onpointermove = e => { if (painting) (e.getCoalescedEvents?.() || [e]).forEach(dab); };
+glow.onpointerup = glow.onpointercancel = () => painting = false;
+
+function drawThumb(cv, px) {
+  const c = cv.getContext("2d"), W = cv.width, H = cv.height;
+  c.globalCompositeOperation = "source-over"; c.clearRect(0, 0, W, H); c.lineWidth = 15; c.lineCap = "butt";
+  const x0 = W * .22, x1 = W * .78, y0 = H * .25, y1 = H * .82, side = y1 - y0, top = x1 - x0, all = side * 2 + top;
+  const at = t => { let d = t * all; if (d < side) return [x0, y1 - d]; d -= side; if (d < top) return [x0 + d, y0]; return [x1, y0 + d - top]; };
+  const n = px.length / 3;
+  for (let i = 0; i < n; i++) {
+    const a = at(i / n), b = at(Math.min(1, (i + 1.15) / n));
+    c.strokeStyle = `rgb(${px[i * 3]},${px[i * 3 + 1]},${px[i * 3 + 2]})`;
+    c.beginPath(); c.moveTo(...a); c.lineTo(...b); c.stroke();
+  }
+}
+
+/* ---- top bar */
+function drawTop() {
+  const c = S.cfg, m = mode(c.mode), st = S.strip || {};
+  $("#title").textContent = c.on ? m.name : "Lights off";
+  $("#about").textContent = c.on ? m.about : "Press the power button or pick a mode.";
+  $("#power").setAttribute("aria-pressed", c.on);
+  $("#bright").value = c.brightness; $("#bright").style.setProperty("--v", c.brightness + "%"); $("#brightv").textContent = Math.round(c.brightness) + "%";
+  $("#stage").classList.toggle("paint", c.mode === "paint");
+  const box = $("#state"), good = st.connected && !st.other && !st.button;
+  box.className = good ? "ok" : "bad";
+  box.lastElementChild.textContent = good ? `Light connected, ${st.lamps} lamps` : st.other ? "Paused" : st.button ? "Light runs on its own" : "Light not found";
+  const note = $("#note"), [text, btn] = note.children;
+  const say = st.other ? ["SyncLight is open and controls the light.", "Close SyncLight", "close_other"]
+    : st.button ? ["The button on the light was pressed.", "Take over again", "take_back"]
+    : st.error && (m.needs & 1) ? ["The screen cannot be read right now: " + st.error, "", ""]
+    : !st.connected && st.waited ? ["Check that the light's USB plug is in. It connects by itself.", "", ""] : null;
+  note.classList.toggle("show", !!say);
+  if (say) { text.textContent = say[0]; btn.textContent = say[1]; btn.style.display = say[1] ? "" : "none"; btn.onclick = () => send(say[2]); }
+}
+$("#bright").oninput = e => { S.cfg.brightness = +e.target.value; send("bright", { v: S.cfg.brightness }); drawTop(); };
+$("#power").onclick = () => { S.cfg.on = !S.cfg.on; send("on", { v: S.cfg.on }); drawTop(); };
+$("#gear").onclick = () => { const on = !document.body.classList.contains("set"); if (view !== "light") go("light"); document.body.classList.toggle("set", on); $("#gear").setAttribute("aria-pressed", on); if (on) drawSettings(); };
+
+/* ---- news from the program */
+const bytes = s => { const b = new Uint8Array(s.length / 2); for (let i = 0; i < b.length; i++) b[i] = parseInt(s.substr(i * 2, 2), 16); return b; };
+window.ivy = {
+  state(s) { const first = !S; S = s; if (first) return go(s.view || "home");
+    if (view === "light" || view === "side") { drawTabs(); drawGrid(); drawSide(); if (document.body.classList.contains("set")) drawSettings(); place(); }
+    if (view === "frost") { drawShelves(); drawItems(); drawKnobs(); } if (view === "home") drawHome(); drawTop(); },
+  cool(b) { const u = "data:image/jpeg;base64," + b; (view === "home" ? $("#homecool") : $("#coolpic")).src = u; },
+  coolState(c) { if (!S) return; const was = S.cool || {}; S.cool = c; if (view === "home" || view === "frost") drawCool();
+    if (view === "frost" && shelf === "My Files" && JSON.stringify([was.busy, was.wrong]) !== JSON.stringify([c.busy, c.wrong])) drawItems(); if (view === "frost" && was.heat !== c.heat) drawKnobs(); },
+  coolItem(id) { if (!S) return; F().item = id; if (view === "frost") { drawItems(); drawKnobs(); } else if (view === "home") drawHome(); },
+  strip(s) { if (!S) return; const was = S.strip || {}; S.strip = s; if (view === "home") return drawHome(); drawTop(); drawDeg(); keyNote(); if (["temp", "load"].includes(S.cfg.mode) && was.heat !== s.heat) drawSide(); if (tab === SIDE && (was.side !== s.side || was.away !== s.away)) drawDesk(); },
+  side(o) { for (const n in o) { const cv = maps[n]; if (!cv) continue; const [w, h, hx] = o[n], p = bytes(hx); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    const im = new ImageData(w, h); for (let i = 0; i < w * h; i++) { im.data.set(p.subarray(i * 3, i * 3 + 3), i * 4); im.data[i * 4 + 3] = 255; } cv.getContext("2d").putImageData(im, 0, 0); } },
+  frame(s) { frame = bytes(s); if (view === "light") drawGlow(); else if (view === "home" && S) drawHomeGlow(); },
+  thumbs(o) { for (const id in o) if (thumbs[id]) drawThumb(thumbs[id], bytes(o[id])); },
+};
+addEventListener("resize", () => { if (S && view === "home") return drawHome(); if (view === "frost") return; place(); if (S && tab === SIDE) drawDesk(); });
+addEventListener("contextmenu", e => e.preventDefault());
+send("ready");
+</script>
+</body>
+</html>

@@ -1,0 +1,734 @@
+#![windows_subsystem = "windows"]
+//! IVY Toolbox: the window, the tray icon and the glue between them and the parts
+//! (IVY Light, Side Monitors, IVY Frost).
+use ivy::config::{self, Config};
+use ivy::engine::{self, Shared};
+use ivy::modes::{self, Kind, MODES};
+use ivy::{gpu, heat, side};
+use ivy::strip::Strip;
+use ivy::sys::{self, News};
+use ivy::{audio, capture, frost, icon, media, overlay};
+use serde_json::{json, Value};
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tao::dpi::LogicalSize;
+use tao::event::{Event, StartCause, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
+use tao::window::{Icon, Theme, Window, WindowBuilder};
+use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use wry::{WebContext, WebView, WebViewBuilder};
+
+enum Ev {
+    Page(String),
+    News(News),
+    /// files dropped on the window or chosen
+    Files(Vec<std::path::PathBuf>),
+    Library(Vec<String>, Vec<String>),
+    Menu(String),
+    TrayClick,
+}
+
+struct App {
+    sh: Arc<Shared>,
+    strip: Strip,
+    cap_error: Arc<Mutex<Option<String>>>,
+    grids: side::Grids,
+    side_at: Instant,
+    view: String,
+    /// what is being brought into the library, how far, and what went wrong
+    busy: Arc<Mutex<Option<(String, f32)>>>,
+    wrong: Vec<String>,
+    cool_said: String,
+    cool_seen: usize,
+    proxy: EventLoopProxy<Ev>,
+    web: WebContext,
+    // The page has to go before its window does.
+    page_view: Option<WebView>,
+    win: Option<Window>,
+    tray: Option<TrayIcon>,
+    power: Option<CheckMenuItem>,
+    ready: bool,
+    said: String,
+    started: Instant,
+}
+
+fn main() {
+    sys::real_pixels();
+    if !sys::first_copy() {
+        return;
+    }
+    let hidden = std::env::args().any(|a| a == "--hidden");
+    let cfg = Config::load();
+    let keys = cfg.hotkeys;
+    sys::side_key(&cfg.side.key);
+    let sh = Arc::new(Shared { cfg: Mutex::new(cfg), ..Default::default() });
+    sh.other_app.store(!sys::find_processes("SyncLight.exe").is_empty(), Relaxed);
+
+    let strip = Strip::start();
+    let cap = capture::Capture::start();
+    let cap_error = cap.error.clone();
+    let grids = side::Grids::default();
+    {
+        let (sh, latest, grids) = (sh.clone(), cap.latest.clone(), grids.clone());
+        std::thread::Builder::new().name("side".into()).spawn(move || side::run(sh, latest, grids)).unwrap();
+    }
+    let ears = audio::Listener::start();
+    {
+        let (sh, strip) = (sh.clone(), strip.clone());
+        std::thread::Builder::new().name("engine".into()).spawn(move || engine::run(sh, strip, cap, ears)).unwrap();
+    }
+    {
+        let sh = sh.clone();
+        std::thread::Builder::new().name("frost".into()).spawn(move || frost::run(sh)).unwrap();
+    }
+    // The program had another name and place before: starting with Windows moves along.
+    if sys::run_entry(sys::MINE_BEFORE).is_some() {
+        sys::set_run_entry(sys::MINE, Some(&start_command()));
+        sys::set_run_entry(sys::MINE_BEFORE, None);
+    }
+    watch(sh.clone());
+
+    let ev = EventLoopBuilder::<Ev>::with_user_event().build();
+    let proxy = ev.create_proxy();
+    {
+        let (p, sh, strip) = (proxy.clone(), sh.clone(), strip.clone());
+        sys::listen(Box::new(move |n| {
+            match n {
+                News::Away => sh.away.store(sh.cfg.lock().unwrap().lock_off, Relaxed),
+                News::Back => sh.away.store(false, Relaxed),
+                // Windows does not wait for long, so this happens right here.
+                News::Ending => {
+                    let _ = sh.cfg.lock().unwrap().save();
+                    sh.quit.store(true, Relaxed);
+                    strip.stop();
+                }
+                _ => {}
+            }
+            let _ = p.send_event(Ev::News(n));
+        }));
+    }
+    let p = proxy.clone();
+    MenuEvent::set_event_handler(Some(Arc::new(move |e: MenuEvent| {
+        let _ = p.send_event(Ev::Menu(e.id.0));
+    })));
+    let p = proxy.clone();
+    TrayIconEvent::set_event_handler(Some(move |e: TrayIconEvent| {
+        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+            let _ = p.send_event(Ev::TrayClick);
+        }
+    }));
+
+    let mut app = App { sh, strip, cap_error, grids, side_at: Instant::now(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ready: false, said: String::new(), started: Instant::now() };
+    ev.run(move |e, target, flow| {
+        match e {
+            Event::NewEvents(StartCause::Init) => {
+                app.make_tray();
+                if keys {
+                    std::thread::spawn(|| {
+                        std::thread::sleep(Duration::from_millis(500));
+                        sys::hotkeys(true);
+                    });
+                }
+                if !hidden {
+                    app.open(target);
+                }
+            }
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => app.close(),
+            Event::UserEvent(Ev::Page(s)) => app.page(&s),
+            Event::UserEvent(Ev::Files(f)) => app.bring(f),
+            Event::UserEvent(Ev::Library(good, bad)) => app.brought(good, bad),
+            Event::UserEvent(Ev::TrayClick) | Event::UserEvent(Ev::News(News::Show)) => app.open(target),
+            Event::UserEvent(Ev::Menu(id)) => match id.as_str() {
+                "open" => app.open(target),
+                "quit" => {
+                    let _ = app.sh.cfg.lock().unwrap().save();
+                    app.sh.quit.store(true, Relaxed);
+                    app.tray = None;
+                    app.close();
+                    app.strip.stop();
+                    *flow = ControlFlow::Exit;
+                    return;
+                }
+                "power" => {
+                    app.sh.change(|c| c.on = !c.on);
+                    app.push();
+                }
+                "side:off" | "side:auto" | "side:on" => app.side_when(&id[5..]),
+                "frost" => {
+                    app.sh.change(|c| c.frost.on = !c.frost.on);
+                    app.make_tray();
+                    app.push();
+                }
+                id => {
+                    app.sh.change(|c| {
+                        c.mode = id.into();
+                        c.on = true;
+                    });
+                    app.push();
+                }
+            },
+            Event::UserEvent(Ev::News(n)) => app.news(n),
+            _ => {}
+        }
+        app.frame();
+        // Nothing to draw while the window is closed: sleep until something happens.
+        *flow = if app.win.is_some() { ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(33)) } else { ControlFlow::Wait };
+    });
+}
+
+fn start_command() -> String {
+    std::env::current_exe().map(|p| format!("\"{}\" --hidden", p.display())).unwrap_or_default()
+}
+
+fn base64(b: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::with_capacity(b.len() * 4 / 3 + 4);
+    for c in b.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for k in 0..4 {
+            s.push(if k <= c.len() { T[(n >> (18 - 6 * k)) as usize & 63] as char } else { '=' });
+        }
+    }
+    s
+}
+
+/// Pictures and videos of the library for the page: ivy://thumb/<id> and ivy://play/<id>.
+fn serve(r: wry::http::Request<Vec<u8>>) -> wry::http::Response<std::borrow::Cow<'static, [u8]>> {
+    let none = || wry::http::Response::builder().status(404).body(std::borrow::Cow::from(vec![])).unwrap();
+    let raw = r.uri().path().trim_start_matches('/').to_string();
+    let mut name = vec![];
+    let b = raw.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        match (b[i], raw.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())) {
+            (b'%', Some(v)) => {
+                name.push(v);
+                i += 3;
+            }
+            (c, _) => {
+                name.push(c);
+                i += 1;
+            }
+        }
+    }
+    let name = String::from_utf8_lossy(&name).to_string();
+    let Some((what, id)) = name.split_once('/') else { return none() };
+    let Some(file) = (if what == "play" { frost::path(id) } else { frost::thumb(id) }) else { return none() };
+    let Ok(data) = std::fs::read(&file) else { return none() };
+    let kind = match file.extension().and_then(|e| e.to_str()) {
+        Some("mp4") => "video/mp4",
+        Some("png") => "image/png",
+        _ => "image/jpeg",
+    };
+    let out = wry::http::Response::builder().header("Content-Type", kind).header("Accept-Ranges", "bytes").header("Access-Control-Allow-Origin", "*").header("Cache-Control", if id.starts_with("mine") { "no-cache" } else { "max-age=3600" });
+    // Videos are asked for in pieces.
+    let range = r.headers().get("Range").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("bytes=")).and_then(|v| v.split_once('-')).map(|(a, z)| (a.parse::<usize>().unwrap_or(0), z.parse::<usize>().unwrap_or(usize::MAX)));
+    if let Some((a, z)) = range.filter(|r| r.0 < data.len()) {
+        let z = z.min(data.len() - 1).max(a);
+        return out.status(206).header("Content-Range", format!("bytes {a}-{z}/{}", data.len())).body(data[a..=z].to_vec().into()).unwrap_or_else(|_| none());
+    }
+    out.body(data.into()).unwrap_or_else(|_| none())
+}
+
+/// Slow chores: is SyncLight open, how busy is the PC, are there settings to save.
+fn watch(sh: Arc<Shared>) {
+    std::thread::Builder::new()
+        .name("watch".into())
+        .spawn(move || {
+            let mut load = sys::Load::default();
+            let mut heat = heat::Client::default();
+            let mut card: Option<Option<gpu::Gpu>> = None;
+            let clock = sys::Clock::open();
+            let (mut saved, mut seen) = (sh.rev.load(Relaxed), 0);
+            loop {
+                sh.other_app.store(!sys::find_processes("SyncLight.exe").is_empty(), Relaxed);
+                sh.trcc.store(["TRCC.exe", "USBLCDNEW.exe"].iter().any(|n| !sys::find_processes(n).is_empty()), Relaxed);
+                let (cpu, mem) = load.read();
+                *sh.cpu_mem.lock().unwrap() = (cpu, mem);
+                let g = if sh.gpu_want.load(Relaxed) || sh.frost_gpu.load(Relaxed) {
+                    // Looked for once; asking a driver that is not there every second helps nobody.
+                    card.get_or_insert_with(gpu::Gpu::open).as_ref().and_then(|g| g.read())
+                } else {
+                    None
+                };
+                *sh.gpu.lock().unwrap() = g;
+                let t = heat.tend(sh.heat_want.load(Relaxed) || sh.frost_heat.load(Relaxed));
+                *sh.temp.lock().unwrap() = t;
+                *sh.stats.lock().unwrap() = overlay::Stats {
+                    cpu: Some(cpu * 100.0),
+                    cpu_temp: t,
+                    cpu_mhz: clock.as_ref().and_then(|c| c.mhz()),
+                    gpu: g.map(|g| g.busy * 100.0),
+                    gpu_temp: g.map(|g| g.temp),
+                    gpu_mhz: g.map(|g| g.mhz).filter(|m| *m > 0.0),
+                    vram: g.and_then(|g| g.vram).map(|v| v * 100.0),
+                    vram_gb: g.and_then(|g| g.gb),
+                    mem: Some(mem * 100.0),
+                    mem_gb: Some(sys::memory_gb()),
+                };
+                let rev = sh.rev.load(Relaxed);
+                // Saved once the sliders have been still for a second.
+                if rev != saved && rev == seen {
+                    let c = sh.cfg.lock().unwrap().clone();
+                    if c.save().is_ok() {
+                        saved = rev;
+                    }
+                }
+                seen = rev;
+                std::thread::sleep(Duration::from_millis(1000));
+            }
+        })
+        .unwrap();
+}
+
+fn picture(size: usize, lit: bool) -> Vec<u8> {
+    icon::rgba(size, lit)
+}
+
+impl App {
+    fn make_tray(&mut self) {
+        let c = self.sh.cfg.lock().unwrap().clone();
+        let menu = Menu::new();
+        let power = CheckMenuItem::with_id("power", "Lights on", true, c.on, None);
+        let _ = menu.append_items(&[&MenuItem::with_id("open", "Open IVY Toolbox", true, None), &power, &PredefinedMenuItem::separator()]);
+        for f in c.favs.iter().filter_map(|f| modes::def(f)) {
+            let _ = menu.append(&MenuItem::with_id(f.id, f.name, true, None));
+        }
+        if !c.favs.is_empty() {
+            let _ = menu.append(&PredefinedMenuItem::separator());
+        }
+        let mut groups: Vec<&str> = vec![];
+        for m in MODES {
+            if !groups.contains(&m.group) {
+                groups.push(m.group);
+            }
+        }
+        for g in groups {
+            let sub = Submenu::new(g, true);
+            for m in MODES.iter().filter(|m| m.group == g) {
+                let _ = sub.append(&MenuItem::with_id(m.id, m.name, true, None));
+            }
+            let _ = menu.append(&sub);
+        }
+        let sub = Submenu::new("Side monitors", true);
+        for (k, text) in [("off", "Off"), ("auto", "While a game is full screen"), ("on", "Always on")] {
+            let _ = sub.append(&CheckMenuItem::with_id(format!("side:{k}"), text, true, c.side.when == k, None));
+        }
+        let cool = CheckMenuItem::with_id("frost", "Water cooling screen", true, c.frost.on, None);
+        let _ = menu.append_items(&[&PredefinedMenuItem::separator(), &sub, &cool]);
+        let _ = menu.append_items(&[&PredefinedMenuItem::separator(), &MenuItem::with_id("quit", "Quit", true, None)]);
+        self.power = Some(power);
+        if let Some(t) = &self.tray {
+            t.set_menu(Some(Box::new(menu)));
+            return;
+        }
+        let ic = tray_icon::Icon::from_rgba(picture(32, true), 32, 32).unwrap();
+        self.tray = TrayIconBuilder::new().with_menu(Box::new(menu)).with_menu_on_left_click(false).with_tooltip("IVY Toolbox").with_icon(ic).build().ok();
+    }
+
+    fn side_when(&mut self, when: &str) {
+        self.sh.side_dismissed.store(false, Relaxed);
+        self.sh.side_called.store(false, Relaxed);
+        self.sh.change(|c| c.side.when = when.into());
+        self.make_tray();
+        self.push();
+    }
+
+    fn open(&mut self, target: &EventLoopWindowTarget<Ev>) {
+        if let Some(w) = &self.win {
+            w.set_minimized(false);
+            w.set_visible(true);
+            w.set_focus();
+            return;
+        }
+        let win = WindowBuilder::new()
+            .with_title("IVY Toolbox")
+            .with_inner_size(LogicalSize::new(1220.0, 840.0))
+            .with_min_inner_size(LogicalSize::new(760.0, 600.0))
+            .with_theme(Some(Theme::Dark))
+            .with_background_color((20, 21, 23, 255))
+            .with_window_icon(Icon::from_rgba(picture(64, true), 64, 64).ok())
+            .build(target);
+        let Ok(win) = win else { return };
+        let (p, p2) = (self.proxy.clone(), self.proxy.clone());
+        let view = WebViewBuilder::new_with_web_context(&mut self.web)
+            // Files are read away from the window's own thread, so scrolling stays smooth.
+            .with_asynchronous_custom_protocol("ivy".into(), |_, r, out| {
+                std::thread::spawn(move || out.respond(serve(r)));
+            })
+            .with_drag_drop_handler(move |e| {
+                if let wry::DragDropEvent::Drop { paths, .. } = e {
+                    let _ = p2.send_event(Ev::Files(paths));
+                }
+                true
+            })
+            .with_background_color((20, 21, 23, 255))
+            .with_html(include_str!("../ui/index.html"))
+            .with_ipc_handler(move |r| {
+                let _ = p.send_event(Ev::Page(r.into_body()));
+            })
+            .build(&win);
+        self.ready = false;
+        self.said.clear();
+        self.page_view = view.ok();
+        self.win = Some(win);
+        self.sh.window_open.store(true, Relaxed);
+    }
+
+    /// Closing the window frees the browser part; the lights go on from the tray.
+    fn close(&mut self) {
+        self.sh.window_open.store(false, Relaxed);
+        self.sh.side_view.store(false, Relaxed);
+        self.sh.frost_view.store(false, Relaxed);
+        self.page_view = None;
+        self.win = None;
+        self.ready = false;
+    }
+
+    fn js(&self, f: &str, v: &Value) {
+        if let (Some(w), true) = (&self.page_view, self.ready) {
+            let _ = w.evaluate_script(&format!("ivy.{f}({v})"));
+        }
+    }
+
+    fn strip_state(&self) -> Value {
+        let s = self.strip.state.lock().unwrap().clone();
+        json!({ "connected": s.connected, "lamps": s.lamps, "button": s.button, "firmware": s.firmware, "fps": s.fps.round(),
+            "other": self.sh.other_app.load(Relaxed), "error": *self.cap_error.lock().unwrap(),
+            "side": self.sh.side_showing.load(Relaxed), "away": self.sh.side_dismissed.load(Relaxed), "key_ok": sys::SIDE_KEY_OK.load(Relaxed),
+            "heat": heat::installed(), "temp": *self.sh.temp.lock().unwrap(),
+            "gpu": *self.sh.gpu.lock().unwrap(), "load": if self.sh.cfg.lock().unwrap().mode == "load" { let (c, m) = *self.sh.cpu_mem.lock().unwrap(); json!([(c * 100.0).round(), (m * 100.0).round()]) } else { json!(null) },
+            "waited": self.started.elapsed() > Duration::from_secs(4) })
+    }
+
+    /// Everything the page needs, after a change that did not come from the page.
+    fn push(&mut self) {
+        let c = self.sh.cfg.lock().unwrap().clone();
+        if let Some(p) = &self.power {
+            p.set_checked(c.on);
+        }
+        if !self.ready {
+            return;
+        }
+        let list: Vec<Value> = MODES
+            .iter()
+            .map(|m| {
+                let params: Vec<Value> = m
+                    .params
+                    .iter()
+                    .map(|p| {
+                        let (kind, lo, hi) = match p.kind {
+                            Kind::Slider => ("slider", 0, 100),
+                            Kind::Toggle => ("toggle", 0, 1),
+                            Kind::Range(a, b) => ("range", a, b),
+                            Kind::Choice(l) => ("choice", 0, l.len() as u16 - 1),
+                        };
+                        let list = if let Kind::Choice(l) = p.kind { l } else { &[] };
+                        json!({ "list": list, "key": p.key, "label": p.label, "kind": kind, "min": lo, "max": hi, "def": p.def })
+                    })
+                    .collect();
+                json!({ "id": m.id, "name": m.name, "group": m.group, "about": m.about, "needs": m.needs, "params": params, "colors": m.colors })
+            })
+            .collect();
+        let (lay, _) = engine::layout(&c);
+        let shows: Vec<Value> = capture::displays()
+            .iter()
+            .enumerate()
+            .map(|(i, d)| {
+                let (w, h) = (d.rect.right - d.rect.left, d.rect.bottom - d.rect.top);
+                json!({ "name": d.name, "primary": d.primary, "x": d.rect.left, "y": d.rect.top, "w": w, "h": h, "label": format!("{}: {w} × {h}{}", i + 1, if d.primary { ", main" } else { "" }) })
+            })
+            .collect();
+        let v = json!({ "cfg": c, "modes": list, "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
+            "theirs": sys::run_entry(sys::THEIRS).is_some(), "strip": self.strip_state(), "view": self.view, "library": frost::library(), "frames": frost::frames(),
+            "presets": overlay::PRESETS.iter().map(|p| json!({ "id": p.0, "name": p.1, "items": overlay::preset(p.0) })).collect::<Vec<_>>(),
+            "fonts": overlay::FONTS.iter().map(|f| json!([f.0, f.1])).collect::<Vec<_>>(), "cool": self.cool_state() });
+        self.js("state", &v);
+    }
+
+    fn cool_state(&self) -> Value {
+        let sh = &self.sh;
+        json!({ "on": sh.frost_on.load(Relaxed), "error": *sh.frost_error.lock().unwrap(), "note": *sh.frost_note.lock().unwrap(), "trcc": sh.trcc.load(Relaxed),
+            "busy": *self.busy.lock().unwrap(), "wrong": self.wrong, "heat": heat::installed(), "fps": sh.frost_fps.load(Relaxed) })
+    }
+
+    /// Brings files into the library, one after the other, without holding up the window.
+    fn bring(&mut self, files: Vec<std::path::PathBuf>) {
+        let files: Vec<_> = files.into_iter().filter(|f| f.is_file()).collect();
+        if files.is_empty() || self.busy.lock().unwrap().is_some() {
+            return;
+        }
+        self.wrong.clear();
+        *self.busy.lock().unwrap() = Some((String::new(), 0.0));
+        let (busy, p) = (self.busy.clone(), self.proxy.clone());
+        std::thread::spawn(move || {
+            let (good, bad) = frost::add(files, &|name, k| *busy.lock().unwrap() = Some((name, k)));
+            *busy.lock().unwrap() = None;
+            let _ = p.send_event(Ev::Library(good, bad));
+        });
+    }
+
+    fn brought(&mut self, good: Vec<String>, bad: Vec<String>) {
+        self.wrong = bad;
+        if let Some(id) = good.first().cloned() {
+            self.sh.change(|c| {
+                c.frost.item = id;
+                c.frost.on = true;
+            });
+        }
+        self.push();
+    }
+
+    fn frame(&mut self) {
+        if !self.ready || self.win.as_ref().is_none_or(|w| w.is_minimized()) {
+            return;
+        }
+        let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+        let f = hex(&self.sh.preview.lock().unwrap());
+        if !f.is_empty() {
+            self.js("frame", &json!(f));
+        }
+        let t = std::mem::take(&mut *self.sh.thumbs.lock().unwrap());
+        if !t.is_empty() {
+            self.js("thumbs", &json!(t.iter().map(|(k, v)| (k.clone(), hex(v))).collect::<std::collections::HashMap<_, _>>()));
+        }
+        if self.sh.side_view.load(Relaxed) && self.side_at.elapsed() > Duration::from_millis(60) {
+            self.side_at = Instant::now();
+            let g = self.grids.lock().unwrap().clone();
+            let v: serde_json::Map<String, Value> = g.iter().map(|(k, g)| (k.clone(), json!([g.w, g.h, hex(&g.px.iter().flat_map(|c| c.bytes()).collect::<Vec<u8>>())]))).collect();
+            self.js("side", &json!(v));
+        }
+        if self.sh.frost_view.load(Relaxed) {
+            let p = self.sh.frost_preview.lock().unwrap().clone();
+            // The whole picture counts: plain colors differ in a few bytes only.
+            let mark = p.iter().fold(0xcbf2_9ce4_8422_2325usize, |a, x| (a ^ *x as usize).wrapping_mul(0x100_0000_01b3));
+            if !p.is_empty() && mark != self.cool_seen {
+                self.cool_seen = mark;
+                self.js("cool", &json!(base64(&p)));
+            }
+            if self.sh.frost_changed.swap(false, Relaxed) {
+                let id = self.sh.cfg.lock().unwrap().frost.item.clone();
+                self.js("coolItem", &json!(id));
+            }
+        }
+        let c = self.cool_state();
+        if c.to_string() != self.cool_said {
+            self.cool_said = c.to_string();
+            self.js("coolState", &c);
+        }
+        let s = self.strip_state();
+        let text = s.to_string();
+        if text != self.said {
+            self.said = text;
+            self.js("strip", &s);
+        }
+    }
+
+    fn news(&mut self, n: News) {
+        match n {
+            News::Key(1) => self.sh.change(|c| c.on = !c.on),
+            News::Key(2) => self.sh.change(|c| {
+                let list: Vec<String> = if c.favs.is_empty() { MODES.iter().map(|m| m.id.to_string()).collect() } else { c.favs.clone() };
+                let at = list.iter().position(|m| *m == c.mode).map(|i| i + 1).unwrap_or(0);
+                c.mode = list[at % list.len()].clone();
+                c.on = true;
+            }),
+            News::Key(5) => {
+                side::toggle(&self.sh);
+                return;
+            }
+            News::Key(k) => self.sh.change(|c| c.brightness = (c.brightness + if k == 3 { 10.0 } else { -10.0 }).clamp(5.0, 100.0)),
+            News::ScreensChanged => {
+                self.sh.screens.fetch_add(1, Relaxed);
+            }
+            _ => return,
+        }
+        self.push();
+    }
+
+    /// Something was clicked in the page.
+    fn page(&mut self, s: &str) {
+        let Ok(m) = serde_json::from_str::<Value>(s) else { return };
+        let text = |k: &str| m[k].as_str().unwrap_or("").to_string();
+        let list = |k: &str| m[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>()).unwrap_or_default();
+        let sh = self.sh.clone();
+        match m["cmd"].as_str().unwrap_or("") {
+            "ready" => {
+                self.ready = true;
+                self.push();
+            }
+            "mode" => {
+                let id = text("id");
+                if modes::def(&id).is_none() {
+                    return;
+                }
+                // Picking the running mode again starts it over; that is how the timer is rewound.
+                if sh.cfg.lock().unwrap().mode == id {
+                    sh.again.store(true, Relaxed);
+                }
+                sh.change(|c| {
+                    c.mode = id;
+                    c.on = true;
+                });
+                self.strip.take_back();
+                if let Some(p) = &self.power {
+                    p.set_checked(true);
+                }
+            }
+            "on" => {
+                let v = m["v"].as_bool().unwrap_or(true);
+                sh.change(|c| c.on = v);
+                if let Some(p) = &self.power {
+                    p.set_checked(v);
+                }
+            }
+            "bright" => sh.change(|c| c.brightness = (m["v"].as_f64().unwrap_or(100.0) as f32).clamp(1.0, 100.0)),
+            "val" => {
+                if let Some(v) = m["v"].as_f64() {
+                    sh.change(|c| {
+                        c.modes.entry(text("id")).or_default().vals.insert(text("key"), v as f32);
+                    });
+                }
+            }
+            "colors" => sh.change(|c| c.modes.entry(text("id")).or_default().colors = list("list")),
+            "reset" => sh.change(|c| {
+                c.modes.remove(&text("id"));
+            }),
+            "favs" => {
+                sh.change(|c| c.favs = list("list"));
+                self.make_tray();
+            }
+            "paint" => sh.change(|c| {
+                let n = c.lamps();
+                c.paint.resize(n, "#000000".into());
+                for p in m["list"].as_array().into_iter().flatten() {
+                    if let (Some(i), Some(h)) = (p[0].as_u64(), p[1].as_str()) {
+                        if (i as usize) < n {
+                            c.paint[i as usize] = h.into();
+                        }
+                    }
+                }
+            }),
+            "set" => {
+                let v = &m["v"];
+                sh.change(|c| {
+                    let mut j = serde_json::to_value(&*c).unwrap();
+                    let key = text("key");
+                    if j.get(&key).is_some() {
+                        j[&key] = v.clone();
+                        if let Ok(n) = serde_json::from_value::<Config>(j) {
+                            *c = n.tidy();
+                        }
+                    }
+                });
+                if text("key") == "hotkeys" {
+                    sys::hotkeys(v.as_bool().unwrap_or(false));
+                }
+                if text("key") == "display" {
+                    self.push();
+                }
+            }
+            "side_key" => {
+                // An empty one only pauses the old shortcut while a new one is being pressed.
+                let v = text("v");
+                if sys::parse_key(&v).is_some() {
+                    sh.change(|c| c.side.key = v.clone());
+                }
+                sys::side_key(&v);
+            }
+            "view" => {
+                self.view = text("v");
+                sh.side_view.store(self.view == "side" || self.view == "home", Relaxed);
+                sh.frost_view.store(self.view == "frost" || self.view == "home", Relaxed);
+                self.cool_seen = 0;
+            }
+            "frost" => {
+                if let Ok(mut f) = serde_json::from_value::<frost::FrostCfg>(m["v"].clone()) {
+                    f.tidy();
+                    let was = sh.cfg.lock().unwrap().frost.on;
+                    let on = f.on;
+                    sh.change(|c| c.frost = f);
+                    if was != on {
+                        self.make_tray();
+                    }
+                }
+            }
+            "frost_add" => {
+                let p = self.proxy.clone();
+                std::thread::spawn(move || {
+                    let all: Vec<&str> = media::PICTURES.iter().chain(media::VIDEOS).copied().chain([media::TRCC]).collect();
+                    let _ = p.send_event(Ev::Files(sys::pick_files("Add to IVY Frost", &all)));
+                });
+            }
+            "frost_remove" => {
+                let id = text("id");
+                frost::remove(&id);
+                sh.change(|c| {
+                    c.frost.favs.retain(|f| *f != id);
+                    c.frost.looks.remove(&id);
+                    if c.frost.item == id {
+                        c.frost.item = "ivy:ivy".into();
+                    }
+                });
+                self.push();
+            }
+            "frost_frame" => {
+                // One of TRCC's frames: its picture and its own numbers.
+                let id = text("id");
+                if frost::frames().contains(&id) {
+                    if let Some(items) = std::fs::read(frost::media_dir().join(format!("trcc/frames/{id}.json"))).ok().and_then(|b| serde_json::from_slice(&b).ok()) {
+                        sh.change(|c| {
+                            c.frost.overlay.frame = id;
+                            c.frost.overlay.items = items;
+                            c.frost.overlay.preset = String::new();
+                            c.frost.overlay.on = true;
+                            c.frost.overlay.font = "segoe".into();
+                        });
+                        self.push();
+                    }
+                }
+            }
+            "close_trcc" => {
+                for n in ["TRCC.exe", "USBLCDNEW.exe", "USBLCD.exe"] {
+                    sys::end_processes(n);
+                }
+            }
+            "side_when" => {
+                let v = text("v");
+                if ["off", "auto", "on"].contains(&v.as_str()) {
+                    self.side_when(&v);
+                }
+            }
+            "thumbs" => *sh.thumbs_want.lock().unwrap() = list("ids"),
+            "heat" => {
+                // Windows shows its question; waiting for the answer must not freeze the window.
+                let what = if m["v"].as_bool().unwrap_or(false) { "install" } else { "remove" };
+                std::thread::spawn(move || heat::ask(what));
+            }
+            "again" => sh.again.store(true, Relaxed),
+            "test" => *sh.test_until.lock().unwrap() = Some(Instant::now() + Duration::from_secs(6)),
+            "take_back" => self.strip.take_back(),
+            "close_other" => {
+                sys::end_processes("SyncLight.exe");
+                sh.other_app.store(false, Relaxed);
+            }
+            "auto" => {
+                sys::set_run_entry(sys::MINE, m["v"].as_bool().unwrap_or(false).then_some(start_command().as_str()));
+            }
+            "theirs" => {
+                if m["v"].as_bool().unwrap_or(false) {
+                    let old = sh.cfg.lock().unwrap().old_start.clone();
+                    let cmd = old.unwrap_or_else(|| r"C:\Program Files\SyncLight\SyncLight.exe --startup 1 --hidden".into());
+                    sys::set_run_entry(sys::THEIRS, Some(&cmd));
+                } else if let Some(cmd) = sys::run_entry(sys::THEIRS) {
+                    // Remembered, so the switch can put it back exactly as it was.
+                    sh.change(|c| c.old_start = Some(cmd));
+                    sys::set_run_entry(sys::THEIRS, None);
+                }
+            }
+            _ => {}
+        }
+    }
+}

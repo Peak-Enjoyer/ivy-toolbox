@@ -1,0 +1,108 @@
+[package]
+name = "ivy_light"
+version = "2.0.0"
+edition = "2021"
+default-run = "ivy_light"
+
+[lib]
+name = "ivy"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ivy_light"
+path = "src/main.rs"
+
+[[bin]]
+name = "probe"
+path = "src/bin/probe.rs"
+
+[dependencies]
+tao = "0.38"
+wry = "0.58"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico"] }
+jpeg-encoder = "0.7"
+fontdue = "0.9"
+tray-icon = "0.29"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dependencies.windows]
+version = "0.62.2"
+features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_System_Memory",
+  "Win32_System_Ole",
+  "Win32_System_Rpc",
+  "Win32_System_Wmi",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+  "Win32_Storage_FileSystem",
+  "Win32_System_IO",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Performance",
+  "Win32_System_Power",
+  "Win32_System_Registry",
+  "Win32_System_RemoteDesktop",
+  "Win32_System_SystemInformation",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_HiDpi",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_System_Threading",
+  "Win32_Devices_DeviceAndDriverInstallation",
+  "Win32_Devices_HumanInterfaceDevice",
+  "Win32_Devices_Usb",
+  "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_Direct3D_Fxc",
+  "Win32_Graphics_Dxgi",
+  "Win32_Graphics_Dxgi_Common",
+  "Win32_Graphics_Gdi",
+  "Win32_Media_Audio",
+  "Win32_Media_MediaFoundation",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant",
+  "Win32_UI_Shell_PropertiesSystem",
+]
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+
+[[bin]]
+name = "sheet"
+path = "src/bin/sheet.rs"
+
+[[bin]]
+name = "mkicon"
+path = "src/bin/mkicon.rs"
+
+[[bin]]
+name = "ivy_heat"
+path = "src/bin/ivy_heat.rs"
+
+[[bin]]
+name = "clips"
+path = "src/bin/clips.rs"
+
+[[bin]]
+name = "mkloops"
+path = "src/bin/mkloops.rs"
+
+[[bin]]
+name = "trccframes"
+path = "src/bin/trccframes.rs"
+
+[[bin]]
+name = "trccmine"
+path = "src/bin/trccmine.rs"
