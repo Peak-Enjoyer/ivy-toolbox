@@ -87,14 +87,14 @@ pub static MODES: &[ModeDef] = modes![
     "dance", "Dance Floor", "Music", AUDIO, "Blocks of color that change places on every beat.",
         [r("blocks", "Blocks", 3, 24, 11.0), s("fall", "Fade between beats", 45.0)], ["#ff0066", "#00e5ff", "#ffe600", "#7dff00", "#9d4dff"];
     "bassfire", "Bass Fire", "Music", AUDIO, "Flames on both sides that leap with the bass.",
-        [s("sense", "Sensitivity", 55.0), s("speed", "Flicker speed", 55.0)], ["#5a0000", "#ff2a00", "#ff8c00", "#ffe08a"];
+        [s("sense", "Sensitivity", 55.0), s("speed", "Flicker speed", 55.0)], ["#5a0000", "#ff2a00", "#ff7000", "#ffa812"];
     // ---- Scenes
     "ivy", "Ivy & Butterflies", "Scenes", 0, "Vines grow up both sides while butterflies flutter between the leaves.",
         [s("speed", "Speed", 45.0), r("count", "Butterflies", 0, 8, 3.0)], ["#06401c", "#12913a", "#8fe04a", "#bff4ff"];
     "aurora", "Aurora", "Scenes", 0, "Northern lights, slow curtains of green and violet.",
         [s("speed", "Speed", 45.0), s("contrast", "Contrast", 55.0)], ["#00ff87", "#00d9c0", "#3a7bff", "#a020f0"];
     "fire", "Fireplace", "Scenes", 0, "Flames climb both sides, embers glow along the top.",
-        [s("speed", "Speed", 50.0), s("height", "Flame height", 55.0)], ["#5a0000", "#ff2a00", "#ff8c00", "#ffe08a"];
+        [s("speed", "Speed", 50.0), s("height", "Flame height", 55.0)], ["#5a0000", "#ff2a00", "#ff7000", "#ffa812"];
     "ocean", "Ocean", "Scenes", 0, "Rolling waves with bright foam.",
         [s("speed", "Speed", 40.0), s("foam", "Foam", 45.0)], ["#001a66", "#0060c8", "#00c8d8"];
     "storm", "Thunderstorm", "Scenes", 0, "Dark, drifting clouds and sudden lightning.",
@@ -1701,13 +1701,14 @@ fn flames(c: &Ctx, o: &mut [C], tall: f32) {
         let right = (p.t > 0.5) as u8 as f64 * 50.0;
         // Distance from the bottom, along the strip, in screen heights.
         let up = p.h + if p.side == Side::Top { p.x.min(1.0 - p.x) * c.lay.aspect } else { 0.0 };
-        let lick = cloud(right + up as f64 * 3.2 - c.ph * 2.3, c.ph * 0.9 + right);
+        // Slow enough to read as flames; quicker or harder looks like a fault on lamps.
+        let lick = cloud(right + up as f64 * 3.2 - c.ph * 1.6, c.ph * 0.6 + right);
         let sway = noise(c.ph * 1.1, right + 7.0) * 0.35 + 0.8;
         let reach = (tall * 1.25 * sway).max(0.05);
-        let heat = (1.05 - up / reach) * 0.75 + (lick - 0.42) * 1.05;
+        let heat = (1.05 - up / reach) * 0.75 + (lick - 0.42) * 0.75;
         let ember = 0.16 * cloud(p.t as f64 * 14.0, c.ph * 0.45) * tall.min(1.0);
         let k = heat.max(ember).clamp(0.0, 1.0);
-        *a = ramp(c.pal, k) * (k * 2.4).min(1.0);
+        *a = ramp(c.pal, k) * (k * 1.8).min(1.0);
     }
 }
 

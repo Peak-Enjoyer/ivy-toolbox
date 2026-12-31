@@ -17,7 +17,7 @@ One program for the lights and screens of the PC, with four apps in it:
                   mainboard, memory)
 
 The Sync Presets tab sets the strip, the PC and the cooler screen together:
-Thunderstorm, Fireplace, Screen Ambience and more.
+Thunderstorm, Fireplace, Screen Ambience, PC Load & Heat and more.
 
 
 WHAT YOU NEED FIRST
@@ -63,6 +63,7 @@ HOW TO USE IT
   The cooler follows the Look chosen in IVY Glow (for example "Carries on from
   the right side"); IVY Frost can give it a Look of its own.
   SignalRGB and IVY Glow cannot drive the PC's lights at the same time.
+  If lights flicker, turn up Settings, Smoothness.
 
 
 UPDATE

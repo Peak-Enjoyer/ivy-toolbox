@@ -29,6 +29,7 @@ macro_rules! presets {
 
 pub const PRESETS: &[Preset] = presets![
     "screen", "Screen Ambience", "sync", crate::frost::SCREEN_ITEM, false, true, "The colors of your screen on the strip, the PC, the cooler and the side monitors.";
+    "load", "PC Load & Heat", "load", crate::frost::LOAD_ITEM, false, false, "Your processor and graphics card as gauges on the strip and the PC, with the bars and live numbers on the cooler.";
     "storm", "Thunderstorm", "storm", "ivy:ripples", true, false, "Dark clouds, and lightning that hits the strip, the PC and the cooler at once.";
     "rain", "Rainy Night", "rain", "ivy:ripples", false, false, "Drops running down, and rings on water on the cooler.";
     "fire", "Fireplace", "fire", "ivy:fire", false, false, "Warm flames everywhere.";
@@ -127,7 +128,7 @@ mod tests {
     fn every_preset_uses_things_that_exist() {
         for p in PRESETS {
             assert!(crate::modes::def(p.mode).is_some_and(|d| !crate::modes::on_chip(d.id)), "{}: effect", p.id);
-            assert!(p.cooler == crate::frost::SCREEN_ITEM || crate::loops::LOOPS.iter().any(|l| p.cooler == format!("ivy:{}", l.id)), "{}: cooler", p.id);
+            assert!(p.cooler == crate::frost::SCREEN_ITEM || p.cooler == crate::frost::LOAD_ITEM || crate::loops::LOOPS.iter().any(|l| p.cooler == format!("ivy:{}", l.id)), "{}: cooler", p.id);
         }
     }
 

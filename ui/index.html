@@ -523,7 +523,7 @@ function drawKnobs() {
   const chips = (list, now, on) => el("div", { className: "chips" }, ...list.map(([k, n, t]) => el("button", { "aria-pressed": k === now, title: t || "", onclick: () => on(k) }, n)));
   const color = (label, key) => { const i = el("input", { type: "color", value: o[key], "aria-label": label }); i.oninput = () => { o[key] = i.value; frostSave(); }; return el("label", {}, el("div", { className: "sw" }, i), label); };
   if (knob === "pic") {
-    if (f.item.startsWith("screen:")) kids.push(field("Look", [["", "Same as IVY Glow"], ...SCREEN_LOOKS], f.screen_look, v => { f.screen_look = v; frostSave(); }),
+    if (f.item === "screen:ambience") kids.push(field("Look", [["", "Same as IVY Glow"], ...SCREEN_LOOKS], f.screen_look, v => { f.screen_look = v; frostSave(); }),
       el("p", { className: "hint" }, "Softness, color boost and calm are the ones of IVY Glow's screen ambience."));
     const save = () => { frostSave(); };
     if (!e.still && !f.item.startsWith("screen:")) kids.push(el("h3", { style: "margin-top:4px" }, "Where the loop starts over"), chips([["auto", "Automatic", "Blends only if there would be a jump"], ["blend", "Blend", "The end melts into the beginning"], ["back", "There and back", "Forwards, then backwards"], ["plain", "Hard cut", "Exactly as in the file"]], l.ends, k => { l.ends = k; save(); drawKnobs(); }),
@@ -534,6 +534,8 @@ function drawKnobs() {
       el("p", { className: "hint" }, "Drag the picture on the left to move it, turn the mouse wheel to zoom."),
       el("h3", {}, "Colors, for everything"), slider("Color shift", -180, 180, Math.round(f.hue), v => v + "°", v => { f.hue = v; save(); }), slider("Saturation", 0, 200, Math.round(f.sat), pc, v => { f.sat = v; save(); }),
       el("h3", {}, "Change by itself"), slider("Next one after", 0, 60, Math.round(f.shuffle), v => v ? v + " min" : "never", v => { f.shuffle = v; save(); }), el("p", { className: "hint", style: "margin-top:0" }, f.favs.length > 1 ? "Goes through your favorites." : "Goes through this category. With two or more favorites it uses those."));
+  } else if (f.item === "screen:load") {
+    kids.push(el("p", { className: "hint" }, "PC Load & Heat draws its own numbers. What each side shows is chosen in IVY Light, under PC Load & Heat."));
   } else {
     kids.push(flip("Show the overlay", o.on, v => { o.on = v; frostSave(); drawKnobs(); }));
     const all = el("div", { className: o.on ? "" : "off3" }), add = (...x) => all.append(...x);
@@ -571,7 +573,7 @@ function drawKnobs() {
 { // Dragging on the cooler: a part of the overlay if one is there, otherwise the picture.
   const pic = $("#coolpic"); let hold = null;
   const spot = e => { const r = pic.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * 320, (e.clientY - r.top) / r.height * 320]; };
-  const hit = ([x, y]) => { if (!S || !O().on || knob !== "over") return -1; let best = -1, bd = 1e9;
+  const hit = ([x, y]) => { if (!S || !O().on || knob !== "over" || F().item === "screen:load") return -1; let best = -1, bd = 1e9;
     O().items.forEach((i, k) => { let d; if (i.style === "ring") d = Math.abs(Math.hypot(x - i.x, y - i.y) - i.size) - i.thick; else if (i.style === "bar") d = Math.max(Math.abs(x - i.x) - i.size / 2, Math.abs(y - i.y) - i.thick / 2 - 4); else { const len = i.what === "text" ? i.text.length : 3.2; d = Math.max(Math.abs(x - i.x) - i.size * .3 * len, Math.abs(y - i.y) - i.size * .5); } d = Math.max(d, 0) + (k === picked ? -1 : 0); if (d < 9 && d < bd) { bd = d; best = k; } }); return best; };
   pic.onpointerdown = e => { const p = spot(e), k = hit(p); pic.setPointerCapture(e.pointerId); if (k >= 0) { const i = O().items[k]; hold = { k, dx: i.x - p[0], dy: i.y - p[1] }; if (picked !== k) { picked = k; drawKnobs(); } } else { const l = look(); hold = { k: -1, x: l.x, y: l.y, p }; } };
   pic.onpointermove = e => { const p = spot(e); if (!hold) { pic.classList.toggle("over", hit(p) >= 0); return; }
@@ -1085,6 +1087,8 @@ function drawSettings() {
       flip("Keyboard shortcuts", c.hotkeys, v => set("hotkeys", v), "Ctrl + Alt + Shift with L (on or off), N (next favorite), ↑ and ↓ (brightness).")),
     el("section", {}, el("h2", {}, "Picture"),
       slider("Contrast", 0, 100, Math.round(c.depth), pc, v => set("depth", v)),
+      slider("Smoothness", 0, 100, Math.round(c.calm), pc, v => set("calm", v)),
+      el("p", { className: "hint", style: "margin-top:2px" }, "Takes the flicker out of every light effect."),
       flip("Soften flashes", c.gentle, v => set("gentle", v), "For lightning, police lights and strong beats."),
       flip("Save USB power", c.limit, v => set("limit", v), "Dims bright whites. Turn on if the light flickers or drops out.")),
     el("section", {}, el("h2", {}, "White balance"), el("p", { className: "hint", style: "margin-top:2px" }, "If white looks yellow, lower red and green a little."), cal(0, "Red"), cal(1, "Green"), cal(2, "Blue")),

@@ -210,6 +210,13 @@ fn base64(b: &[u8]) -> String {
     s
 }
 
+/// The two gauges and numbers: the card of the cooler's PC Load & Heat.
+const LOAD_CARD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320">
+<defs><linearGradient id="g" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#00e0a0"/><stop offset=".55" stop-color="#ffc400"/><stop offset="1" stop-color="#ff1f3d"/></linearGradient></defs>
+<rect width="320" height="320" fill="#101014"/><rect x="12" y="24" width="28" height="272" rx="14" fill="#23232a"/><rect x="280" y="24" width="28" height="272" rx="14" fill="#23232a"/>
+<rect x="12" y="110" width="28" height="186" rx="14" fill="url(#g)"/><rect x="280" y="66" width="28" height="230" rx="14" fill="url(#g)"/>
+<g fill="#fff" font-family="Segoe UI, sans-serif" font-weight="700" text-anchor="middle"><text x="102" y="112" font-size="28" fill="#2f9bff">CPU</text><text x="218" y="112" font-size="28" fill="#ff7a1f">GPU</text><text x="102" y="174" font-size="50">38%</text><text x="218" y="174" font-size="50">64%</text><text x="102" y="222" font-size="30">52°</text><text x="218" y="222" font-size="30">61°</text></g></svg>"##;
+
 /// A monitor on a wash of color: the card of the cooler's live screen picture.
 const SCREEN_CARD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320">
 <defs><radialGradient id="a" cx="15%" cy="20%" r="70%"><stop offset="0" stop-color="#ff2d9b"/><stop offset="1" stop-color="#ff2d9b" stop-opacity="0"/></radialGradient>
@@ -240,8 +247,9 @@ fn serve(r: wry::http::Request<Vec<u8>>) -> wry::http::Response<std::borrow::Cow
     let name = String::from_utf8_lossy(&name).to_string();
     let Some((what, id)) = name.split_once('/') else { return none() };
     // The live screen has no file, so its card in the library is drawn here.
-    if what == "thumb" && id == frost::SCREEN_ITEM {
-        return wry::http::Response::builder().header("Content-Type", "image/svg+xml").header("Access-Control-Allow-Origin", "*").body(std::borrow::Cow::from(SCREEN_CARD.as_bytes())).unwrap();
+    if what == "thumb" && (id == frost::SCREEN_ITEM || id == frost::LOAD_ITEM) {
+        let card = if id == frost::LOAD_ITEM { LOAD_CARD } else { SCREEN_CARD };
+        return wry::http::Response::builder().header("Content-Type", "image/svg+xml").header("Access-Control-Allow-Origin", "*").body(std::borrow::Cow::from(card.as_bytes())).unwrap();
     }
     let Some(file) = (if what == "play" { frost::path(id) } else { frost::thumb(id) }) else { return none() };
     let Ok(data) = std::fs::read(&file) else { return none() };

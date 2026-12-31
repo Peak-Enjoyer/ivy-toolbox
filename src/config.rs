@@ -33,6 +33,8 @@ pub struct Config {
     pub cal: [f32; 3],
     /// keep bright whites down for weak USB ports
     pub limit: bool,
+    /// 0..100, how much every effect is smoothed against flicker
+    pub calm: f32,
     /// soften hard flashes
     pub gentle: bool,
     pub lock_off: bool,
@@ -66,6 +68,7 @@ impl Default for Config {
             depth: 55.0,
             cal: [1.0; 3],
             limit: false,
+            calm: 50.0,
             gentle: false,
             lock_off: true,
             hotkeys: false,
@@ -160,6 +163,7 @@ impl Config {
         }
         self.brightness = self.brightness.clamp(1.0, 100.0);
         self.depth = self.depth.clamp(0.0, 100.0);
+        self.calm = self.calm.clamp(0.0, 100.0);
         self.max_segs = self.max_segs.clamp(8, 254);
         self.cal = self.cal.map(|c| c.clamp(0.0, 1.0));
         for v in [&mut self.side.brightness, &mut self.side.vivid, &mut self.side.smooth, &mut self.side.spread] {

@@ -76,8 +76,10 @@ pub struct Shared {
     pub ram_want: AtomicBool,
     pub ram: Mutex<Option<crate::ram::Report>>,
     /// looked up once a second: the RAM helper is set up, and its driver is there
-    /// the cooler screen is showing the main monitor, and these are its colors
+    /// the cooler screen is showing the main monitor or the load gauges, and these are
+    /// their colors
     pub frost_live: AtomicBool,
+    pub frost_gauges: AtomicBool,
     pub frost_screen: Mutex<Vec<C>>,
     /// light a sync preset throws on the cooler screen, 0xRRGGBB
     pub frost_wash: AtomicU32,
@@ -131,6 +133,8 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
     let mut usual: Option<C> = None;
     let mut cooler = side::Ambient::default();
     let mut cooler_look = (String::new(), 0.0f32);
+    // its own PC Load & Heat, for the cooler while the strip does something else
+    let mut gauge: Option<Player> = None;
 
     while !sh.quit.load(Relaxed) {
         next += tick;
@@ -149,6 +153,7 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
         if r != rev || s != screens {
             rev = r;
             let new = sh.cfg.lock().unwrap().clone();
+            gauge = None;
             if (new.left, new.top, new.right, new.bottom, new.reverse, &new.display) != (cfg.left, cfg.top, cfg.right, cfg.bottom, cfg.reverse, &cfg.display) || disp.is_none() || s != screens {
                 screens = s;
                 (lay, disp) = layout(&new);
@@ -193,6 +198,10 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
             needs |= glow.needs(&cfg);
         }
         let cooler_live = sh.frost_live.load(Relaxed);
+        let cooler_gauges = sh.frost_gauges.load(Relaxed);
+        if cooler_gauges {
+            needs |= def("load").map(|d| crate::modes::needs(d, &cfg.modes.get("load").cloned().unwrap_or_default().vals)).unwrap_or(0);
+        }
         if cooler_live {
             needs |= SCREEN;
         }
@@ -238,6 +247,7 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
         sh.gpu_want.store(needs & GPU != 0, Relaxed);
         inp.gpu = *sh.gpu.lock().unwrap();
         inp.hour = crate::sys::hour();
+        inp.calm = cfg.calm / 100.0 * 0.25;
         (inp.cpu, inp.mem) = *sh.cpu_mem.lock().unwrap();
         if inp.paint != paint {
             inp.paint = paint.clone();
@@ -260,6 +270,18 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
                     old = None;
                 }
             }
+        }
+        // The load gauges for the cooler: the strip's own while it shows them.
+        if cooler_gauges {
+            let from = if awake && cur.def.id == "load" {
+                gauge = None;
+                &cur.out
+            } else {
+                let own = gauge.get_or_insert_with(|| player(&cfg, "load", 7));
+                own.step(&lay, &inp, dt);
+                &own.out
+            };
+            *sh.frost_screen.lock().unwrap() = frost::gauge_bars(&lay, from);
         }
         if cfg.gentle && soft.len() == out.len() {
             let k = follow(dt, 0.16);

@@ -17,6 +17,8 @@ pub struct Inputs {
     pub temp: Option<f32>,
     pub gpu: Option<Card>,
     pub paint: Vec<C>,
+    /// how long light takes to follow a change, in seconds: takes the flicker out
+    pub calm: f32,
 }
 
 pub struct Player {
@@ -26,12 +28,14 @@ pub struct Player {
     fx: Box<dyn Fx>,
     pub t: f64,
     ph: f64,
+    /// what the mode drew, before it was smoothed
+    raw: Vec<C>,
     pub out: Vec<C>,
 }
 
 impl Player {
     pub fn new(def: &'static ModeDef, vals: HashMap<String, f32>, colors: &[String], seed: u64) -> Player {
-        let mut p = Player { def, vals, pal: vec![], fx: make(def.id, seed), t: 0.0, ph: 0.0, out: vec![] };
+        let mut p = Player { def, vals, pal: vec![], fx: make(def.id, seed), t: 0.0, ph: 0.0, raw: vec![], out: vec![] };
         p.set_colors(colors);
         p
     }
@@ -49,8 +53,9 @@ impl Player {
     }
 
     pub fn step(&mut self, lay: &Layout, inp: &Inputs, dt: f32) {
-        if self.out.len() != lay.n {
-            self.out = vec![BLACK; lay.n];
+        if self.raw.len() != lay.n {
+            self.raw = vec![BLACK; lay.n];
+            self.out.clear();
         }
         let speed = self.vals.get("speed").copied().or_else(|| self.def.params.iter().find(|p| p.key == "speed").map(|p| p.def));
         let sdt = dt * speed.map(pace).unwrap_or(1.0);
@@ -76,7 +81,30 @@ impl Player {
             gpu: inp.gpu,
             paint: &inp.paint,
         };
-        self.fx.step(&c, &mut self.out);
+        self.fx.step(&c, &mut self.raw);
+        let tau = inp.calm * calm_share(self.def);
+        if tau > 0.001 && self.out.len() == self.raw.len() {
+            let k = follow(dt, tau);
+            for (a, b) in self.out.iter_mut().zip(&self.raw) {
+                *a = *a * (1.0 - k) + *b * k;
+            }
+        } else {
+            self.out.clone_from(&self.raw);
+        }
+    }
+}
+
+/// How much of the smoothing a mode takes: what follows the screen has its own, lightning
+/// and beats must stay quick, and moving dots should keep their shape.
+fn calm_share(def: &ModeDef) -> f32 {
+    if def.needs & AUDIO != 0 || matches!(def.id, "storm" | "fireworks") {
+        0.35
+    } else if def.needs & SCREEN != 0 {
+        0.0
+    } else if def.group == "Motion" {
+        0.5
+    } else {
+        1.0
     }
 }
 
@@ -95,12 +123,36 @@ pub fn demo_inputs(t: f64, paint: &[C]) -> Inputs {
         temp: Some(50.0 + 14.0 * (t * 0.7).sin() as f32),
         gpu: Some(Card { mhz: 2500.0, busy: noise(t * 0.45, 7.0), temp: 60.0 + 18.0 * (t * 0.5).sin() as f32, vram: Some(0.4 + 0.3 * noise(t * 0.2, 5.0)), gb: Some(6.0) }),
         paint: paint.to_vec(),
+        calm: 0.0,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Fireplace must not look like a fault: no white on any lamp, no sudden jumps.
+    #[test]
+    fn the_fireplace_is_calm_and_never_white() {
+        let (lay, _) = crate::engine::layout(&crate::config::Config::default());
+        let mut p = Player::new(def("fire").unwrap(), Default::default(), &[], 1);
+        let inp = Inputs { calm: crate::config::Config::default().calm / 100.0 * 0.25, ..Default::default() };
+        let (mut last, mut jump, mut blue): (Vec<C>, f32, f32) = (vec![], 0.0, 0.0);
+        for n in 0..1800 {
+            p.step(&lay, &inp, 1.0 / 60.0);
+            for c in &p.out {
+                blue = blue.max(c.2);
+            }
+            if n > 60 {
+                for (a, b) in p.out.iter().zip(&last) {
+                    jump = jump.max((a.peak() - b.peak()).abs());
+                }
+            }
+            last = p.out.clone();
+        }
+        // Raw flames jumped by a fifth of full brightness and more.
+        assert!(blue < 0.2 && jump < 0.075, "blue {blue}, jump {jump}");
+    }
     /// Every mode, on odd strips, with every slider at both ends: no crash, no NaN, no nonsense values.
     fn survive(lay: Layout, part: usize) {
         for m in MODES.iter().skip(part).step_by(2) {
