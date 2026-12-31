@@ -176,8 +176,7 @@ pub struct Before {
     pub cooler_item: String,
     /// the side monitors' look; empty = noted by an older version, or a preset looks after it
     pub side_style: String,
-    /// the strip in the room: on, and on a look of its own. None = it does not go along
-    pub halo: Option<(bool, bool)>,
+
     /// the sync preset that was running, to put back on again
     pub preset: String,
 }
@@ -730,7 +729,7 @@ pub fn toggle_ambience(sh: &Shared) {
         (c.glow.before.clone(), crate::presets::active(&c).map(|p| p.id))
     };
     let Some(b) = before else {
-        sh.change(|c| c.glow.before = Some(Before { mode: c.mode.clone(), on: c.on, glow_on: c.glow.on, side_called: called, side_dismissed: dismissed, cooler_on: c.frost.on, cooler_item: c.frost.item.clone(), side_style: if running.is_some() { String::new() } else { c.side.style.clone() }, halo: c.halo.along.then_some((c.halo.on, c.halo.free)), preset: running.unwrap_or("").into() }));
+        sh.change(|c| c.glow.before = Some(Before { mode: c.mode.clone(), on: c.on, glow_on: c.glow.on, side_called: called, side_dismissed: dismissed, cooler_on: c.frost.on, cooler_item: c.frost.item.clone(), side_style: if running.is_some() { String::new() } else { c.side.style.clone() }, preset: running.unwrap_or("").into() }));
         if running.is_some() {
             crate::presets::apply(sh, "screen");
         } else {
@@ -740,9 +739,7 @@ pub fn toggle_ambience(sh: &Shared) {
                 c.glow.on = true;
                 c.frost.on = true;
                 c.frost.item = crate::frost::SCREEN_ITEM.into();
-                if c.halo.along {
-                    (c.halo.on, c.halo.free) = (true, false);
-                }
+
                 // A personal preset may have left them following the strip.
                 c.side.style = crate::presets::screen_style(c);
             });
@@ -769,9 +766,7 @@ pub fn toggle_ambience(sh: &Shared) {
             c.frost.on = b.cooler_on;
             c.frost.item = b.cooler_item;
         }
-        if let Some((on, free)) = b.halo {
-            (c.halo.on, c.halo.free) = (on, free);
-        }
+
     });
     sh.side_called.store(b.side_called, Relaxed);
     sh.side_dismissed.store(b.side_dismissed, Relaxed);

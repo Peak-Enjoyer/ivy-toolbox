@@ -27,8 +27,7 @@ pub struct Look {
     pub side: SideCfg,
     pub frost: FrostCfg,
     pub glow: GlowCfg,
-    /// the strip in the room; None = kept before there was one
-    pub halo: Option<crate::halo::Kept>,
+
     /// brightness of the monitors, if the places take it along
     pub level: Option<u32>,
 }
@@ -68,7 +67,7 @@ impl MineCfg {
 fn snapshot(c: &Config) -> Look {
     let mut glow = c.glow.clone();
     (glow.before, glow.their_start) = (None, None);
-    Look { mode: c.mode.clone(), on: c.on, brightness: c.brightness, modes: c.modes.clone(), paint: c.paint.clone(), side: c.side.clone(), frost: c.frost.clone(), glow, halo: Some(crate::halo::kept(&c.halo)), level: c.mine.level.then_some(c.screen.level) }
+    Look { mode: c.mode.clone(), on: c.on, brightness: c.brightness, modes: c.modes.clone(), paint: c.paint.clone(), side: c.side.clone(), frost: c.frost.clone(), glow, level: c.mine.level.then_some(c.screen.level) }
 }
 
 fn put(c: &mut Config, l: &Look) {
@@ -90,9 +89,7 @@ fn put(c: &mut Config, l: &Look) {
     }
     glow.parts = parts;
     c.glow = glow;
-    if let Some(k) = &l.halo {
-        crate::halo::put_back(&mut c.halo, k);
-    }
+
     if let Some(v) = l.level.filter(|_| c.mine.level) {
         c.screen.level = v;
     }

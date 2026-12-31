@@ -100,6 +100,8 @@ pub struct Shared {
     pub halo_again: AtomicBool,
     /// a plain color for the test of a damaged strip, until then
     pub halo_test: Mutex<Option<(C, Instant)>>,
+    /// play the controller's own moving effect for a moment
+    pub halo_move: AtomicBool,
 }
 
 impl Shared {
@@ -376,8 +378,7 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
         }
 
         if room != 0 {
-            let strip = if room & halo::LAMPS != 0 { halo::boil(out.iter()) } else { BLACK };
-            *sh.halo_live.lock().unwrap() = halo::Live { audio: inp.audio.clone(), screen: inp.screen.clone(), strip };
+            *sh.halo_live.lock().unwrap() = halo::Live { audio: inp.audio.clone(), screen: inp.screen.clone() };
         }
 
         // ---- to the cooler: lightning and bursts of a sync preset light up its screen too

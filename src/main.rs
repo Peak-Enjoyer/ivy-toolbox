@@ -655,6 +655,10 @@ impl App {
     }
 
     fn frame(&mut self) {
+        if self.halo.news.swap(false, Relaxed) {
+            self.make_tray();
+            self.push();
+        }
         if !self.ready || self.win.as_ref().is_none_or(|w| w.is_minimized()) {
             return;
         }
@@ -943,6 +947,10 @@ impl App {
                     sh.change(|c| c.halo.key = v.clone());
                 }
                 sys::halo_key(&v);
+            }
+            "halo_move" => {
+                *sh.halo_test.lock().unwrap() = None;
+                sh.halo_move.store(true, Relaxed);
             }
             "halo_find" => self.halo.poke.store(true, Relaxed),
             // One of the test colors, for as long as it takes to look at the whole strip.

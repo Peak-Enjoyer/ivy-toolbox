@@ -187,6 +187,8 @@ impl Config {
         self.halo.tidy();
         self.screen.level = self.screen.level.min(100);
         self.mine.tidy();
+        // Settings a preset may no longer bring along.
+        self.sync.tweaks.values_mut().chain(self.sync.before.as_mut().map(|b| &mut b.extra)).for_each(|t| t.retain(|k, _| crate::presets::allowed(k)));
         self.favs.retain(|f| crate::modes::def(f).is_some());
         self
     }

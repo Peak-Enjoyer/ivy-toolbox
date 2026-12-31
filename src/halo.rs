@@ -5,7 +5,6 @@
 //! strip, so all of it is tested. `ble.rs` finds the controller and carries the bytes.
 use crate::ble;
 use crate::color::*;
-use crate::config::Config;
 use crate::engine::Shared;
 use crate::modes::{Audio, Screen, AUDIO, SCREEN};
 use serde::{Deserialize, Serialize};
@@ -24,6 +23,10 @@ pub fn power(on: bool) -> Vec<u8> {
 pub fn color(c: [u8; 3]) -> Vec<u8> {
     vec![0x56, c[0], c[1], c[2], 0x00, 0xF0, 0xAA]
 }
+
+/// One of the controller's own effects, all colors in turn, to see whether they travel along
+/// the strip. It played this and said so when asked; it goes back with the next color.
+pub const MOVE: [u8; 4] = [0xBB, 0x25, 0x08, 0x44];
 
 /// "What are you showing?" The answer comes as a notification.
 pub const ASK: [u8; 3] = [0xEF, 0x01, 0x77];
@@ -93,22 +96,30 @@ pub struct Own {
 }
 
 pub const MOST_OWN: usize = 30;
-/// The colors of the test for a damaged strip, and the channels each one uses (1 red, 2 green, 4 blue).
-pub const TESTS: [(&str, u8); 7] = [("red", 1), ("green", 2), ("blue", 4), ("white", 7), ("yellow", 3), ("cyan", 6), ("magenta", 5)];
 
+/// Repair mode for a strip with LEDs whose red, green or blue part is dead.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Damage {
-    /// keep to colors that look even
-    pub on: bool,
-    /// "out" leaves a bad channel out, "low" turns it down
-    pub how: String,
-    /// names of `TESTS` that looked patchy
-    pub patchy: Vec<String>,
+    pub fix: bool,
+    /// for red, green and blue: "mix" with the others, only "alone", or never ("out")
+    pub parts: Vec<String>,
 }
 impl Default for Damage {
+    /// As the user's strip is: red is fine, green is dead in three LEDs, blue in many spots.
     fn default() -> Self {
-        Damage { on: false, how: "out".into(), patchy: vec![] }
+        Damage { fix: true, parts: ["mix", "mix", "alone"].map(String::from).to_vec() }
+    }
+}
+impl Damage {
+    fn tidy(&mut self) {
+        let usual = Damage::default().parts;
+        self.parts.resize(3, String::new());
+        for (p, u) in self.parts.iter_mut().zip(usual) {
+            if !["mix", "alone", "out"].contains(&p.as_str()) {
+                *p = u;
+            }
+        }
     }
 }
 
@@ -122,12 +133,6 @@ pub struct HaloCfg {
     /// the ready-made look it came from, empty = changed since
     pub preset: String,
     pub mine: Vec<Own>,
-    /// goes with the sync presets and the ambience shortcut
-    pub along: bool,
-    /// its own look although a sync preset runs, until the next one is started
-    pub free: bool,
-    /// brightness while it goes along
-    pub follow: f32,
     pub damage: Damage,
     /// at program start: "last", "on" or "off"
     pub start: String,
@@ -140,7 +145,7 @@ pub struct HaloCfg {
 }
 impl Default for HaloCfg {
     fn default() -> Self {
-        HaloCfg { link: true, on: true, look: Look::default(), preset: String::new(), mine: vec![], along: true, free: true, follow: 80.0, damage: Damage::default(), start: "last".into(), stop: "off".into(), key: "Alt+H".into(), address: String::new(), name: String::new() }
+        HaloCfg { link: true, on: true, look: Look::default(), preset: String::new(), mine: vec![], damage: Damage::default(), start: "last".into(), stop: "off".into(), key: "Alt+H".into(), address: String::new(), name: String::new() }
     }
 }
 impl HaloCfg {
@@ -154,9 +159,8 @@ impl HaloCfg {
                 m.name = format!("My look {}", i + 1);
             }
         }
-        self.follow = sane(self.follow, 1.0, 100.0);
-        self.damage.patchy.retain(|p| TESTS.iter().any(|t| t.0 == p));
-        for (v, list) in [(&mut self.damage.how, &["out", "low"][..]), (&mut self.start, &["last", "on", "off"][..]), (&mut self.stop, &["off", "stay"][..])] {
+        self.damage.tidy();
+        for (v, list) in [(&mut self.start, &["last", "on", "off"][..]), (&mut self.stop, &["off", "stay"][..])] {
             if !list.contains(&v.as_str()) {
                 *v = list[0].into();
             }
@@ -214,52 +218,14 @@ impl Ready {
     }
 }
 
-// ------------------------------------------------------------------ going along with the rest
+// ------------------------------------------------------------------ sound and screen
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Follow {
-    Screen,
-    Strip,
-}
-
-/// What the room goes along with right now, if anything.
-pub fn following(c: &Config) -> Option<Follow> {
-    if !c.halo.along || c.halo.free {
-        return None;
-    }
-    if c.glow.before.is_some() {
-        return Some(Follow::Screen);
-    }
-    crate::presets::active(c).map(|p| if p.mode == "sync" { Follow::Screen } else { Follow::Strip })
-}
-
-/// The room's part of a personal sync preset.
-#[derive(Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Kept {
-    pub on: bool,
-    pub look: Look,
-    pub preset: String,
-}
-pub fn kept(c: &HaloCfg) -> Kept {
-    Kept { on: c.on, look: c.look.clone(), preset: c.preset.clone() }
-}
-pub fn put_back(c: &mut HaloCfg, k: &Kept) {
-    if c.along {
-        (c.on, c.look, c.preset) = (k.on, k.look.clone(), k.preset.clone());
-    }
-}
-
-/// What the engine hands over when it is asked to.
+/// What the engine hands over when a look asks for it.
 #[derive(Clone, Default)]
 pub struct Live {
     pub audio: Audio,
     pub screen: Arc<Screen>,
-    /// the light strip behind the monitor, boiled down to one color
-    pub strip: C,
 }
-/// For `Shared::halo_needs`, next to `AUDIO` and `SCREEN`.
-pub const LAMPS: u8 = 128;
 
 /// Many colors as one. The bright ones count most, so a colorful picture does not turn
 /// grey, and a few lights in the dark stay a dim room.
@@ -287,53 +253,67 @@ fn light(c: C) -> C {
 
 // ------------------------------------------------------------------ a damaged strip
 
-/// The nearest color that looks even. Leaves out (or turns down) the channels whose LEDs are partly dead.
-pub fn even(c: C, d: &Damage) -> C {
-    let v = [c.0.max(0.0), c.1.max(0.0), c.2.max(0.0)];
-    let peak = c.peak();
-    if !d.on || d.patchy.is_empty() || peak <= 0.0 {
-        return c;
-    }
-    let bad = |mask: u8| TESTS.iter().any(|t| t.1 == mask && d.patchy.iter().any(|p| p == t.0));
-    let has = |mask: u8, k: usize| mask >> k & 1 == 1;
-    let single = |k: usize| bad(1 << k);
-    let sum = |mask: u8| (0..3).filter(|k| has(mask, *k)).map(|k| v[k]).sum::<f32>();
-    // A trace of a channel does not make another color of it.
-    let mask = (0..3).filter(|k| v[*k] > peak * 0.08).fold(0u8, |m, k| m | 1 << k);
-    // Channels that spoil this color: those bad by themselves; if there is none and the mix
-    // still looked patchy, the weakest one.
-    let mut spoil: Vec<usize> = (0..3).filter(|k| single(*k)).collect();
-    if bad(mask) && !spoil.iter().any(|k| has(mask, *k)) {
-        spoil.extend((0..3).filter(|k| has(mask, *k)).min_by(|a, b| v[*a].total_cmp(&v[*b])));
-    }
-    let mut out = v;
-    if d.how == "low" {
-        // All of it bad: turning everything down only makes the room darker.
-        if (0..3).all(|k| !has(mask, k) || spoil.contains(&k)) {
-            return c;
+/// What can stand in for a color, as channels (1 red, 2 green, 4 blue): the ones that mix, or
+/// one that is shown alone. `now` is what is showing; it stays while two are about even.
+fn stand_in(v: [f32; 3], d: &Damage, now: Option<u8>) -> u8 {
+    let is = |k: usize, what: &str| d.parts.get(k).is_some_and(|p| p == what);
+    // With all three on "never" there would be no light at all: each alone, then.
+    let none = (0..3).all(|k| is(k, "out"));
+    let mix = (0..3).filter(|k| is(*k, "mix")).fold(0u8, |m, k| m | 1 << k);
+    let can: Vec<u8> = [mix].into_iter().filter(|m| *m != 0).chain((0..3).filter(|k| none || is(*k, "alone")).map(|k| 1 << k)).collect();
+    let sum = |m: u8| (0..3).filter(|k| m >> k & 1 == 1).map(|k| v[k]).sum::<f32>();
+    let peak = v[0].max(v[1]).max(v[2]);
+    let best = can.iter().copied().fold(0, |b, m| if b != 0 && sum(b) >= sum(m) { b } else { m });
+    now.filter(|n| can.contains(n) && sum(*n) >= sum(best) - peak * 0.05).unwrap_or(best)
+}
+
+/// Repair mode. An LED with a dead part shows a wrong color only when that part is mixed with
+/// another; alone, it is right or dark. Between two that do not mix it dips to dark.
+#[derive(Default)]
+pub struct Repair {
+    now: Option<u8>,
+    k: f32,
+}
+impl Repair {
+    /// The color to show instead, and how much of the brightness.
+    pub fn step(&mut self, c: C, d: &Damage, dt: f32) -> (C, f32) {
+        if !d.fix {
+            self.now = None;
+            return (c, 1.0);
         }
-        for k in spoil {
-            out[k] *= 0.15;
+        let c = c.clamp();
+        let (v, peak) = ([c.0, c.1, c.2], c.peak());
+        if peak <= 0.0 {
+            return (BLACK, 1.0);
         }
-    } else {
-        for k in &spoil {
-            out[*k] = 0.0;
-        }
-        let left = (0..3).filter(|k| out[*k] > peak * 0.08).fold(0u8, |m, k| m | 1 << k);
-        if left == 0 || bad(left) {
-            // Nothing of this color is left: the best part of it, or the nearest other one.
-            let part = (1..8u8).filter(|m| m & !mask == 0 && !bad(*m)).max_by(|a, b| sum(*a).total_cmp(&sum(*b)));
-            let main = (0..3).max_by(|a, b| v[*a].total_cmp(&v[*b])).unwrap_or(0);
-            let next: [u8; 6] = [[2, 3, 4, 5, 6, 7], [1, 3, 4, 6, 5, 7], [2, 6, 1, 5, 3, 7]][main];
-            let Some(m) = part.or_else(|| next.into_iter().find(|m| !bad(*m))) else { return c };
-            for k in 0..3 {
-                out[k] = if !has(m, k) { 0.0 } else if part.is_some() { v[k] } else { peak };
+        let want = stand_in(v, d, self.now);
+        let step = dt / 0.15;
+        match self.now {
+            None => (self.now, self.k) = (Some(want), 1.0),
+            Some(n) if n != want => {
+                self.k -= step;
+                if self.k <= 0.0 {
+                    (self.now, self.k) = (Some(want), 0.0);
+                }
             }
+            Some(_) => self.k = (self.k + step).min(1.0),
         }
+        let show = self.now.unwrap_or(want);
+        let has = |k: usize| show >> k & 1 == 1;
+        let mut out = [0, 1, 2].map(|k| if has(k) { v[k] } else { 0.0 });
+        let top = out[0].max(out[1]).max(out[2]);
+        if top > peak * 0.08 {
+            // As bright as it was asked for.
+            out = out.map(|x| x * peak / top);
+        } else {
+            // Nothing of the color is left: its neighbor on the color wheel.
+            let main = (0..3).fold(0, |b, k| if v[k] > v[b] { k } else { b });
+            let next = [[0, 1, 2], [1, 0, 2], [2, 1, 0]][main].into_iter().find(|k| has(*k)).unwrap_or(main);
+            out = [0.0; 3];
+            out[next] = peak;
+        }
+        (C(out[0], out[1], out[2]), self.k)
     }
-    // As bright as it was asked for.
-    let k = peak / out[0].max(out[1]).max(out[2]).max(1e-6);
-    C(out[0] * k, out[1] * k, out[2] * k)
 }
 
 /// Brightness as it feels, by scaling the color: the controller has no command for it.
@@ -374,12 +354,8 @@ impl Play {
         (look.effect == "sleep").then(|| (look.minutes as f64 * 60.0 - self.t).max(0.0))
     }
 
-    pub fn step(&mut self, look: &Look, follow: Option<Follow>, live: &Live, soft: bool, dt: f32) -> (C, f32) {
-        let name = match follow {
-            Some(Follow::Screen) => "screen",
-            Some(Follow::Strip) => "along",
-            None => look.effect.as_str(),
-        };
+    pub fn step(&mut self, look: &Look, live: &Live, soft: bool, dt: f32) -> (C, f32) {
+        let name = look.effect.as_str();
         if name != self.effect {
             self.restart();
             self.effect = name.into();
@@ -414,13 +390,12 @@ impl Play {
             }
             "screen" if live.screen.ok() => (light(boil(live.screen.px.iter()).vivid(0.4)), 1.0, 0.35),
             "screen" => (first, 1.0, 0.35),
-            "along" => (light(live.strip.vivid(0.3)), 1.0, if soft { 0.35 } else { 0.12 }),
             "sleep" => (first, 1.0 - (self.t / (look.minutes as f64 * 60.0)).min(1.0) as f32, 0.1),
             _ => (first, 1.0, 0.08),
         };
         let shown = match self.shown {
             Some(was) => {
-                let f = follow_(dt, tau);
+                let f = follow(dt, tau);
                 was * (1.0 - f) + goal * f
             }
             None => goal,
@@ -431,16 +406,13 @@ impl Play {
         (self.shown.unwrap_or(goal), k)
     }
 }
-use crate::color::follow as follow_;
 
 /// What the engine has to provide for this.
-pub fn needs(look: &Look, follow: Option<Follow>) -> u8 {
-    match follow {
-        Some(Follow::Screen) => SCREEN,
-        Some(Follow::Strip) => LAMPS,
-        None if look.effect == "sound" => AUDIO,
-        None if look.effect == "screen" => SCREEN,
-        None => 0,
+pub fn needs(look: &Look) -> u8 {
+    match look.effect.as_str() {
+        "sound" => AUDIO,
+        "screen" => SCREEN,
+        _ => 0,
     }
 }
 
@@ -515,6 +487,8 @@ pub struct Halo {
     pub state: Arc<Mutex<State>>,
     /// look for the strip right away: after sleep, or asked for in the window
     pub poke: Arc<AtomicBool>,
+    /// it changed the settings itself: the window and the tray have to hear of it
+    pub news: Arc<AtomicBool>,
     dark: Arc<(Mutex<bool>, Condvar)>,
 }
 
@@ -523,7 +497,7 @@ const PAUSES: [u64; 5] = [2, 5, 10, 20, 30];
 
 impl Halo {
     pub fn start(sh: Arc<Shared>) -> Halo {
-        let h = Halo { state: Arc::new(Mutex::new(State { link: "wait", ..Default::default() })), poke: Default::default(), dark: Default::default() };
+        let h = Halo { state: Arc::new(Mutex::new(State { link: "wait", ..Default::default() })), poke: Default::default(), news: Default::default(), dark: Default::default() };
         let me = h.clone();
         let _ = std::thread::Builder::new().name("halo".into()).spawn(move || me.run(sh));
         h
@@ -552,7 +526,8 @@ impl Halo {
         let mut rev = u64::MAX;
         let mut cfg = sh.cfg.lock().unwrap().clone();
         let mut link: Option<ble::Link> = None;
-        let (mut out, mut play) = (Sender::default(), Play::default());
+        let (mut out, mut play, mut repair) = (Sender::default(), Play::default(), Repair::default());
+        let mut moving: Option<Instant> = None;
         let (mut tries, mut retry) = (0usize, Instant::now());
         let (start, mut last, mut checked) = (Instant::now(), Instant::now(), Instant::now());
         loop {
@@ -633,24 +608,36 @@ impl Halo {
             if sh.halo_again.swap(false, Relaxed) {
                 play.restart();
             }
-            let follow = following(&cfg);
             let test = sh.halo_test.lock().unwrap().filter(|t| t.1 > Instant::now()).map(|t| t.0);
             let away = sh.away.load(Relaxed);
+            if sh.halo_move.swap(false, Relaxed) && !quit && !away {
+                if let Some(l) = &link {
+                    if l.write(&power(true), true) && l.write(&MOVE, true) {
+                        moving = Some(Instant::now() + Duration::from_secs(20));
+                    }
+                }
+            }
+            if let Some(end) = moving {
+                if link.is_some() && !quit && !away && Instant::now() < end {
+                    continue;
+                }
+                // Everything is said again, also "off".
+                (moving, out) = (None, Sender::default());
+            }
             let lit = !quit && !away && (h.on || test.is_some());
             let work = lit && (link.is_some() || viewed);
-            sh.halo_needs.store(if work { needs(&h.look, follow) } else { 0 }, Relaxed);
+            sh.halo_needs.store(if work { needs(&h.look) } else { 0 }, Relaxed);
             if work {
                 let live = sh.halo_live.lock().unwrap().clone();
-                let (c, k) = play.step(&h.look, follow, &live, cfg.gentle, dt);
-                let bright = if follow.is_some() { h.follow } else { h.look.bright };
+                let (c, k) = play.step(&h.look, &live, cfg.gentle, dt);
                 let (c, bytes) = match test {
                     Some(t) => (t, t.bytes()),
                     None => {
-                        let c = even(c, &h.damage);
-                        (c, dim(c, bright * k))
+                        let (c, fade) = repair.step(c, &h.damage, dt);
+                        (c, dim(c, h.look.bright * k * fade))
                     }
                 };
-                let left = if follow.is_none() { play.left(&h.look) } else { None };
+                let left = play.left(&h.look);
                 {
                     let mut s = self.state.lock().unwrap();
                     (s.now, s.lit, s.left) = (c.hex(), true, left.map(|l| (l / 60.0).ceil() as u32));
@@ -662,6 +649,7 @@ impl Halo {
                         c.halo.look.effect = "still".into();
                         c.halo.preset.clear();
                     });
+                    self.news.store(true, Relaxed);
                     continue;
                 }
                 self.send(&mut link, &mut out, Goal::Show(bytes), start);
@@ -711,20 +699,21 @@ impl Halo {
                 }
             }
         });
+        self.news.store(true, Relaxed);
     }
 }
 
 /// For the window: what never changes while the program runs.
 pub fn about() -> Value {
-    json!({ "ready": READY, "tests": TESTS.iter().map(|t| t.0).collect::<Vec<_>>(), "most": MOST_OWN })
+    json!({ "ready": READY, "most": MOST_OWN })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn patchy(how: &str, list: &[&str]) -> Damage {
-        Damage { on: true, how: how.into(), patchy: list.iter().map(|s| s.to_string()).collect() }
+    fn parts(list: [&str; 3]) -> Damage {
+        Damage { fix: true, parts: list.map(String::from).to_vec() }
     }
 
     #[test]
@@ -794,67 +783,73 @@ mod tests {
     }
 
     #[test]
-    fn a_damaged_strip_keeps_to_even_colors() {
-        // Blue is dead in places: everything with blue in it looks patchy.
-        let d = patchy("out", &["blue", "white", "cyan", "magenta"]);
-        assert_eq!(even(C(1.0, 0.0, 0.0), &d), C(1.0, 0.0, 0.0));
-        assert_eq!(even(C(1.0, 1.0, 0.0), &d), C(1.0, 1.0, 0.0));
-        assert_eq!(even(C(0.0, 1.0, 1.0), &d), C(0.0, 1.0, 0.0), "cyan turns green");
-        assert_eq!(even(C(1.0, 1.0, 1.0), &d), C(1.0, 1.0, 0.0), "white turns yellow");
-        assert_eq!(even(C(0.0, 0.0, 1.0), &d), C(0.0, 1.0, 0.0), "blue has nothing left, so the nearest");
-        assert_eq!(even(C(0.5, 0.0, 1.0), &d), C(1.0, 0.0, 0.0), "as bright as asked for");
-        // Turned down instead of left out.
-        let low = even(C(0.0, 1.0, 1.0), &patchy("low", &["blue"]));
-        assert!(low.1 == 1.0 && (low.2 - 0.15).abs() < 1e-6);
-        assert_eq!(even(C(0.0, 0.0, 1.0), &patchy("low", &["blue"])), C(0.0, 0.0, 1.0));
-        // Only red is left.
-        let d = patchy("out", &["green", "blue", "white", "yellow", "cyan", "magenta"]);
-        for c in [C(0.0, 1.0, 0.0), C(0.0, 0.0, 1.0), C(1.0, 1.0, 1.0), C(0.0, 1.0, 1.0)] {
-            assert_eq!(even(c, &d), C(1.0, 0.0, 0.0));
+    fn repair_mode_keeps_red_and_green_and_shows_blue_alone() {
+        let d = Damage::default();
+        let show = |c: C, d: &Damage| Repair::default().step(c, d, 0.025).0;
+        for c in [C(1.0, 0.0, 0.0), C(1.0, 0.35, 0.0), C(1.0, 1.0, 0.0), C(0.4, 1.0, 0.0), C(0.0, 1.0, 0.0), C(0.0, 0.0, 1.0), C(0.0, 0.0, 0.3)] {
+            assert_eq!(show(c, &d), c, "clean already");
         }
-        // Switched off, nothing marked, or nothing usable: left as it is.
-        let c = C(0.2, 0.4, 0.9);
-        assert_eq!(even(c, &Damage { on: false, ..d }), c);
-        assert_eq!(even(c, &patchy("out", &[])), c);
-        let all: Vec<&str> = TESTS.iter().map(|t| t.0).collect();
-        assert_eq!(even(c, &patchy("out", &all)), c);
+        assert_eq!(show(WHITE, &d), C(1.0, 1.0, 0.0), "white turns yellow");
+        assert_eq!(show(C(0.0, 1.0, 1.0), &d), C(0.0, 1.0, 0.0), "cyan turns green");
+        assert_eq!(show(C(1.0, 0.0, 1.0), &d), C(1.0, 0.0, 0.0), "magenta turns red");
+        assert_eq!(show(C(0.4, 0.1, 1.0), &d), C(0.0, 0.0, 1.0), "purple turns blue");
+        assert_eq!(show(C(0.5, 0.0, 0.4), &d), C(0.5, 0.0, 0.0), "as bright as asked for");
+        // Every one alone, and a channel that is never used.
+        assert_eq!(show(C(1.0, 0.35, 0.0), &parts(["mix", "alone", "alone"])), C(1.0, 0.0, 0.0));
+        let no_blue = parts(["mix", "mix", "out"]);
+        assert_eq!(show(C(0.0, 0.0, 1.0), &no_blue), C(0.0, 1.0, 0.0), "its neighbor");
+        assert_eq!(show(C(0.0, 0.0, 1.0), &parts(["out", "out", "out"])), C(0.0, 0.0, 1.0), "never dark by mistake");
+        // Switched off it changes nothing.
+        assert_eq!(show(C(0.3, 0.5, 0.2), &Damage { fix: false, ..d }), C(0.3, 0.5, 0.2));
+        assert_eq!(show(BLACK, &no_blue), BLACK);
     }
 
     #[test]
-    fn no_marked_color_ever_reaches_the_strip() {
-        // Every way of marking the seven colors, with colors from all over the wheel.
-        for bits in 0..128u32 {
-            let list: Vec<&str> = TESTS.iter().enumerate().filter(|(i, _)| bits >> i & 1 == 1).map(|(_, t)| t.0).collect();
-            let d = patchy("out", &list);
-            for k in 0..60 {
-                for s in [1.0, 0.6, 0.0] {
-                    let c = even(hsv(k as f32 / 60.0, s, 1.0), &d);
-                    let v = [c.0, c.1, c.2];
-                    assert!(v.iter().all(|x| x.is_finite() && *x >= 0.0) && c.peak() > 0.99);
-                    if bits != 127 {
-                        for t in TESTS.iter().filter(|t| list.contains(&t.0)) {
-                            let mask = (0..3).filter(|k| v[*k] > c.peak() * 0.08).fold(0u8, |m, k| m | 1 << k);
-                            assert_ne!(mask, t.1, "{list:?}: {c:?}");
-                        }
-                    }
+    fn repair_mode_never_mixes_what_must_not_mix() {
+        // Every setting, with colors running around the wheel, also on the way from one to the next.
+        let ways = ["mix", "alone", "out"];
+        for n in 0..27 {
+            let d = parts([ways[n % 3], ways[n / 3 % 3], ways[n / 9]]);
+            let mut r = Repair::default();
+            for i in 0..4000 {
+                let (c, k) = r.step(hsv(i as f32 / 400.0, [1.0, 0.5, 0.05][i % 3], 1.0), &d, 0.025);
+                let v = dim(c, 80.0 * k);
+                let lit = v.iter().filter(|x| **x > 0).count();
+                assert!((0.0..=1.0).contains(&k) && c.peak() > 0.99, "{:?}: {c:?}", d.parts);
+                for (p, x) in d.parts.iter().zip(v) {
+                    assert!(x == 0 || p == "mix" || lit == 1, "{:?}: {v:?}", d.parts);
+                    assert!(x == 0 || p != "out" || n == 26, "{:?}: {v:?}", d.parts);
                 }
             }
         }
     }
 
     #[test]
+    fn repair_mode_changes_over_in_the_dark_and_does_not_flicker() {
+        let d = Damage::default();
+        let mut r = Repair::default();
+        assert_eq!(r.step(C(1.0, 0.0, 0.0), &d, 0.025), (C(1.0, 0.0, 0.0), 1.0));
+        let way: Vec<(C, f32)> = (0..20).map(|_| r.step(C(0.0, 0.0, 1.0), &d, 0.025)).collect();
+        assert!(way.iter().any(|x| x.1 == 0.0) && way[19] == (C(0.0, 0.0, 1.0), 1.0), "{way:?}");
+        // Red to yellow mixes, so there is no dip.
+        let mut r = Repair::default();
+        assert!((0..20).all(|i| r.step(C(1.0, i as f32 / 20.0, 0.0), &d, 0.025).1 == 1.0));
+        // Two that are about even.
+        let shown: Vec<C> = (0..100).map(|i| r.step(C(0.0, 0.99 + 0.01 * (i % 2) as f32, 1.0), &d, 0.025).0).collect();
+        assert!(shown[20..].iter().all(|c| *c == shown[20]));
+    }
+
+    #[test]
     fn every_look_plays_without_nonsense() {
-        let live = Live { strip: C(0.2, 0.9, 0.4), ..Default::default() };
+        let live = Live::default();
         for r in READY {
             let mut look = r.look();
             look.tidy();
             assert_eq!(look, r.look(), "{}: tidy as it comes", r.id);
-            for follow in [None, Some(Follow::Screen), Some(Follow::Strip)] {
-                let mut p = Play::default();
-                for _ in 0..3000 {
-                    let (c, k) = p.step(&look, follow, &live, false, 0.05);
-                    assert!((0.0..=1.0).contains(&k) && [c.0, c.1, c.2].iter().all(|v| (0.0..=1.001).contains(v)), "{}: {c:?} {k}", r.id);
-                }
+            let mut p = Play::default();
+            for _ in 0..3000 {
+                let (c, k) = p.step(&look, &live, false, 0.05);
+                assert!((0.0..=1.0).contains(&k) && [c.0, c.1, c.2].iter().all(|v| (0.0..=1.001).contains(v)), "{}: {c:?} {k}", r.id);
             }
         }
     }
@@ -865,13 +860,13 @@ mod tests {
         let mut p = Play::default();
         let mut was = 1.0;
         for _ in 0..1190 {
-            let (_, k) = p.step(&look, None, &Live::default(), false, 0.05);
+            let (_, k) = p.step(&look, &Live::default(), false, 0.05);
             assert!(k <= was);
             was = k;
         }
         assert!(was < 0.02 && p.left(&look).unwrap() > 0.0);
         for _ in 0..20 {
-            p.step(&look, None, &Live::default(), false, 0.05);
+            p.step(&look, &Live::default(), false, 0.05);
         }
         assert_eq!(p.left(&look), Some(0.0));
         p.restart();
@@ -887,7 +882,7 @@ mod tests {
             if i == 100 {
                 look.colors = vec!["#0000ff".into()];
             }
-            let (c, k) = p.step(&look, None, &Live::default(), false, 0.025);
+            let (c, k) = p.step(&look, &Live::default(), false, 0.025);
             sent += s.next(Goal::Show(dim(c, look.bright * k)), i as f64 * 0.025).is_some() as u32;
         }
         assert!(sent < 40, "a still light keeps quiet: {sent}");
@@ -905,14 +900,14 @@ mod tests {
 
     #[test]
     fn broken_settings_are_mended() {
-        let c: Config = serde_json::from_str(r##"{"halo":{"look":{"effect":"gone","colors":["nope","#éé00"],"bright":-5,"speed":900},"follow":0,"start":"x","stop":"","preset":"gone","address":"zz","mine":[{"name":"  "}],"damage":{"how":"?","patchy":["blue","pink"]}}}"##).unwrap();
+        let c: crate::config::Config = serde_json::from_str(r##"{"halo":{"look":{"effect":"gone","colors":["nope","#éé00"],"bright":-5,"speed":900},"start":"x","stop":"","preset":"gone","address":"zz","mine":[{"name":"  "}],"damage":{"parts":["alone","pink"]}}}"##).unwrap();
         let h = c.tidy().halo;
         assert_eq!((h.look.effect.as_str(), h.look.colors.len(), h.look.bright, h.look.speed), ("still", 1, 1.0, 100.0));
-        assert_eq!((h.start.as_str(), h.stop.as_str(), h.damage.how.as_str(), h.mine[0].name.as_str()), ("last", "off", "out", "My look 1"));
-        assert!(h.preset.is_empty() && h.address.is_empty() && h.damage.patchy == ["blue"]);
+        assert_eq!((h.start.as_str(), h.stop.as_str(), h.mine[0].name.as_str()), ("last", "off", "My look 1"));
+        assert!(h.preset.is_empty() && h.address.is_empty() && h.damage.parts == ["alone", "mix", "alone"]);
         // Settings from before IVY Halo.
-        let old: Config = serde_json::from_str("{}").unwrap();
-        assert!(old.halo.link && old.halo.free && old.halo.key == "Alt+H");
+        let old: crate::config::Config = serde_json::from_str("{}").unwrap();
+        assert!(old.halo.link && old.halo.damage.fix && old.halo.key == "Alt+H");
     }
 
     #[test]
@@ -925,59 +920,36 @@ mod tests {
     }
 
     #[test]
-    fn the_room_goes_along_with_sync_presets_and_back() {
+    fn nothing_else_in_the_program_touches_the_room() {
         let sh = Shared::default();
         sh.change(|c| {
             c.halo.on = false;
-            c.halo.look.colors = vec!["#123456".into()];
+            c.halo.look = READY[3].look();
+            // Left behind by the test version in which the room went along.
+            c.sync.tweaks.entry("fire".into()).or_default().extend([("/halo/on".into(), json!(true)), ("/halo/look".into(), json!({})), ("/brightness".into(), json!(50))]);
         });
-        let now = |sh: &Shared| {
-            let c = sh.cfg.lock().unwrap();
-            (c.halo.on, following(&c))
-        };
-        assert_eq!(now(&sh), (false, None));
-        crate::presets::apply(&sh, "fire");
-        assert_eq!(now(&sh), (true, Some(Follow::Strip)));
-        crate::presets::apply(&sh, "screen");
-        assert_eq!(now(&sh), (true, Some(Follow::Screen)));
-        // Its own look for a while; the next preset takes it along again.
-        sh.change(|c| c.halo.free = true);
-        assert_eq!(now(&sh).1, None);
-        crate::presets::apply(&sh, "ocean");
-        assert_eq!(now(&sh), (true, Some(Follow::Strip)));
-        // The ambience shortcut on top, and off again.
-        crate::glow::toggle_ambience(&sh);
-        assert_eq!(now(&sh), (true, Some(Follow::Screen)));
-        crate::glow::toggle_ambience(&sh);
-        assert_eq!(now(&sh), (true, Some(Follow::Strip)));
+        let room = |sh: &Shared| serde_json::to_string(&sh.cfg.lock().unwrap().halo).unwrap();
+        let start = room(&sh);
+        for p in crate::presets::PRESETS {
+            crate::presets::apply(&sh, p.id);
+            crate::presets::edit(&sh, p.id, "/halo/on", json!(true));
+            assert_eq!(room(&sh), start, "{}", p.id);
+            crate::glow::toggle_ambience(&sh);
+            assert_eq!(room(&sh), start);
+            crate::glow::toggle_ambience(&sh);
+        }
         crate::presets::stop(&sh);
-        assert_eq!(now(&sh), (false, None));
-        assert_eq!(sh.cfg.lock().unwrap().halo.look.colors, ["#123456"]);
         crate::glow::toggle_ambience(&sh);
-        assert_eq!(now(&sh), (true, Some(Follow::Screen)));
         crate::glow::toggle_ambience(&sh);
-        assert_eq!(now(&sh), (false, None));
-        // Told not to go along: nothing touches it.
-        sh.change(|c| c.halo.along = false);
-        crate::presets::apply(&sh, "fire");
-        assert_eq!(now(&sh), (false, None));
-        crate::presets::stop(&sh);
-        assert_eq!(now(&sh), (false, None));
-    }
-
-    #[test]
-    fn personal_places_keep_the_room_too() {
-        let sh = Shared::default();
-        sh.change(|c| c.halo.look = READY[0].look());
+        assert_eq!(room(&sh), start);
+        // Personal places: the room keeps what it shows from one to the next.
         crate::mine::load(&sh, 0);
-        sh.change(|c| c.halo.look = READY[3].look());
         crate::mine::load(&sh, 1);
-        sh.change(|c| {
-            c.halo.on = false;
-            c.halo.key = "F9".into();
-        });
+        sh.change(|c| c.halo.look = READY[0].look());
+        let start = room(&sh);
         crate::mine::load(&sh, 0);
-        let c = sh.cfg.lock().unwrap();
-        assert!(c.halo.on && c.halo.look == READY[3].look() && c.halo.key == "F9");
+        assert_eq!(room(&sh), start);
+        let c = sh.cfg.lock().unwrap().clone().tidy();
+        assert_eq!(c.sync.tweaks["fire"].keys().collect::<Vec<_>>(), ["/brightness"], "the old settings are cleared away");
     }
 }

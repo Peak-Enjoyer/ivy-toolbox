@@ -1134,9 +1134,9 @@ function placeCard(p, i) {
 }
 function drawMine() {
   const at = S.mine.at;
-  const apps = [["light", "IVY Light"], ["side", "Side Monitors"], ["frost", "IVY Frost"], ["glow", "IVY Glow"], ["halo", "IVY Halo"]];
+  const apps = [["light", "IVY Light"], ["side", "Side Monitors"], ["frost", "IVY Frost"], ["glow", "IVY Glow"]];
   $("#sync").replaceChildren(syncSwitch(),
-    el("div", { className: "head" }, el("div", {}, el("h2", {}, "My presets"), el("p", {}, "Fifteen places of your own. While one is on, what you change in IVY Light, Side Monitors, IVY Frost, IVY Glow and IVY Halo is saved into it.")),
+    el("div", { className: "head" }, el("div", {}, el("h2", {}, "My presets"), el("p", {}, "Fifteen places of your own. While one is on, what you change in IVY Light, Side Monitors, IVY Frost and IVY Glow is saved into it.")),
       el("div", { className: "tools" }, ...(at === null ? [] : [button("Done", () => mine("done"))]), ...(S.mine.back ? [button("Back to how it was", () => mine("back"))] : []))),
     ...(at === null ? [] : [el("div", { className: "chips changing" }, el("span", {}, "Change " + mineName(at) + " in:"), ...apps.map(([v, name]) => button(name, () => go(v), "")))]),
     el("div", { style: "max-width:420px;margin-bottom:14px" }, flip("Keep the brightness of the monitors, too", S.mine.level, v => { S.mine.level = v; send("mine", { do: "level", v }); }, "Each preset then brings its own IVY Bright.")),
@@ -1168,7 +1168,7 @@ function drawSync() {
       ...(p.id === "load" ? [quickPick(p), coolerPick(p)] : []));
   };
   $("#sync").replaceChildren(syncSwitch(),
-    el("div", { className: "head" }, el("div", {}, el("h2", {}, "Sync Presets"), el("p", {}, "One click sets the light strip, the PC's lights, the cooler screen and your room together.")),
+    el("div", { className: "head" }, el("div", {}, el("h2", {}, "Sync Presets"), el("p", {}, "One click sets the light strip, the PC's lights and the cooler screen together.")),
       ...(S.cfg.sync.before ? [button("Back to how it was", () => send("preset_off"))] : [])),
     el("div", { className: "cards" }, ...S.presets_sync.map(card)));
 }
@@ -1209,14 +1209,13 @@ function drawPreset(p) {
     drawSync();
   });
 
-  const roomSwitch = label => sw(label, "/halo/on", c.halo.on);
 
   // ---- everything at once
   const all = [];
   if (p.id === "load") all.push(field("Everything shows", [...READINGS, ["", "Each part its own"]], g.load.all, v => { set("/glow/load/all", v); g.load.all = v; drawSync(); }),
     field("Cooler screen", [["screen:load", "Numbers and bars"], ["screen:heat", "Color, like the PC"]], f.item, v => { set("/frost/item", v); drawSync(); }));
   if (p.mode === "sync") all.push(field("Look on the PC and cooler", SCREEN_LOOKS, a.look, v => { set("/glow/ambience/look", v); set("/frost/screen_look", ""); drawSync(); }));
-  all.push(slider("Brightness", 1, 100, Math.round(c.brightness), pc, v => ["/brightness", "/glow/bright", "/frost/brightness", "/side/brightness", ...(c.halo.along ? ["/halo/follow"] : [])].forEach(k => set(k, v))));
+  all.push(slider("Brightness", 1, 100, Math.round(c.brightness), pc, v => ["/brightness", "/glow/bright", "/frost/brightness", "/side/brightness"].forEach(k => set(k, v))));
   if (p.id === "load") {
     const list = loadColors();
     all.push(el("div", { className: "sides" }, swatch(list, 2, "Cool / idle"), swatch(list, 3, "Warm"), swatch(list, 4, "Hot / busy")));
@@ -1231,7 +1230,7 @@ function drawPreset(p) {
     if (m.colors.length) { const [min, max] = HOW_MANY[m.id] || [1, 8]; all.push(colorEditor([...colors(m)], min, max, list => { fx().colors = [...list]; saveFx(); })); }
   }
   all.push(sideSwitch("Side monitors glow too"));
-  if (c.halo.along) all.push(roomSwitch("Room lights go along"));
+
 
   // ---- IVY Light
   const light = [s("Brightness", "/brightness", c.brightness, 1)];
@@ -1284,13 +1283,6 @@ function drawPreset(p) {
     else glow.push(hint("Your PC shows the same effect as the strip. Its colors and speed are under IVY Light."));
   }
 
-  // ---- IVY Halo: the strip in the room
-  const room = [];
-  if (!c.halo.along) room.push(hint("IVY Halo does not go along with sync presets. You can change that on its page."), button("Open IVY Halo", () => go("halo")));
-  else {
-    room.push(roomSwitch("Goes along with this preset"));
-    if (c.halo.on) room.push(s("Brightness", "/halo/follow", c.halo.follow, 1), hint(p.mode === "sync" ? "Your room takes the color of the whole screen." : "Your room takes the strongest color of the effect. The strip on the wall shows one color at a time."));
-  }
 
   // ---- IVY Bright: left alone unless asked for
   const level = own["/screen/level"];
@@ -1298,7 +1290,7 @@ function drawPreset(p) {
   if (level != null) bright.push(s("Brightness of all monitors", "/screen/level", level));
 
   const more = el("details", { className: "more", open: moreOpen }, el("summary", {}, "Settings for each app"),
-    el("div", { className: "editor" }, part("IVY Light", ...light), part("Side Monitors", ...side), part("IVY Frost", ...frost), part("IVY Glow", ...glow), part("IVY Halo", ...room), part("IVY Bright", ...bright)));
+    el("div", { className: "editor" }, part("IVY Light", ...light), part("Side Monitors", ...side), part("IVY Frost", ...frost), part("IVY Glow", ...glow), part("IVY Bright", ...bright)));
   more.ontoggle = () => moreOpen = more.open;
   $("#sync").replaceChildren(
     el("div", { className: "head" }, el("div", {}, el("button", { className: "back", onclick: () => { editing = null; drawSync(); } }, "← All presets"), el("h2", {}, p.name),
@@ -1317,22 +1309,18 @@ const HTEST = { red: "#ff0000", green: "#00ff00", blue: "#0000ff", white: "#ffff
 const cap1 = t => t[0].toUpperCase() + t.slice(1);
 let hRename = -1, hDelete = -1, hTesting = "", hDamageOpen = false;
 const saveHalo = more => send("halo", { v: H(), ...more });
-// What the room goes along with right now: the name for it, or nothing.
-function roomWith() {
-  const c = S.cfg, h = c.halo;
-  if (!h.along || h.free) return "";
-  if (c.glow.before) return "your screen";
-  const p = S.presets_sync.find(presetOn);
-  return p ? "the sync preset " + p.name : "";
+function ownLook(change, more) { const h = H(); change(h.look); h.preset = ""; h.on = true; saveHalo(more); }
+// What repair mode makes of a color (the same as `Repair` in halo.rs).
+function cleanOf(color) {
+  const v = rgbOf(color), top = Math.max(...v), p = H().damage.parts, none = p.every(x => x === "out");
+  const mix = [0, 1, 2].filter(k => p[k] === "mix"), can = [...(mix.length ? [mix] : []), ...[0, 1, 2].filter(k => none || p[k] === "alone").map(k => [k])];
+  const sum = g => g.reduce((a, k) => a + v[k], 0), best = can.reduce((a, g) => sum(a) >= sum(g) ? a : g);
+  let out = v.map((x, k) => best.includes(k) ? x : 0); const most = Math.max(...out);
+  if (most > top * .08) out = out.map(x => x * top / most);
+  else { const n = [[0, 1, 2], [1, 0, 2], [2, 1, 0]][v.indexOf(top)].find(k => best.includes(k)); out = v.map((x, k) => k === n ? top : 0); }
+  return hexOf(out);
 }
-// A look of one's own. While a sync preset runs, the room lets go of it.
-function ownLook(change, more) {
-  const h = H(), was = roomWith();
-  change(h.look); h.preset = "";
-  if (was) h.free = true;
-  h.on = true; saveHalo(more);
-  if (was) drawHalo();
-}
+const shownOf = list => H().damage.fix ? [...new Set(list.map(cleanOf))] : list;
 function haloWords() {
   const r = S.room || {}, h = H();
   return { on: [true, !h.on ? "Connected, light is off" : "Connected" + (h.name ? ", " + h.name : "")], search: [null, "Looking for your strip…"], wait: [null, "Looking for your strip…"],
@@ -1383,17 +1371,22 @@ function drawPicker() {
   mark(color);
   $("#hpick").replaceChildren(wheel, el("div", { id: "hnums" },
     el("div", { className: "four" }, ...boxes.map((b, i) => el("label", {}, ["Red", "Green", "Blue"][i], b)), el("label", {}, "Color code", hex)),
-    el("div", { className: "quickcolors" }, ...HQUICK.map(c => el("button", { title: c, "aria-label": "Color " + c, style: "background:" + c, onclick: () => use(c) }))),
-    ...(H().damage.on ? [el("p", { className: "hint", style: "display:flex;align-items:center;gap:9px" }, el("i", { id: "hwas", style: "width:22px;height:22px;border-radius:6px;flex:none" }), "What your strip shows, with the patchy colors left out.")] : [])));
+    el("div", { className: "quickcolors" }, ...shownOf(HQUICK).map(c => el("button", { title: c, "aria-label": "Color " + c, style: "background:" + c, onclick: () => use(c) }))),
+    ...(H().damage.fix ? [el("p", { className: "hint", style: "display:flex;align-items:center;gap:9px" }, el("i", { id: "hwas", style: "width:22px;height:22px;border-radius:6px;flex:none" }), "What your strip shows. Repair mode picks the nearest clean color.")] : [])));
 }
 const sameLook = (a, b) => JSON.stringify([a.effect, a.colors, a.bright, a.speed, a.minutes]) === JSON.stringify([b.effect, b.colors, b.bright, b.speed, b.minutes]);
-const lookBar = l => l.effect === "cycle" ? "background:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00)" : l.effect === "screen" ? "background:linear-gradient(90deg,#ff2d9b,#7a3cff,#00d0ff)" : l.colors.length > 1 ? `background:linear-gradient(90deg,${l.colors.join(",")})` : `background:${l.colors[0]}`;
+function lookBar(l) {
+  const list = shownOf(l.effect === "cycle" ? ["#ff0000", "#ffff00", "#00ff00", "#00ffff", "#0000ff", "#ff00ff", "#ff0000"] : l.effect === "screen" ? ["#ff2d9b", "#7a3cff", "#00ff80"] : l.colors);
+  // Next to each other, because the strip does not mix them all either.
+  const n = list.length, stops = H().damage.fix ? list.map((c, i) => `${c} ${i * 100 / n}% ${(i + 1) * 100 / n}%`) : list;
+  return n > 1 ? `background:linear-gradient(90deg,${stops.join(",")})` : `background:${list[0]}`;
+}
 function useLook(l, id) {
-  const h = H(); if (roomWith()) h.free = true;
+  const h = H();
   h.look = structuredClone(l); h.preset = id || ""; h.on = true; saveHalo({ again: true }); drawHalo();
 }
 function markLooks() {
-  const h = H(), off = !h.on || !!roomWith(); let found = false;
+  const h = H(), off = !h.on; let found = false;
   for (const b of document.querySelectorAll("#hbody [data-look]")) { const i = b.dataset.look, on = !off && !found && (i.startsWith("own") ? !h.preset && sameLook(h.mine[+i.slice(3)].look, h.look) : h.preset === i); found ||= on; b.setAttribute("aria-pressed", on); }
 }
 function drawLooks() {
@@ -1414,38 +1407,32 @@ function drawLooks() {
 }
 function drawDamage() {
   const d = H().damage, stop = () => { hTesting = ""; send("halo_test", { v: "" }); };
-  const usable = S.halo.tests.some(t => !d.patchy.includes(t));
-  const row = t => {
-    const bad = d.patchy.includes(t), set = v => { d.patchy = d.patchy.filter(x => x !== t); if (v) d.patchy.push(t); saveHalo(); drawDamage(); };
-    const pick = (name, on, v) => el("button", { "aria-pressed": on, onclick: () => set(v) }, name);
+  const row = (t, i) => {
+    const pick = (name, v) => el("button", { "aria-pressed": d.parts[i] === v, onclick: () => { d.parts[i] = v; saveHalo(); drawHalo(); } }, name);
     return el("div", { className: hTesting === t ? "now" : "" }, el("i", { style: "background:" + HTEST[t] }), el("b", {}, cap1(t)),
-      button(hTesting === t ? "Showing" : "Show it", () => { if (hTesting === t) stop(); else { hTesting = t; send("halo_test", { v: HTEST[t] }); } drawDamage(); }), el("div", { className: "chips" }, pick("Even", !bad, false), pick("Patchy", bad, true)));
+      button(hTesting === t ? "Showing" : "Show it", () => { if (hTesting === t) stop(); else { hTesting = t; send("halo_test", { v: HTEST[t] }); } drawDamage(); }), ...(i < 3 ? [el("div", { className: "chips" }, pick("Mixes", "mix"), pick("Alone", "alone"), pick("Never", "out"))] : []));
   };
   const box = $("#hdamage"); box.open = hDamageOpen;
-  box.replaceChildren(el("summary", {}, "Damaged strip"),
-    el("p", { className: "hint" }, "Light every color once, look along the whole strip and mark the ones with dark or wrong spots. The switch then keeps every look, effect and the color wheel to colors that look even."),
-    el("div", { className: "mark" }, ...S.halo.tests.map(row)),
+  box.replaceChildren(el("summary", {}, "Repair the strip"),
+    el("p", { className: "hint" }, "As far as known, the strip gets one color for all of its LEDs, so single LEDs cannot be switched off. But a damaged LED only shows a wrong color when its dead part is mixed with another one. Shown alone, it is right or dark."),
+    el("p", { className: "hint" }, "Show each color and look along the whole strip. Red, green or blue with dark spots: set it to Alone. The last four are mixes, to see what is wrong without repair mode."),
+    el("div", { className: "mark" }, ...Object.keys(HTEST).map(row)),
     ...(hTesting ? [button("Stop the test", () => { stop(); drawDamage(); }, "btn main")] : []),
-    el("div", { style: "max-width:520px" }, flip("Only colors that look even", d.on, v => { d.on = v; saveHalo(); drawHalo(); }, !d.patchy.length ? "Nothing is marked as patchy yet." : usable ? "" : "Every color is marked, so nothing can be left out."),
-      field("The patchy parts of a color", [["out", "Leave them out"], ["low", "Turn them down"]], d.how, v => { d.how = v; saveHalo(); })));
+    el("p", { className: "hint", style: "margin-top:16px" }, "Can single LEDs be reached at all? Watch the strip for 20 seconds: does all of it change color together, or do colors travel along it?"),
+    button("Play the moving test", () => { hTesting = ""; send("halo_move"); drawDamage(); const b = [...$("#hdamage").querySelectorAll(".btn")].pop(); b.disabled = true; b.textContent = "Playing, look at the strip…"; setTimeout(() => drawDamage(), 20000); }),
+    ...(d.parts.every(p => p === "out") ? [el("p", { className: "hint" }, "All three are on Never, so each is shown alone.")] : []));
 }
 function drawHaloSide() {
-  const h = H(), l = h.look, box = $("#hside"), y = box.scrollTop, pc = v => Math.round(v) + "%", withRoom = roomWith(), kids = [], st = S.room || {};
+  const h = H(), l = h.look, box = $("#hside"), y = box.scrollTop, pc = v => Math.round(v) + "%", kids = [], st = S.room || {}, set = (k, v) => { ownLook(l => l[k] = v); markLooks(); };
   kids.push(flip("Room lights", h.on, v => { h.on = v; saveHalo(); drawHalo(); }));
-  if (withRoom) kids.push(el("p", { className: "hint" }, "Goes along with " + withRoom + ". Pick a color or a look for one of its own."),
-    slider("Brightness", 1, 100, Math.round(h.follow), pc, v => { h.follow = v; saveHalo(); }));
-  else {
-    const set = (k, v) => { ownLook(l => l[k] = v); markLooks(); };
-    kids.push(slider("Brightness", 1, 100, Math.round(l.bright), pc, v => set("bright", v)),
-      field("Effect", HEFFECTS, l.effect, v => { ownLook(l => l.effect = v, { again: true }); drawHalo(); }));
-    if (["drift", "cycle", "breathe", "jump", "sound"].includes(l.effect)) kids.push(slider("Speed", 0, 100, Math.round(l.speed), pc, v => set("speed", v)));
-    if (l.effect === "sleep") kids.push(slider("Fades out in", 1, 120, Math.round(l.minutes), v => v + " min", v => set("minutes", v)), button("Start again", () => saveHalo({ again: true })));
-    if (["drift", "breathe", "jump", "sound"].includes(l.effect)) kids.push(el("h3", {}, "Colors"), colorEditor([...l.colors], 1, 8, list => { ownLook(l => l.colors = [...list]); drawPicker(); markLooks(); }));
-    if (l.effect === "sound") kids.push(el("p", { className: "hint" }, "Listens to the sound your PC plays, not to your microphone."));
-    if (h.along && h.free && (S.cfg.glow.before || S.presets_sync.find(presetOn))) kids.push(el("div", { style: "margin-top:16px" }, button("Go along with the sync preset", () => { h.free = false; h.on = true; saveHalo(); drawHalo(); })));
-  }
-  kids.push(el("h3", {}, "With the rest"),
-    flip("Goes along with Sync Presets", h.along, v => { h.along = v; saveHalo(); drawHalo(); }, "One click sets the room, too. Also with the shortcut for all the ambience."),
+  kids.push(flip("Repair mode", h.damage.fix, v => { h.damage.fix = v; saveHalo(); drawHalo(); }, "Keeps to colors your damaged LEDs can show. More under “Repair the strip”."),
+    slider("Brightness", 1, 100, Math.round(l.bright), pc, v => set("bright", v)),
+    field("Effect", HEFFECTS, l.effect, v => { ownLook(l => l.effect = v, { again: true }); drawHalo(); }));
+  if (["drift", "cycle", "breathe", "jump", "sound"].includes(l.effect)) kids.push(slider("Speed", 0, 100, Math.round(l.speed), pc, v => set("speed", v)));
+  if (l.effect === "sleep") kids.push(slider("Fades out in", 1, 120, Math.round(l.minutes), v => v + " min", v => set("minutes", v)), button("Start again", () => saveHalo({ again: true })));
+  if (["drift", "breathe", "jump", "sound"].includes(l.effect)) kids.push(el("h3", {}, "Colors"), colorEditor([...l.colors], 1, 8, list => { ownLook(l => l.colors = [...list]); drawPicker(); markLooks(); }));
+  if (l.effect === "sound") kids.push(el("p", { className: "hint" }, "Listens to the sound your PC plays, not to your microphone."));
+  kids.push(el("h3", {}, "Shortcut and start"),
     keyRow(h.key, "halo_key", k => h.key = k, st.key_ok === false ? "Another program already uses this one. Click to pick another." : "Room lights on or off, from anywhere."),
     field("When IVY Toolbox starts", [["last", "As it was last time"], ["on", "Always on, with the last look"], ["off", "Always off"]], h.start, v => { h.start = v; saveHalo(); }),
     field("When the PC shuts down", [["off", "Turn the room lights off"], ["stay", "Leave them on"]], h.stop, v => { h.stop = v; saveHalo(); }),

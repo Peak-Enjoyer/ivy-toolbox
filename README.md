@@ -99,7 +99,8 @@ user saw it do the right thing (2026-12-31):
 | "What do you show?" | `EF 01 77` |
 
 The answer comes on `FFD4`: `66 E3 23 41 20 01 RR GG BB 00 03 99`. Byte 3 is `23` for on, byte 4 is `41` for one fixed color.
-Not confirmed yet: the built-in effects (`BB <effect> <speed> 44`), so the program does not send them.
+One built-in effect, `BB 25 08 44`, was played for 20 seconds: the strip took it and reported mode `25`, speed `08`. The user
+has not watched it yet. "Play the moving test" on the page plays it again; the other effects are not sent.
 No brightness command is known, so the color is scaled. The status holds one color for the whole strip, and the dead
 spots come in groups of three LEDs: both point to a strip that is not addressable. Still to be checked with a moving effect.
 
@@ -107,9 +108,13 @@ spots come in groups of three LEDs: both point to a strip that is not addressabl
   thread of its own ("halo"), so slow Bluetooth never holds up the window or the other lights.
 - At most 20 colors a second, always the newest one; once it settles, it is sent again with confirmation (`Sender`).
 - It accepts one connection. Every service and the device must be closed, or Windows keeps the strip from the phone.
-- `halo::following`: with a sync preset or Alt+C the room takes one color, made from the light strip or the screen (`boil`).
-- `halo::even`: a damaged strip keeps to colors that look even. Works on channels, not on single LEDs.
-- A sync preset can carry `/halo/on`, `/halo/follow` and `/screen/level` (IVY Bright).
+- On its own by the user's wish: sync presets, personal presets and Alt+C never touch it. Settings from the test version
+  that did are cleared away in `Config::tidy`. The looks "Gaming" (screen) and "Party" (sound) are its own.
+- The user's strip: red works everywhere, green is dead in 3 LEDs, blue in a number of spots (most of the strip is fine).
+  An LED with a dead part shows a wrong color only when that part is mixed with another. Repair mode (`Repair`, on by
+  default) lets red and green mix and shows blue alone, so there it is right or dark, and dips to dark in between. Each
+  of the three can be set to mix, alone or never.
+- A sync preset can carry `/screen/level` (IVY Bright).
 
 ## IVY Frost
 
