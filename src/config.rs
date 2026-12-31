@@ -42,6 +42,7 @@ pub struct Config {
     pub side: crate::side::SideCfg,
     pub frost: crate::frost::FrostCfg,
     pub glow: crate::glow::GlowCfg,
+    pub sync: crate::presets::SyncCfg,
     /// SyncLight's own start-with-Windows entry, kept so it can be put back
     pub old_start: Option<String>,
 }
@@ -72,6 +73,7 @@ impl Default for Config {
             side: Default::default(),
             frost: Default::default(),
             glow: Default::default(),
+            sync: Default::default(),
             old_start: None,
         }
     }

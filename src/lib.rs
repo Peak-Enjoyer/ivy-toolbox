@@ -18,6 +18,7 @@ pub mod modes;
 pub mod output;
 pub mod overlay;
 pub mod player;
+pub mod presets;
 pub mod ram;
 pub mod side;
 pub mod strip;

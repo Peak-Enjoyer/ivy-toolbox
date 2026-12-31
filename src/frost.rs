@@ -368,6 +368,17 @@ pub fn compose(src: &Img, l: &Look, c: &FrostCfg, layer: Option<&[[f32; 4]]>, ou
     }
 }
 
+/// Light thrown on the finished picture (0xRRGGBB), the way a flash would: it brightens,
+/// never darkens, and leaves white as it is.
+pub fn flash(px: &mut [u8], rgb: u32) {
+    let k = [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255];
+    for p in px.chunks_exact_mut(3) {
+        for n in 0..3 {
+            p[n] += ((255 - p[n] as u32) * k[n] / 255) as u8;
+        }
+    }
+}
+
 /// Quarter turns, clockwise, of the finished picture.
 pub fn turned(px: &[u8], quarter: u8, out: &mut Vec<u8>) {
     const N: usize = SIDE;
@@ -411,6 +422,7 @@ pub fn run(sh: Arc<Shared>) {
     let (mut px, mut dirs, mut pack) = (vec![], vec![], vec![]);
     let mut seen = (overlay::Stats::default(), Now::default());
     let (mut count, mut since) = (0u32, Instant::now());
+    let mut washed = 0;
     while !sh.quit.load(Relaxed) {
         let r = sh.rev.load(Relaxed);
         let mut fresh = false;
@@ -539,9 +551,19 @@ pub fn run(sh: Arc<Shared>) {
             new = true;
         }
 
+        // ---- light from a sync preset (lightning, bursts)
+        let wash = sh.frost_wash.load(Relaxed);
+        if wash != washed {
+            washed = wash;
+            new = true;
+        }
+
         // ---- out with it. Without news the screen would soon show its logo again.
         if new || fresh || sent.elapsed() > Duration::from_millis(300) {
             compose(&img, &look, &cfg, cfg.overlay.on.then_some(&painter.layer[..]), &mut px);
+            if wash != 0 {
+                flash(&mut px, wash);
+            }
             if let Some(d) = &dev {
                 turned(&px, cfg.mount, &mut dirs);
                 cooler::pack(&dirs, &mut pack);

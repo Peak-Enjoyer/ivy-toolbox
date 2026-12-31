@@ -4,7 +4,7 @@
 use ivy::config::{self, Config};
 use ivy::engine::{self, Shared};
 use ivy::modes::{self, Kind, MODES};
-use ivy::{glow, gpu, heat, ram, side};
+use ivy::{glow, gpu, heat, presets, ram, side};
 use ivy::strip::Strip;
 use ivy::sys::{self, News};
 use ivy::{audio, capture, frost, icon, media, overlay};
@@ -469,7 +469,7 @@ impl App {
                 json!({ "name": d.name, "primary": d.primary, "x": d.rect.left, "y": d.rect.top, "w": w, "h": h, "label": format!("{}: {w} × {h}{}", i + 1, if d.primary { ", main" } else { "" }) })
             })
             .collect();
-        let v = json!({ "cfg": c, "modes": list, "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
+        let v = json!({ "presets_sync": presets::PRESETS, "cfg": c, "modes": list, "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
             "theirs": sys::run_entry(sys::THEIRS).is_some(), "strip": self.strip_state(), "view": self.view, "library": frost::library(), "frames": frost::frames(),
             "presets": overlay::PRESETS.iter().map(|p| json!({ "id": p.0, "name": p.1, "items": overlay::preset(p.0) })).collect::<Vec<_>>(),
             "fonts": overlay::FONTS.iter().map(|f| json!([f.0, f.1])).collect::<Vec<_>>(), "cool": self.cool_state(),
@@ -699,6 +699,20 @@ impl App {
                         self.push();
                     }
                 }
+            }
+            "preset" | "preset_off" => {
+                // A preset takes over from the ambience shortcut, which first puts things back.
+                if sh.cfg.lock().unwrap().glow.before.is_some() {
+                    glow::toggle_ambience(&sh);
+                }
+                if m["cmd"] == "preset" {
+                    let id = text("id");
+                    sh.change(|c| presets::apply(c, &id));
+                    self.strip.take_back();
+                } else {
+                    sh.change(presets::stop);
+                }
+                self.push();
             }
             "glow_key" => {
                 let v = text("v");

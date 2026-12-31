@@ -15,6 +15,7 @@ use crate::layout::Layout;
 use crate::modes::{self, def, glide, on_chip, Bars, MODES};
 use crate::output::{self, Look};
 use crate::player::{Inputs, Player};
+use crate::presets;
 use crate::side::{self, Lens};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -297,7 +298,7 @@ fn playing<'a>(c: &'a Config, p: &'a Part) -> &'a str {
         AMBIENCE
     } else if !p.shows.is_empty() {
         ""
-    } else if !p.mode.is_empty() {
+    } else if !p.mode.is_empty() && presets::active(c).is_none() {
         &p.mode
     } else {
         mode_of_everything(c)
@@ -343,7 +344,8 @@ fn mode_of_everything(c: &Config) -> &str {
 
 /// A part with its own effect, colors or speed needs its own player.
 fn wants_own(c: &Config, p: &Part) -> bool {
-    !matches!(playing(c, p), "" | AMBIENCE) && (!p.mode.is_empty() || !p.colors.is_empty() || p.speed.is_some())
+    // A sync preset is meant to run through every part, so their own wishes wait.
+    presets::active(c).is_none() && !matches!(playing(c, p), "" | AMBIENCE) && (!p.mode.is_empty() || !p.colors.is_empty() || p.speed.is_some())
 }
 
 fn player_for(old: Option<Player>, id: &str, m: ModeCfg, seed: u64) -> Player {

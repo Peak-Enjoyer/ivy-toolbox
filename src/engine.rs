@@ -4,13 +4,13 @@ use crate::capture::{self, Capture};
 use crate::color::*;
 use crate::config::Config;
 use crate::layout::Layout;
-use crate::{glow, ram};
+use crate::{glow, presets, ram};
 use crate::modes::*;
 use crate::output::{self, Look};
 use crate::player::*;
 use crate::strip::{Job, Strip};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -76,6 +76,8 @@ pub struct Shared {
     pub ram_want: AtomicBool,
     pub ram: Mutex<Option<crate::ram::Report>>,
     /// looked up once a second: the RAM helper is set up, and its driver is there
+    /// light a sync preset throws on the cooler screen, 0xRRGGBB
+    pub frost_wash: AtomicU32,
     pub ram_helper: AtomicBool,
     pub pawnio: AtomicBool,
 }
@@ -122,6 +124,8 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
     let mut glow = glow::Glow::default();
     glow.tune(&cfg);
     let mut ram = ram::Link::open();
+    // how bright the lights have been lately, to tell a sudden flash from that
+    let mut usual: Option<C> = None;
 
     while !sh.quit.load(Relaxed) {
         next += tick;
@@ -278,6 +282,20 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
             l.clear();
             l.extend(out.iter().map(|c| c.clamp() * k));
         }
+
+        // ---- to the cooler: lightning and bursts of a sync preset light up its screen too
+        let mut wash = 0;
+        if lit && presets::active(&cfg).is_some_and(|p| p.flash) && !out.is_empty() {
+            let now = out.iter().fold(BLACK, |a, c| a + c.clamp()) * (1.0 / out.len() as f32);
+            let was = usual.get_or_insert(now);
+            let rise = |now: f32, was: f32| (((now - was) * 2.2).clamp(0.0, 0.85) * 255.0) as u32;
+            wash = rise(now.0, was.0) << 16 | rise(now.1, was.1) << 8 | rise(now.2, was.2);
+            let k = follow(dt, 0.7);
+            *was = *was * (1.0 - k) + now * k;
+        } else {
+            usual = None;
+        }
+        sh.frost_wash.store(wash, Relaxed);
 
         // ---- to the PC
         let shown = sh.window_open.load(Relaxed) && sh.glow_view.load(Relaxed);
