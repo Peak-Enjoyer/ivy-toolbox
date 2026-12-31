@@ -4,6 +4,8 @@
 use crate::config::Config;
 use crate::engine::Shared;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
 use std::sync::atomic::Ordering::Relaxed;
 
 #[derive(Serialize)]
@@ -29,7 +31,7 @@ macro_rules! presets {
 
 pub const PRESETS: &[Preset] = presets![
     "screen", "Screen Ambience", "sync", crate::frost::SCREEN_ITEM, false, true, "The colors of your screen on the strip, the PC, the cooler and the side monitors.";
-    "load", "PC Load & Heat", "load", crate::frost::LOAD_ITEM, false, false, "Your processor and graphics card as gauges on the strip and the PC, with the bars and live numbers on the cooler.";
+    "load", "PC Load & Heat", "load", crate::frost::LOAD_ITEM, false, false, "Processor and graphics card: gauges on the strip, bars and numbers on the cooler, and each PC part lit for how hard it works.";
     "storm", "Thunderstorm", "storm", "ivy:ripples", true, false, "Dark clouds, and lightning that hits the strip, the PC and the cooler at once.";
     "rain", "Rainy Night", "rain", "ivy:ripples", false, false, "Drops running down, and rings on water on the cooler.";
     "fire", "Fireplace", "fire", "ivy:fire", false, false, "Warm flames everywhere.";
@@ -55,7 +57,15 @@ pub struct Before {
     pub cooler_item: String,
     pub side_called: bool,
     pub side_dismissed: bool,
+    /// the preset called the side monitors up or sent them away
+    pub side_touched: bool,
+    /// what the preset's own settings replaced
+    pub extra: Tweaks,
 }
+
+/// Settings a preset brings along, each named by where it sits in the settings file
+/// ("/side/style"), plus "/side_on" for whether the side monitors glow with it.
+pub type Tweaks = BTreeMap<String, Value>;
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -63,21 +73,72 @@ pub struct SyncCfg {
     /// the preset chosen last, empty = none
     pub preset: String,
     pub before: Option<Before>,
+    /// what was changed for each preset in its own settings
+    pub tweaks: BTreeMap<String, Tweaks>,
 }
 
 /// The preset that is running: still chosen, and the lights still doing what it set.
 pub fn active(c: &Config) -> Option<&'static Preset> {
-    PRESETS.iter().find(|p| p.id == c.sync.preset && c.mode == p.mode && c.on && c.glow.on && c.glow.together)
+    PRESETS.iter().find(|p| p.id == c.sync.preset && c.mode == p.mode && c.on && c.glow.together)
+}
+
+/// What a preset may bring along: how things look, nothing about the hardware.
+pub fn allowed(key: &str) -> bool {
+    const KEYS: &[&str] = &[
+        "/brightness", "/side_on", "/side/style", "/side/brightness", "/side/vivid", "/side/smooth", "/side/spread",
+        "/frost/on", "/frost/item", "/frost/brightness", "/frost/screen_look",
+        "/glow/on", "/glow/bright", "/glow/flip", "/glow/ambience/look", "/glow/ambience/spread", "/glow/ambience/vivid", "/glow/ambience/smooth",
+        "/glow/load/look", "/glow/load/shows", "/glow/gauge/vals", "/glow/gauge/colors",
+    ];
+    KEYS.contains(&key) || key.strip_prefix("/modes/").is_some_and(|m| crate::modes::def(m).is_some())
+}
+
+/// Writes one setting by its place and hands back what was there.
+fn write(c: &mut Config, key: &str, v: &Value) -> Value {
+    let (Ok(mut all), Some((parent, name))) = (serde_json::to_value(&*c), key.rsplit_once('/')) else { return Value::Null };
+    let Some(map) = all.pointer_mut(parent).and_then(Value::as_object_mut) else { return Value::Null };
+    let old = map.get(name).cloned().unwrap_or(Value::Null);
+    // An effect nobody has tuned has no entry at all.
+    if v.is_null() && parent == "/modes" {
+        map.remove(name);
+    } else {
+        map.insert(name.into(), v.clone());
+    }
+    // A value that does not fit is left out.
+    if let Ok(n) = serde_json::from_value::<Config>(all) {
+        *c = n.tidy();
+    }
+    old
+}
+
+/// Takes back the running preset's own settings.
+fn release(c: &mut Config) {
+    let extra = c.sync.before.as_mut().map(|b| std::mem::take(&mut b.extra)).unwrap_or_default();
+    for (key, old) in extra {
+        write(c, &key, &old);
+    }
+}
+
+fn side(sh: &Shared, on: bool) {
+    sh.side_called.store(on, Relaxed);
+    sh.side_dismissed.store(!on, Relaxed);
+}
+
+fn side_as_before(sh: &Shared, b: &Before) {
+    sh.side_called.store(b.side_called, Relaxed);
+    sh.side_dismissed.store(b.side_dismissed, Relaxed);
 }
 
 pub fn apply(sh: &Shared, id: &str) {
     let Some(p) = PRESETS.iter().find(|p| p.id == id) else { return };
     let (side_called, side_dismissed) = (sh.side_called.load(Relaxed), sh.side_dismissed.load(Relaxed));
     sh.change(|c| {
-        let running = active(c);
+        let running = active(c).is_some();
+        // The last preset's settings go first, so they do not carry over.
+        release(c);
         // Going from one preset to the next keeps what was there before the first.
-        if running.is_none() {
-            c.sync.before = Some(Before { mode: c.mode.clone(), on: c.on, glow_on: c.glow.on, together: c.glow.together, cooler_on: c.frost.on, cooler_item: c.frost.item.clone(), side_called, side_dismissed });
+        if !running || c.sync.before.is_none() {
+            c.sync.before = Some(Before { mode: c.mode.clone(), on: c.on, glow_on: c.glow.on, together: c.glow.together, cooler_on: c.frost.on, cooler_item: c.frost.item.clone(), side_called, side_dismissed, ..Default::default() });
         }
         c.sync.preset = p.id.into();
         c.mode = p.mode.into();
@@ -86,29 +147,84 @@ pub fn apply(sh: &Shared, id: &str) {
         c.glow.together = true;
         c.frost.on = true;
         c.frost.item = p.cooler.into();
-        if p.side {
-            sh.side_called.store(true, Relaxed);
-            sh.side_dismissed.store(false, Relaxed);
-        } else if running.is_some_and(|r| r.side) {
-            side_as_before(sh, c.sync.before.as_ref());
+        let mut glow_along = p.side.then_some(true);
+        for (key, v) in c.sync.tweaks.get(p.id).cloned().unwrap_or_default() {
+            if key == "/side_on" {
+                glow_along = v.as_bool();
+                continue;
+            }
+            let old = write(c, &key, &v);
+            if let Some(b) = &mut c.sync.before {
+                b.extra.insert(key, old);
+            }
+        }
+        if let Some(b) = &mut c.sync.before {
+            match glow_along {
+                Some(on) => side(sh, on),
+                None if b.side_touched => side_as_before(sh, b),
+                None => {}
+            }
+            b.side_touched = glow_along.is_some();
         }
     });
 }
 
-fn side_as_before(sh: &Shared, b: Option<&Before>) {
-    if let Some(b) = b {
-        sh.side_called.store(b.side_called, Relaxed);
-        sh.side_dismissed.store(b.side_dismissed, Relaxed);
+/// Changes one of a preset's own settings; while it runs, the change shows at once.
+/// An empty value goes back to the usual one.
+pub fn edit(sh: &Shared, id: &str, key: &str, v: Value) {
+    let Some(p) = PRESETS.iter().find(|p| p.id == id) else { return };
+    if !allowed(key) {
+        return;
+    }
+    sh.change(|c| {
+        let own = c.sync.tweaks.entry(p.id.into()).or_default();
+        if v.is_null() {
+            own.remove(key);
+        } else {
+            own.insert(key.into(), v.clone());
+        }
+        if active(c).is_none_or(|r| r.id != p.id) || c.sync.before.is_none() {
+            return;
+        }
+        if key == "/side_on" {
+            side(sh, v.as_bool().unwrap_or(p.side));
+            if let Some(b) = &mut c.sync.before {
+                b.side_touched = true;
+            }
+        } else if !v.is_null() {
+            let old = write(c, key, &v);
+            if let Some(b) = &mut c.sync.before {
+                b.extra.entry(key.into()).or_insert(old);
+            }
+        } else if let Some(old) = c.sync.before.as_mut().and_then(|b| b.extra.remove(key)) {
+            write(c, key, &old);
+        }
+    });
+}
+
+/// Forgets what was changed for a preset.
+pub fn reset(sh: &Shared, id: &str) {
+    let running = {
+        let mut c = sh.cfg.lock().unwrap();
+        c.sync.tweaks.remove(id);
+        active(&c).is_some_and(|p| p.id == id)
+    };
+    if running {
+        apply(sh, id);
+    } else {
+        sh.change(|_| {});
     }
 }
 
 /// Back to how it was.
 pub fn stop(sh: &Shared) {
     sh.change(|c| {
-        if PRESETS.iter().any(|p| p.side && p.id == c.sync.preset) {
-            side_as_before(sh, c.sync.before.as_ref());
-        }
+        release(c);
+        let brings_side = PRESETS.iter().any(|p| p.side && p.id == c.sync.preset);
         if let Some(b) = c.sync.before.take() {
+            if b.side_touched || brings_side {
+                side_as_before(sh, &b);
+            }
             c.mode = b.mode;
             c.on = b.on;
             c.glow.on = b.glow_on;
@@ -152,5 +268,46 @@ mod tests {
         stop(&sh);
         let c = sh.cfg.lock().unwrap();
         assert!(c.mode == "solid" && !c.on && !c.frost.on && !c.glow.together && c.frost.item == item && active(&c).is_none());
+    }
+
+    #[test]
+    fn a_preset_brings_its_own_settings_and_takes_them_back() {
+        use serde_json::json;
+        let sh = Shared::default();
+        sh.change(|c| c.brightness = 80.0);
+        let settings = |sh: &Shared| {
+            let mut v = serde_json::to_value(&*sh.cfg.lock().unwrap()).unwrap();
+            v.as_object_mut().unwrap().remove("sync");
+            v
+        };
+        let start = settings(&sh);
+        edit(&sh, "fire", "/brightness", json!(40));
+        edit(&sh, "fire", "/side_on", json!(true));
+        edit(&sh, "fire", "/side/style", json!("strip"));
+        edit(&sh, "fire", "/modes/fire", json!({ "vals": { "speed": 20 }, "colors": ["#ff0000"] }));
+        edit(&sh, "fire", "/old_start", json!("not a setting of a preset"));
+        assert_eq!(settings(&sh), start, "nothing changes until the preset runs");
+        apply(&sh, "fire");
+        {
+            let c = sh.cfg.lock().unwrap();
+            assert!(c.brightness == 40.0 && c.side.style == "strip" && c.modes["fire"].vals["speed"] == 20.0 && c.old_start.is_none());
+        }
+        assert!(sh.side_called.load(Relaxed));
+        // While it runs, a change shows at once, and another preset does not inherit it.
+        edit(&sh, "fire", "/glow/on", json!(false));
+        assert!(!sh.cfg.lock().unwrap().glow.on && active(&sh.cfg.lock().unwrap()).is_some());
+        apply(&sh, "snow");
+        {
+            let c = sh.cfg.lock().unwrap();
+            assert!(c.brightness == 80.0 && c.side.style != "strip" && !c.modes.contains_key("fire") && c.glow.on);
+        }
+        assert!(!sh.side_called.load(Relaxed));
+        apply(&sh, "fire");
+        assert_eq!(sh.cfg.lock().unwrap().brightness, 40.0);
+        reset(&sh, "fire");
+        assert!(sh.cfg.lock().unwrap().brightness == 80.0 && !sh.side_called.load(Relaxed));
+        edit(&sh, "fire", "/brightness", json!(30));
+        stop(&sh);
+        assert_eq!(settings(&sh), start);
     }
 }

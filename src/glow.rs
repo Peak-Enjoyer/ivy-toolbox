@@ -18,7 +18,7 @@ use crate::player::{Inputs, Player};
 use crate::presets;
 use crate::side;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -83,6 +83,36 @@ pub struct Gauge {
     pub colors: Vec<String>,
 }
 
+/// How "PC Load & Heat" shows on the PC.
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LoadLook {
+    /// "parts": every part one steady color for its own reading. "strip": the strip's
+    /// gauges, spread over the picture.
+    pub look: String,
+    /// what a part shows, by its id; empty = what suits its kind
+    pub shows: BTreeMap<String, String>,
+}
+
+/// What a part is best at showing.
+fn suits(p: &Part) -> &'static str {
+    match p.kind.as_str() {
+        "gpu" | "pump" => "gpu_temp",
+        "board" => "cpu",
+        "ram" => "mem",
+        _ => "cpu_temp",
+    }
+}
+
+/// The reading a part shows while the PC plays "PC Load & Heat" one color per part.
+fn load_reading<'a>(c: &'a Config, p: &Part) -> &'a str {
+    c.glow.load.shows.get(&p.id).map(String::as_str).unwrap_or_else(|| suits(p))
+}
+
+fn on_parts(c: &Config, p: &Part) -> bool {
+    c.glow.load.look != "strip" && playing(c, p) == "load"
+}
+
 /// How things were before the one shortcut turned the ambience on.
 #[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -132,6 +162,7 @@ pub struct GlowCfg {
     /// order the headers want the colors in
     pub order: [String; 2],
     pub gauge: Gauge,
+    pub load: LoadLook,
     /// the one shortcut for all the ambience
     pub key: String,
     pub before: Option<Before>,
@@ -159,7 +190,7 @@ impl Default for GlowCfg {
     fn default() -> Self {
         // The colors of the SignalRGB effect this takes over from ("Pastel Dream").
         let dream = ModeCfg { vals: HashMap::new(), colors: vec!["#f200ff".into(), "#5200ff".into(), "#0d80f2".into()] };
-        GlowCfg { on: true, bright: 100.0, together: false, mode: "aurora".into(), modes: HashMap::from([("aurora".to_string(), dream)]), flip: false, ambience: Ambience::default(), parts: default_parts(), order: ["GRB".into(), "GRB".into()], gauge: Gauge::default(), key: "Alt+C".into(), before: None, their_start: None }
+        GlowCfg { on: true, bright: 100.0, together: false, mode: "aurora".into(), modes: HashMap::from([("aurora".to_string(), dream)]), flip: false, ambience: Ambience::default(), parts: default_parts(), order: ["GRB".into(), "GRB".into()], gauge: Gauge::default(), load: LoadLook { look: "parts".into(), ..Default::default() }, key: "Alt+C".into(), before: None, their_start: None }
     }
 }
 
@@ -175,6 +206,10 @@ impl GlowCfg {
         for v in [&mut self.ambience.spread, &mut self.ambience.vivid, &mut self.ambience.smooth] {
             *v = v.map(|v| v.clamp(0.0, 100.0));
         }
+        if self.load.look != "strip" {
+            self.load.look = "parts".into();
+        }
+        self.load.shows.retain(|_, v| !v.is_empty() && SHOWS.contains(&v.as_str()));
         self.parts.truncate(32);
         let mut seen: Vec<String> = vec![];
         for (i, p) in self.parts.iter_mut().enumerate() {
@@ -405,7 +440,8 @@ impl Glow {
             if playing(c, p) == AMBIENCE {
                 n |= modes::SCREEN;
             } else if c.glow.before.is_none() {
-                n |= match p.shows.as_str() {
+                let shows = if p.shows.is_empty() && on_parts(c, p) { load_reading(c, p) } else { p.shows.as_str() };
+                n |= match shows {
                     "cpu_temp" => modes::HEAT,
                     "cpu" | "mem" => modes::LOAD,
                     "gpu_temp" | "gpu" | "vram" => modes::GPU,
@@ -458,7 +494,10 @@ impl Glow {
                         *a = *col;
                     }
                 } else if !p.shows.is_empty() {
-                    self.gauge(c, p, inp, dt, &mut out);
+                    // A load fills a part that has room for it; a temperature colors all of it.
+                    self.gauge(c, p, &p.shows, !p.shows.ends_with("temp") && p.count >= 4, inp, dt, &mut out);
+                } else if on_parts(c, p) {
+                    self.gauge(c, p, load_reading(c, p), false, inp, dt, &mut out);
                 } else {
                     let frame = match (self.own.get(&p.id), &self.all) {
                         (Some(own), _) => &own.out[..],
@@ -505,12 +544,12 @@ impl Glow {
         }
     }
 
-    fn gauge(&mut self, c: &Config, p: &Part, inp: &Inputs, dt: f32, out: &mut [C]) {
+    fn gauge(&mut self, c: &Config, p: &Part, shows: &str, fill: bool, inp: &Inputs, dt: f32, out: &mut [C]) {
         let share = |t: f32, green: &str, red: &str| {
             let (a, b) = (gauge_point(c, green), gauge_point(c, red));
             ((t - a) / (b - a).max(1.0)).clamp(0.0, 1.0)
         };
-        let now = match p.shows.as_str() {
+        let now = match shows {
             "cpu_temp" => inp.temp.map(|t| share(t, "cgreen", "cred")),
             "cpu" => Some(inp.cpu),
             "gpu_temp" => inp.gpu.map(|g| share(g.temp, "ggreen", "gred")),
@@ -529,8 +568,8 @@ impl Glow {
         *level += (now - *level) * follow(dt, 0.5);
         let col = ramp(&gauge_scale(c), *level);
         let n = out.len();
-        // Temperatures color the whole part; loads fill it, if there is room to.
-        if p.shows.ends_with("temp") || n < 4 {
+        // Either the whole part in the level's color, or filled up to the level.
+        if !fill {
             out.iter_mut().for_each(|a| *a = col);
         } else {
             for (i, a) in out.iter_mut().enumerate() {
@@ -739,6 +778,27 @@ fn send(d: &Fusion, w: &Wire, old: Option<&Wire>) -> Result<(), ()> {
 mod tests {
     use super::*;
     use crate::modes::Screen;
+
+    #[test]
+    fn load_and_heat_keeps_every_part_lit_in_its_own_color() {
+        let mut c = Config::default();
+        (c.mode, c.glow.together) = ("load".into(), true);
+        let (lay, _) = crate::engine::layout(&c);
+        let card = crate::modes::Card { busy: 0.0, temp: 30.0, mhz: 0.0, vram: None, gb: None };
+        let inp = Inputs { temp: Some(90.0), gpu: Some(card), ..Default::default() };
+        let mut g = Glow::default();
+        g.tune(&c);
+        assert!(g.needs(&c) & (modes::HEAT | modes::GPU) == modes::HEAT | modes::GPU);
+        let strip = vec![BLACK; lay.n];
+        for _ in 0..90 {
+            g.step(&c, &lay, &strip, &inp, 1.0 / 60.0, true, None);
+        }
+        let of = |g: &Glow, id: &str| g.parts[c.glow.parts.iter().position(|p| p.id == id).unwrap()].clone();
+        // A hot processor: the fans all red. A cool, idle card: all green. Nothing dark.
+        assert!(of(&g, "fans").iter().all(|a| a.0 > 0.8 && a.1 < 0.3));
+        assert!(of(&g, "gpu").iter().all(|a| a.1 > 0.7 && a.0 < 0.2));
+        assert!(of(&g, "board").iter().all(|a| a.peak() > 0.5), "idle is not dark");
+    }
 
     #[test]
     fn places_go_round_the_screen() {

@@ -721,17 +721,19 @@ impl App {
                     }
                 }
             }
-            "preset" | "preset_off" => {
+            "preset_set" => presets::edit(&sh, &text("id"), &text("key"), m["value"].clone()),
+            "preset" | "preset_off" | "preset_reset" => {
                 // A preset takes over from the ambience shortcut, which first puts things back.
                 if sh.cfg.lock().unwrap().glow.before.is_some() {
                     glow::toggle_ambience(&sh);
                 }
-                if m["cmd"] == "preset" {
-                    let id = text("id");
-                    presets::apply(&sh, &id);
-                    self.strip.take_back();
-                } else {
-                    presets::stop(&sh);
+                match m["cmd"].as_str() {
+                    Some("preset") => {
+                        presets::apply(&sh, &text("id"));
+                        self.strip.take_back();
+                    }
+                    Some("preset_reset") => presets::reset(&sh, &text("id")),
+                    _ => presets::stop(&sh),
                 }
                 self.push();
             }
