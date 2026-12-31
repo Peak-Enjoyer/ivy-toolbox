@@ -97,9 +97,27 @@ impl Cooler {
             for (pipe, ms) in [(0x01u8, 1500u32), (0x81, 900)] {
                 WinUsb_SetPipePolicy(usb, pipe, PIPE_TRANSFER_TIMEOUT, 4, &ms as *const u32 as *const _)?;
             }
-            c.info = c.hello().or_else(|_| c.hello())?;
+            c.info = match c.hello().or_else(|_| c.hello()) {
+                Ok(i) => i,
+                Err(e) => {
+                    c.unstick();
+                    c.hello().map_err(|_| e)?
+                }
+            };
             Ok(c)
         }
+    }
+
+    /// A program that was stopped in the middle of a picture leaves the screen counting the
+    /// pixels still to come, and it takes every greeting for some of them. Hand it the rest,
+    /// as black; without a picture's header the screen makes nothing of what is left over.
+    fn unstick(&self) {
+        unsafe {
+            let _ = WinUsb_ResetPipe(self.usb, 0x01);
+            let _ = WinUsb_ResetPipe(self.usb, 0x81);
+            let _ = WinUsb_FlushPipe(self.usb, 0x81);
+        }
+        let _ = self.write(&vec![0u8; SIDE * SIDE * 2]);
     }
 
     fn hello(&self) -> Result<Info> {
