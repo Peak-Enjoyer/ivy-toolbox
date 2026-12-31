@@ -78,6 +78,19 @@ as "where in the settings file" to value (`/side/style`), applied when it runs a
 - Testing with simulated input: move and turn the wheel in one `mouse_event` call, or a hand on the mouse moves
   the pointer in between.
 
+## IVY Halo (the strip on the walls), being built
+
+What was read from the real controller on 2026-12-31, without sending it a command:
+
+- Bluetooth Low Energy, advertises as `QHM-9A1C`, no services in its advertisement, public address type.
+  Connects without pairing; connecting and listing everything takes about 2 seconds.
+- Service `FFD5`: `FFD9` (write, write without reply) and `FFDA` (notify).
+- Service `FFD0`: `FFD1` (write without reply) and `FFD4` (notify).
+- Service `1800`: the name. No battery, firmware or update service.
+
+That is the layout of the "Triones" controllers, whose commands go to `FFD9`. The commands themselves are not
+confirmed yet.
+
 ## IVY Frost
 
 - `src/cooler.rs` talks to the screen, `src/frost.rs` plays and holds the library, `src/overlay.rs` draws the numbers,
