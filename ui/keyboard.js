@@ -90,6 +90,12 @@ const KPAGES = {
     return kids;
   },
   light() {
+    // Without the cable no color arrives, so nothing here pretends it would.
+    if (!(S.board || {}).found) return [el("div", { className: "box", style: "max-width:640px" }, el("h2", {}, "The light needs the cable"),
+      el("p", { className: "hint" }, "On its dongle this keyboard takes no colors from the PC. Everything else works there: changed keys, layers, macros and game mode."),
+      el("p", { className: "hint" }, "Plug in the cable and press MODE under the keyboard until the USB light is on. Your colors come back by themselves, and you can choose them here again."),
+      el("h3", { style: "margin-top:16px" }, "On the dongle, with the keyboard's own keys"),
+      el("div", { className: "keys" }, ...[["Fn + ↑ and ↓", "Brighter and darker"], ["Fn + Backspace", "Light on or off"], ["Fn + Enter", "Another color"]].map(([a, b]) => el("div", {}, el("span", {}, b), el("kbd", {}, a)))))];
     const now = K().on, cards = el("div", { className: "looks" }, ...LIGHTS.map(([id, name, about]) => el("button", { className: "preset", "aria-pressed": now && KL().show === id, onclick: () => { K().on = true; KL().show = id; KL().on = true; saveKeys(); again(); } }, el("span", { className: "words" }, el("b", {}, name), el("small", {}, about)))));
     return [boardPic(), ...(now ? [] : [el("div", { className: "box", style: "margin-top:16px;max-width:640px" }, el("h2", {}, "Let IVY Keyboard color your keys"), el("p", { className: "hint" }, "Nothing has been sent to the keyboard yet. When you choose a light below, IVY Toolbox colors every key over the cable. What the keyboard plays now is remembered and comes back when IVY Toolbox is closed."))]),
       el("h2", { className: "group" }, "Where the light comes from"), cards];
@@ -143,9 +149,7 @@ function drawKeyboardSide() {
       hint("Online games with anti-cheat may not like changed keys and macros. Switch them off here for those, or give such a game a profile without changes."));
   } else if (kTab === "light") {
     const l = KL(), save = () => saveKeys();
-    if (!(S.board || {}).found) kids.push(h("On the dongle"), hint("Nobody has written down how to change the light through the dongle, and trying things out could break the keyboard. Its own keys work there:"),
-      el("div", { className: "keys" }, ...[["Fn + Backspace", "Light on or off"], ["Fn + ↑ and ↓", "Brighter and darker"], ["Fn + Enter", "Another color"]].map(([a, b]) => el("div", {}, el("span", {}, b), el("kbd", {}, a)))),
-      hint("With the cable in, the light below comes back by itself. Press MODE under the keyboard until the USB light is on."));
+    if (!(S.board || {}).found) { box.replaceChildren(h("Why not?"), hint("The dongle has no way in for the light that anybody has written down. Trying things out could break the keyboard, so IVY Toolbox sends nothing to it."), hint("Your choice for the cable: " + LIGHTS.find(x => x[0] === l.show)[1] + ".")); return drawKeyboardState(); }
     kids.push(h(LIGHTS.find(x => x[0] === l.show)[1]));
     if (l.show === "own") {
       const o = k.own ||= { mode: 1, palette: 1, slow: 2, bright: 5 }, go = () => { k.on = true; saveKeys(); drawKeyboardSide(); };
@@ -181,8 +185,7 @@ function drawKeyboardSide() {
 function drawKeyboardState() {
   if (view !== "keyboard") return; const b = S.board || {}, ks = b.keys || {};
   notice(ks.out ? ["Esc was held for five seconds: changed keys and game mode are off.", "Changed keys on again", () => { K().remap = true; saveKeys(); S.board.keys.out = false; drawKeyboard(); }]
-    : kTab !== "light" ? null : b.by_hand ? ["The light was changed with the Fn keys, so IVY Keyboard leaves it alone.", "Color the keys again", () => send("board_again")]
-    : !b.found && K().on ? [b.wireless ? "Your keyboard is on its dongle. Changed keys, layers and macros work, but it takes no light from the PC there. The Fn keys on the right do." : "The keyboard is not on its cable. Plug it in and press MODE underneath until the USB light is on."] : null);
+    : kTab !== "light" || !b.found ? null : b.by_hand ? ["The light was changed with the Fn keys, so IVY Keyboard leaves it alone.", "Color the keys again", () => send("board_again")] : null);
   const at = kTab === "keys" && ks.layer; for (const c of document.querySelectorAll("#kbody > .tools .chips button")) c.classList.toggle("now", !!at && c.textContent === layerName(ks.layer));
 }
 function drawKeyboard() {
