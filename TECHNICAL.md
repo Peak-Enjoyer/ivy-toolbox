@@ -157,8 +157,14 @@ message is followed by 60 ms of rest, as in the original.
   of the wheel, forward, back and DPI buttons. `sys.rs` takes these four with RegisterHotKey, only while a button uses them.
   So there is no keyboard hook and no new mouse hook, and no added delay for clicks.
 - `Profile::tidy` and `plan` make sure one button is always a plain left click, whatever the settings file says.
-- Before anything is sent: the original program must be closed and the mouse awake (status). Changes wait until they have
-  been still for a second; a light that follows IVY Light, IVY Glow or IVY Halo changes at most every 5 seconds.
+- Before anything is sent: the original program must be closed and the mouse awake (status). Only what
+  differs from the last message is sent.
+- **The mouse keeps a color for every effect.** A message with another effect than before brings that effect's old color back and
+  ignores the color in the message (seen by the user: steady purple, off, steady orange showed purple). So a change of the
+  effect goes out twice, 60 ms apart (`mouse::light_before`). `STAND_IN` is a mouse for the tests, and `seen` in `engine.rs` shows
+  what one would see on it.
+- The sender (`Gear::tend`) looks 20 times a second whether a setting changed. The light goes after 0.1 s, or 0.35 s when a color or slider moves;
+  buttons, DPI and the rest after 0.8 s.
 - Which color the mouse follows (`followed` in `gear.rs`): effects with fixed colors are played for two minutes in no time and
   the hue with the most light wins (`Hues` in `color.rs`). Effects that depend on the screen, the heat or the hour are watched
   while they shine (`gear_ask`, `gear_live`, ten looks a second in `engine.rs`). `Pace` lets a live color through when it differs clearly, has

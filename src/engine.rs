@@ -101,7 +101,8 @@ pub struct Shared {
     /// the mouse takes over what really shines: 1 = the strip, 2 = the PC, 0 = nothing. And its
     /// color at the moment, as bright as it goes.
     pub gear_ask: AtomicU8,
-    pub gear_live: Mutex<Option<C>>,
+    /// The number is the state of the settings it was seen with.
+    pub gear_live: Mutex<Option<(u64, C)>>,
     /// start its look from the beginning (the sleep timer)
     pub halo_again: AtomicBool,
     /// a plain color for the test of a damaged strip, until then
@@ -426,22 +427,22 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
         if ask == 0 {
             mouse_eye = Default::default();
         } else if mouse_eye.at.elapsed() > Duration::from_millis(100) {
-            let same = (ask, cfg.mode.clone(), cfg.glow.mode.clone(), cfg.glow.together);
-            if mouse_eye.of.as_ref() != Some(&same) {
-                (mouse_eye.of, mouse_eye.soft) = (Some(same), None);
+            if mouse_eye.of != (ask, rev) {
+                (mouse_eye.of, mouse_eye.soft) = ((ask, rev), None);
             }
             let dt = mouse_eye.at.elapsed().as_secs_f32().min(0.5);
             mouse_eye.at = Instant::now();
-            // Not while one effect melts into the next, or during a test.
-            if fade >= 1.0 && !testing && find.is_none() && if ask == 1 { lit } else { pc_lit } {
+            // Not during a test. The strip's new effect can be seen before the old one has melted
+            // away; the PC's only after.
+            if (ask == 1 || fade >= 1.0) && !testing && find.is_none() && if ask == 1 { lit } else { pc_lit } {
                 let mut hues = Hues::default();
-                if ask == 1 { out.iter().for_each(|c| hues.add(*c)) } else { glow.parts.iter().flatten().for_each(|c| hues.add(*c)) }
+                if ask == 1 { cur.out.iter().for_each(|c| hues.add(*c)) } else { glow.parts.iter().flatten().for_each(|c| hues.add(*c)) }
                 // In the dark it stays at the last one.
                 if let Some((c, _)) = hues.main().filter(|(c, _)| c.peak() > 0.03) {
                     let c = c * (1.0 / c.peak());
                     let soft = mouse_eye.soft.get_or_insert(c);
                     *soft = mix(*soft, c, follow(dt, 1.5));
-                    *sh.gear_live.lock().unwrap() = Some(*soft * (1.0 / soft.peak().max(0.01)));
+                    *sh.gear_live.lock().unwrap() = Some((rev, *soft * (1.0 / soft.peak().max(0.01))));
                 }
             }
         }
@@ -481,12 +482,12 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
 /// Looks for the mouse which color shines.
 struct MouseEye {
     at: Instant,
-    of: Option<(u8, String, String, bool)>,
+    of: (u8, u64),
     soft: Option<C>,
 }
 impl Default for MouseEye {
     fn default() -> Self {
-        MouseEye { at: Instant::now(), of: None, soft: None }
+        MouseEye { at: Instant::now(), of: (0, 0), soft: None }
     }
 }
 
@@ -497,6 +498,99 @@ fn make_look(c: &Config) -> Look {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What one sees on a mouse that got these messages. When the effect changes it brings back
+    /// the color it last had in that effect, whatever the message says.
+    fn seen(log: &[(Instant, crate::mouse::Block)]) -> Option<(Instant, u8, Vec<u8>)> {
+        let mut own: HashMap<u8, Vec<u8>> = (0..10).map(|m| (m, vec![1, 2, 3])).collect();
+        let (mut mode, mut at) = (None, None);
+        for (t, b) in log.iter().filter(|(_, b)| b.id == "light") {
+            let (m, col) = (b.parts[0][2], b.parts[0][if b.parts[0][2] == 2 { 5 } else { 4 }.min(b.parts[0].len())..].to_vec());
+            if mode == Some(m) {
+                own.insert(m, col);
+            }
+            (mode, at) = (Some(m), Some(*t));
+        }
+        Some((at?, mode?, own[&mode?].clone()))
+    }
+
+    /// The user's own order (purple, off, orange), then every ready-made preset and every effect,
+    /// one right after the other: the mouse always ends on the color of the last one, and soon.
+    #[test]
+    fn the_mouse_goes_along_with_every_change() {
+        use crate::{gear::Gear, mine, mouse};
+        *mouse::STAND_IN.lock().unwrap() = Some(vec![]);
+        let sh = Arc::new(Shared::default());
+        sh.change(|c| {
+            c.mine.tidy();
+            c.gear.mouse = true;
+            c.gear.mouse_tone = "full".into();
+            (c.gear.mouse_light.follow, c.gear.mouse_light.effect) = ("light".into(), "off".into());
+        });
+        for (i, on, color) in [(0, true, "#9742ff"), (1, false, "#9742ff"), (2, true, "#ff7b00")] {
+            mine::load(&sh, i);
+            sh.change(|c| {
+                (c.on, c.mode) = (on, "solid".into());
+                c.modes.entry("solid".into()).or_default().colors = vec![color.into()];
+            });
+        }
+        mine::done(&sh);
+        *sh.temp.lock().unwrap() = Some(40.0);
+        let (cap, ears) = (Capture { want: Default::default(), display: Default::default(), latest: Default::default(), error: Default::default() }, Listener { want: Default::default(), latest: Default::default() });
+        *cap.latest.lock().unwrap() = demo_inputs(3.0, &[]).screen;
+        let engine = { let sh = sh.clone(); std::thread::spawn(move || run(sh, Strip::none(), glow::Output::none(), cap, ears)) };
+        let sender = Gear::sender(sh.clone());
+        std::thread::sleep(Duration::from_millis(1500));
+
+        let mut late: Vec<(u128, String)> = vec![];
+        let mut check = |what: String, change: &dyn Fn(), right: &dyn Fn(u8, &[u8]) -> bool| {
+            let start = Instant::now();
+            change();
+            loop {
+                let now = seen(mouse::STAND_IN.lock().unwrap().as_ref().unwrap());
+                if let Some((at, _, _)) = now.as_ref().filter(|(_, m, c)| right(*m, c)) {
+                    late.push((at.saturating_duration_since(start).as_millis(), what));
+                    // It stays that way: nothing late from before comes after it.
+                    std::thread::sleep(Duration::from_millis(150));
+                    let now = seen(mouse::STAND_IN.lock().unwrap().as_ref().unwrap()).unwrap();
+                    assert!(right(now.1, &now.2), "{} did not stay: {now:?}", late.last().unwrap().1);
+                    return;
+                }
+                assert!(start.elapsed() < Duration::from_secs(3), "{what}: {now:?}");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let purple = |_: u8, c: &[u8]| c.len() >= 3 && c[2] > 200 && (100..190).contains(&c[0]) && c[1] < 100;
+        let orange = |_: u8, c: &[u8]| c.len() >= 3 && c[0] > 200 && (80..160).contains(&c[1]) && c[2] < 40;
+        for round in 0..2 {
+            check(format!("purple {round}"), &|| mine::load(&sh, 0), &purple);
+            check(format!("off {round}"), &|| mine::load(&sh, 1), &|m, _| m == 0);
+            check(format!("orange {round}"), &|| mine::load(&sh, 2), &orange);
+        }
+        // Three in a row, faster than anyone can look.
+        check("quickly".into(), &|| (0..3).for_each(|i| { mine::load(&sh, i); std::thread::sleep(Duration::from_millis(60)); }), &orange);
+        // The effects, in the color of the preset. Every color is a shade of it.
+        for (id, m) in [("breathe", 2), ("flicker", 7), ("bands", 6), ("steady", 3)] {
+            check(format!("purple to orange as {id}"), &|| { mine::load(&sh, 0); mine::load(&sh, 2); sh.change(|c| c.gear.mouse_light.effect = id.into()) }, &|mode, c| {
+                let all: Vec<&[u8]> = c.chunks(3).collect();
+                let shades = all.iter().collect::<std::collections::HashSet<_>>().len();
+                mode == m && orange(m, c) && all.iter().all(|c| c[0] > c[1] && c[1] >= c[2]) && match id { "breathe" => all.len() == 7 && shades == 1, "flicker" => shades == 2, "bands" => shades > 4, _ => all.len() == 1 }
+            });
+        }
+        mine::done(&sh);
+        for p in presets::PRESETS {
+            let before = mouse::STAND_IN.lock().unwrap().as_ref().unwrap().len();
+            check(p.id.into(), &|| presets::apply(&sh, p.id), &|m, _| m != 0 && {
+                mouse::STAND_IN.lock().unwrap().as_ref().unwrap().len() > before
+            });
+        }
+        sh.quit.store(true, Relaxed);
+        (sender.join().unwrap(), engine.join().unwrap());
+        late.sort();
+        let mid = late[late.len() / 2].0;
+        println!("times: middle {mid} ms, slowest {:?}", &late[late.len() - 6..]);
+        assert!(mid < 400 && late.last().unwrap().0 < 1500, "{late:?}");
+    }
 
     /// The whole way with the real engine and no hardware: heat goes up, and the color for the
     /// mouse goes from green to red, taken from the strip and from the PC. Then the screen.
@@ -519,7 +613,7 @@ mod tests {
             let t = { let sh = sh.clone(); std::thread::spawn(move || run(sh, Strip::none(), glow::Output::none(), cap, ears)) };
             let until = |what: &str, ok: &dyn Fn(C) -> bool| {
                 let start = Instant::now();
-                while !sh.gear_live.lock().unwrap().is_some_and(ok) {
+                while !sh.gear_live.lock().unwrap().is_some_and(|l| ok(l.1)) {
                     assert!(start.elapsed() < Duration::from_secs(15), "{ask} {what}: {:?}", *sh.gear_live.lock().unwrap());
                     std::thread::sleep(Duration::from_millis(50));
                 }

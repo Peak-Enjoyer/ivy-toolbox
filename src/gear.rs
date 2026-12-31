@@ -629,22 +629,54 @@ fn main_color(list: &[C]) -> Option<C> {
     list.iter().copied().filter(|c| c.peak() > 0.05).max_by(|a, b| rank(a).total_cmp(&rank(b)))
 }
 
-/// The light as the mouse should have it. `live` is what the strip or the PC shows; nothing
-/// is sent while that is still unknown.
-fn light_block(c: &Config, live: Option<C>) -> Option<Block> {
-    let (l, tone) = (&c.gear.mouse_light, c.gear.mouse_tone.as_str());
-    let dark = |c: C| toned(c, tone);
-    let made = |id: &str, p: &[C]| mouse::light(id, &p.iter().map(|c| dark(*c)).collect::<Vec<_>>(), l.speed, l.bright, l.back);
+/// The colors of a followed light, made for an effect of the mouse. `one` stands for them all.
+fn fit(effect: &str, p: &[C], one: C) -> Vec<C> {
+    let apart = |a: C, b: C| (a.0 - b.0).abs().max((a.1 - b.1).abs()).max((a.2 - b.2).abs());
+    // Colors nearly black are there for the background of an effect.
+    let mut bright: Vec<C> = vec![];
+    for c in p.iter().filter(|c| c.peak() > 0.25) {
+        if bright.iter().all(|b| apart(*b, *c) > 0.1) {
+            bright.push(*c);
+        }
+    }
+    match effect {
+        "breathe" if bright.len() > 1 => bright,
+        // Between two colors that differ, else between bright and nearly dark.
+        "flicker" => {
+            let far = bright.iter().copied().max_by(|a, b| apart(*a, one).total_cmp(&apart(*b, one))).filter(|c| apart(*c, one) > 0.35);
+            vec![one, far.unwrap_or(one * 0.12)]
+        }
+        "bands" if bright.len() > 1 => bright,
+        // One color: seven shades of it, or there would be no bands to see.
+        "bands" => {
+            let (h, s, v) = hue_sat_val(one);
+            [(0.0, 1.0), (-0.05, 0.4), (0.04, 0.8), (0.0, 0.2), (-0.03, 1.0), (0.05, 0.4), (0.0, 0.65)].map(|(turn, k): (f32, f32)| hsv((h + turn).rem_euclid(1.0), s, v * k)).to_vec()
+        }
+        _ => vec![one],
+    }
+}
+
+/// Effect and colors for the mouse, before they are made darker. `live` is what the strip or
+/// the PC shows; `None` while that is still unknown.
+fn shown(c: &Config, live: Option<C>) -> Option<(&str, Vec<C>)> {
+    let l = &c.gear.mouse_light;
     // Effects with colors of their own would show nothing of what they follow.
-    let takes = mouse::EFFECTS.iter().find(|e| e.id == l.effect).map_or(0, |e| e.colors);
-    let show = |p: &[C], one: C| if takes > 1 { made(&l.effect, p) } else { made("steady", &[one]) };
+    let id = mouse::EFFECTS.iter().find(|e| e.id == l.effect && e.colors > 0).map_or("steady", |e| e.id);
     Some(match followed(c) {
-        Follow::Own => made(&l.effect, &l.colors.iter().filter_map(|c| from_hex(c)).collect::<Vec<_>>()),
-        Follow::Off => made("off", &[]),
-        Follow::Colorful => made("stream", &[]),
-        Follow::Colors(p, one) => show(&p, one),
-        Follow::Live(_) => show(&[live?], live?),
+        Follow::Own => (l.effect.as_str(), l.colors.iter().filter_map(|c| from_hex(c)).collect()),
+        Follow::Off => ("off", vec![]),
+        Follow::Colorful => ("stream", vec![]),
+        Follow::Colors(p, one) => (id, fit(id, &p, one)),
+        Follow::Live(_) => (id, fit(id, &[], live?)),
     })
+}
+
+/// The light as the mouse should have it. Nothing is sent while the color is unknown.
+fn light_block(c: &Config, live: Option<C>) -> Option<Block> {
+    let l = &c.gear.mouse_light;
+    let (id, p) = shown(c, live)?;
+    let p: Vec<C> = p.into_iter().map(|one| toned(one, &c.gear.mouse_tone)).collect();
+    Some(mouse::light(id, &p, l.speed, l.bright, l.back))
 }
 
 /// Lets a live color through to the mouse only when it is worth it. Every change is written
@@ -653,8 +685,7 @@ struct Pace {
     /// what the mouse has, and the new color with how long it has been there
     has: Option<C>,
     next: Option<(C, f32)>,
-    /// how long it has been the same light, and how many changes may still be made
-    age: f32,
+    /// how many changes may still be made
     left: f32,
 }
 impl Pace {
@@ -666,22 +697,20 @@ impl Pace {
     const REFILL: f32 = 120.0;
 
     fn new() -> Pace {
-        Pace { has: None, next: None, age: 0.0, left: Self::MOST }
+        Pace { has: None, next: None, left: Self::MOST }
     }
     /// Another preset or effect: its first color goes through at once.
     fn fresh(&mut self) {
-        (self.has, self.next, self.age) = (None, None, 0.0);
+        (self.has, self.next) = (None, None);
     }
     /// `true` when `has` is a new color to send.
     fn look(&mut self, c: Option<C>, dt: f32) -> bool {
-        self.age += dt;
         self.left = (self.left + dt / Self::REFILL).min(Self::MOST);
         let Some(c) = c else { return false };
         let far = |a: C, b: C| (a.0 - b.0).abs().max((a.1 - b.1).abs()).max((a.2 - b.2).abs()) >= Self::STEP;
         let Some(has) = self.has else {
-            // A moment, so it is not the last bit of the light before.
-            self.has = (self.age >= 1.5).then_some(c);
-            return self.has.is_some();
+            self.has = Some(c);
+            return true;
         };
         if !far(c, has) {
             self.next = None;
@@ -905,6 +934,14 @@ impl Gear {
         g
     }
 
+    /// Only the part that sends, for tests with the stand-in.
+    #[cfg(test)]
+    pub fn sender(sh: Arc<Shared>) -> std::thread::JoinHandle<()> {
+        let _ = std::fs::remove_file(sent_file());
+        let g = Gear { state: Default::default(), macros: Default::default(), news: Default::default(), again: Default::default(), reset: Default::default(), look: Default::default(), sh, running: Default::default(), busy: Default::default(), act: Arc::new(|_| {}) };
+        std::thread::spawn(move || g.tend())
+    }
+
     /// The DPI button was pressed: the settings follow, and nothing has to be sent.
     fn stage_is(&self, stage: usize) {
         let at = self.state.lock().unwrap().profile;
@@ -916,25 +953,52 @@ impl Gear {
     }
 
     /// Once a second: is there something to send? Costs nothing when nothing changed.
+    /// Keeps the mouse as it should be. Looks up 20 times a second whether a setting changed,
+    /// which costs nothing, and does the rest only twice a second or when there is something to do.
     fn tend(&self) {
+        /// from a new preset, effect or darkness until it goes to the mouse: enough for the few
+        /// changes that belong together to arrive
+        const SOON: Duration = Duration::from_millis(100);
+        /// a color or slider someone may still be moving
+        const SETTLED: Duration = Duration::from_millis(350);
+        /// everything that is not light
+        const REST: Duration = Duration::from_millis(800);
+        /// between two lights
+        const GAP: Duration = Duration::from_millis(200);
+
         let mut sent: BTreeMap<String, String> = std::fs::read(sent_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let mut dev: Option<Mouse> = None;
         let (mut searched, mut asked) = (None::<Instant>, None::<Instant>);
-        let (mut rev, mut calm) = (u64::MAX, 0);
-        let (mut blocks, mut carried, mut profile) = (vec![], [None; 6], usize::MAX);
+        let (mut rev, mut on, mut by_app, mut watched) = (u64::MAX, false, false, false);
+        let (mut blocks, mut carried, mut profile) = (Vec::<Block>::new(), [None; 6], usize::MAX);
         let mut front = (None, 0);
-        let mut light_at = None::<Instant>;
+        // from when on the light and the rest may go
+        let mut from = (Instant::now(), Instant::now());
+        let (mut light_at, mut asleep, mut naps, mut other) = (None::<Instant>, false, 0, false);
         let mut keys_set = [None; 6];
-        let (mut pace, mut source) = (Pace::new(), Follow::Own);
+        // The light it follows, since which state of the settings, and when it was last looked at.
+        let (mut pace, mut source, mut since, mut paced) = (Pace::new(), Follow::Own, 0, Instant::now());
         let mut config = Config::default();
+        let mut slow = None::<Instant>;
         while !self.sh.quit.load(Relaxed) {
-            std::thread::sleep(Duration::from_millis(500));
-            let past = |t: Option<Instant>, s: u64| t.is_none_or(|t| t.elapsed() > Duration::from_secs(s));
-            let (on, by_app) = {
+            std::thread::sleep(Duration::from_millis(if on || watched { 50 } else { 500 }));
+            let past = |t: Option<Instant>, ms: u64| t.is_none_or(|t| t.elapsed() >= Duration::from_millis(ms));
+            let r = self.sh.rev.load(Relaxed);
+            let (changed, tick) = (r != rev, past(slow, 500));
+            let live = self.sh.gear_ask.load(Relaxed) != 0 && paced.elapsed() >= Duration::from_millis(100);
+            let differs = |b: &Block, sent: &BTreeMap<String, String>| sent.get(&b.id) != Some(&b.mark());
+            let ready = |b: &Block, (light, rest): (Instant, Instant), light_at: Option<Instant>| if b.id == "light" { Instant::now() >= light && past(light_at, GAP.as_millis() as u64) } else { Instant::now() >= rest };
+            if !(changed || tick || live || on && blocks.iter().any(|b| differs(b, &sent) && ready(b, from, light_at))) {
+                continue;
+            }
+            if tick {
+                slow = Some(Instant::now());
+            }
+            if changed || tick {
+                watched = self.sh.gear_view.load(Relaxed);
                 let c = self.sh.cfg.lock().unwrap();
-                (c.gear.mouse, c.gear.by_app)
-            };
-            let watched = self.sh.gear_view.load(Relaxed);
+                (on, by_app) = (c.gear.mouse, c.gear.by_app);
+            }
             if !on && !watched {
                 if keys_set != [None; 6] {
                     keys_set = [None; 6];
@@ -946,14 +1010,13 @@ impl Gear {
                 continue;
             }
             // Switching with programs: only once one has been in front for two looks.
-            if by_app {
+            if by_app && tick {
                 let now = in_front();
                 front = if front.0 == now { (now, 1) } else { (now, 0) };
             }
-            let r = self.sh.rev.load(Relaxed);
-            let now = right_profile(&self.sh.cfg.lock().unwrap().gear, front.0.as_deref());
-            if r != rev || (now != profile && front.1 == 1) || (now != profile && !by_app) {
-                (rev, calm) = (r, 0);
+            let now = if changed || tick { right_profile(&self.sh.cfg.lock().unwrap().gear, front.0.as_deref()) } else { profile };
+            if changed || (now != profile && (front.1 == 1 || !by_app)) {
+                rev = r;
                 if front.1 == 1 || !by_app || profile == usize::MAX {
                     profile = now;
                 }
@@ -962,79 +1025,94 @@ impl Gear {
                 let to = followed(&config);
                 let look = |c: &Config| (c.mode.clone(), c.modes.get(&c.mode).map(|m| (m.colors.clone(), m.vals.clone())), c.glow.mode.clone(), c.glow.together, c.sync.preset.clone(), c.mine.at);
                 if to != source || matches!(to, Follow::Live(_)) && look(&old) != look(&config) {
-                    source = to;
+                    (source, since) = (to, r);
                     pace.fresh();
-                    *self.sh.gear_live.lock().unwrap() = None;
                 }
                 self.sh.gear_ask.store(if let (Follow::Live(who), true) = (&source, on) { *who } else { 0 }, Relaxed);
+                let was = std::mem::take(&mut blocks);
                 (blocks, carried) = wanted(&config, profile, &self.macros.lock().unwrap(), pace.has);
-            } else {
-                calm += 1;
+                // Only what really became different waits again.
+                let new = |b: &&Block| !was.contains(b);
+                if blocks.iter().filter(new).any(|b| b.id == "light") {
+                    let (a, b) = (&old.gear.mouse_light, &config.gear.mouse_light);
+                    let moving = look(&old) == look(&config) && (&a.colors, a.speed, a.bright) != (&b.colors, b.speed, b.bright);
+                    from.0 = Instant::now() + if moving { SETTLED } else { SOON };
+                }
+                if blocks.iter().filter(new).any(|b| b.id != "light") {
+                    from.1 = Instant::now() + REST;
+                }
             }
             if self.sh.gear_ask.load(Relaxed) != 0 {
-                let shines = *self.sh.gear_live.lock().unwrap();
-                if pace.look(shines, 0.5) {
+                let dt = std::mem::replace(&mut paced, Instant::now()).elapsed().as_secs_f32().min(2.0);
+                let shines = self.sh.gear_live.lock().unwrap().filter(|l| l.0 >= since).map(|l| l.1);
+                if pace.look(shines, dt) {
                     blocks.retain(|b| b.id != "light");
                     blocks.extend(light_block(&config, pace.has));
+                    from.0 = Instant::now();
                 }
             }
             if on && carried != keys_set {
                 keys_set = carried;
                 crate::sys::carriers(carried.iter().flatten().fold(0, |m, k| m | 1 << k));
             }
-            if dev.is_none() && past(searched, if watched { 2 } else { 10 }) {
+            if dev.is_none() && past(searched, if watched || on && blocks.iter().any(|b| differs(b, &sent)) { 2000 } else { 10_000 }) {
                 searched = Some(Instant::now());
                 dev = Mouse::connect();
             }
             if self.again.swap(false, Relaxed) {
                 sent.clear();
             }
-            let differs = |b: &&Block, sent: &BTreeMap<String, String>| sent.get(&b.id) != Some(&b.mark());
-            let mut due = on && calm >= 2 && blocks.iter().any(|b| differs(&b, &sent)) || on && self.reset.load(Relaxed);
+            let mut due = on && (self.reset.load(Relaxed) || blocks.iter().any(|b| differs(b, &sent) && ready(b, from, light_at)));
             // Never beside the original program: looked up every time before something is sent.
-            let other = (watched || due) && !crate::sys::find_processes(OTHER).is_empty();
+            if due || tick {
+                other = (watched || due) && !crate::sys::find_processes(OTHER).is_empty();
+            }
             due &= !other;
-            let mut st = self.state.lock().unwrap().clone();
             let mut lost = false;
+            let mut battery = None;
             if let Some(m) = &mut dev {
                 // The battery: every five minutes, each minute while someone looks. And before
-                // sending: what is sent to a sleeping mouse is lost.
-                if self.look.swap(false, Relaxed) || past(asked, if due { 2 } else if watched { 60 } else { 300 }) {
+                // sending: what is sent to a sleeping mouse is lost. One that sleeps is asked more
+                // often at first, since it is mostly about to be moved.
+                let wait = match (due, asleep) {
+                    (true, true) => if naps < 20 { 400 } else { 2000 },
+                    (true, false) => 3000,
+                    _ => if watched { 60_000 } else { 300_000 },
+                };
+                if self.look.swap(false, Relaxed) || past(asked, wait) {
                     asked = Some(Instant::now());
                     match m.status() {
-                        Ok(Some(s)) => (st.battery, st.charging, st.full, st.asleep) = (Some(s.battery), s.charging, s.full, false),
-                        Ok(None) => st.asleep = true,
+                        Ok(s) => {
+                            asleep = s.is_none();
+                            naps = if asleep { naps + 1 } else { 0 };
+                            battery = s;
+                        }
                         Err(()) => lost = true,
                     }
                 }
-                due &= !lost && !st.asleep;
+                due &= !lost && !asleep;
                 if due && self.reset.swap(false, Relaxed) {
                     let ok = m.send(&Block { id: "reset".into(), command: 0x0F, parts: vec![vec![1, 1, 0xFF]] });
                     std::thread::sleep(Duration::from_millis(500));
                     sent.clear();
                     lost = !ok;
                 }
-                // A slider still moving is not sent, and a light that follows others waits longer.
-                if due && !lost && calm >= 2 {
-                    let follows = self.sh.cfg.lock().unwrap().gear.mouse_light.follow != "own";
-                    for b in &blocks {
-                        let mark = b.mark();
-                        if !differs(&b, &sent) {
-                            continue;
-                        }
-                        if b.id == "light" && follows && !past(light_at, 5) {
-                            continue;
+                if due && !lost {
+                    // The light first: that is what someone is waiting to see.
+                    let mut now: Vec<&Block> = blocks.iter().filter(|b| differs(b, &sent) && ready(b, from, light_at)).collect();
+                    now.sort_by_key(|b| b.id != "light");
+                    for b in now {
+                        // Forgotten first: a message that got lost halfway is sent again.
+                        let was = sent.remove(&b.id);
+                        let first = if b.id == "light" { mouse::light_before(b, was.as_ref()) } else { None };
+                        if !first.is_none_or(|f| m.send(&f)) || !m.send(b) {
+                            lost = true;
+                            break;
                         }
                         if b.id == "light" {
                             light_at = Some(Instant::now());
                         }
-                        // Forgotten first: a message that got lost halfway is sent again.
-                        sent.remove(&b.id);
-                        if !m.send(b) {
-                            lost = true;
-                            break;
-                        }
-                        sent.insert(b.id.clone(), mark);
+                        sent.insert(b.id.clone(), b.mark());
                         write_file(&sent_file(), &sent);
                     }
                 }
@@ -1042,21 +1120,22 @@ impl Gear {
             if lost {
                 dev = None;
             }
-            st.found = dev.is_some();
-            st.error = lost;
-            st.other = other;
+            let shows = match shown(&config, pace.has) {
+                _ if source == Follow::Own => vec![],
+                Some(("stream", _)) => ["#ff0000", "#ffd500", "#00ff40", "#00b0ff", "#b000ff"].map(String::from).to_vec(),
+                Some((_, p)) => p.iter().map(|c| c.hex()).collect(),
+                None => vec![],
+            };
+            let mut st = self.state.lock().unwrap();
+            if let Some(s) = battery {
+                (st.battery, st.charging, st.full) = (Some(s.battery), s.charging, s.full);
+            }
+            (st.found, st.error, st.other, st.asleep) = (dev.is_some(), lost, other, asleep);
             st.profile = if profile == usize::MAX { 0 } else { profile };
             st.waiting = if on { blocks.iter().filter(|b| differs(b, &sent)).count() } else { 0 };
             st.ours = carried.map(|k| k.is_some());
             st.taken = !crate::sys::CARRIERS_OK.load(Relaxed);
-            st.shows = match &source {
-                Follow::Live(_) => pace.has.map(|c| vec![c.hex()]).unwrap_or_default(),
-                Follow::Colors(p, one) => if mouse::EFFECTS.iter().any(|e| e.id == config.gear.mouse_light.effect && e.colors > 1) { p.iter().map(|c| c.hex()).collect() } else { vec![one.hex()] },
-                Follow::Colorful => ["#ff0000", "#ffd500", "#00ff40", "#00b0ff", "#b000ff"].map(String::from).to_vec(),
-                _ => vec![],
-            };
-            st.last = self.state.lock().unwrap().last.clone();
-            *self.state.lock().unwrap() = st;
+            st.shows = shows;
         }
     }
 
@@ -1523,7 +1602,7 @@ mod tests {
         assert_eq!((0..10).position(|_| p.look(Some(yellow), 0.5)), Some(6));
         // Another preset: at once again.
         p.fresh();
-        assert_eq!((0..10).position(|_| p.look(Some(red), 0.5)), Some(2));
+        assert!(p.look(Some(red), 0.1));
         // A slow drift from green to red arrives in the end.
         p.fresh();
         for k in 0..2400 {

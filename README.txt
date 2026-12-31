@@ -1,7 +1,7 @@
 IVY TOOLBOX
 ===========
 
-Version 3.6.1
+Version 3.6.2
 
 
 WHAT IT IS
@@ -27,13 +27,20 @@ One program for the lights, screens and mouse of the PC, with eight apps in it:
 The Sync Presets tab sets the strip, the PC and the cooler screen together.
 
 
-NEW IN 3.6.1
+NEW IN 3.6.2
 ------------
 
   - Fixed: the mouse stayed yellow or orange with PC Load & Heat. It now
     shows what the light strip or the PC lights really show, with every
     ready-made preset and with your own: green when the PC is cool, the
     color of the screen with Screen Ambience, violet for Galaxy.
+  - Fixed: after a change of the effect, or after a preset that switches the
+    light off, the mouse showed an old color. Breathing, Flicker and Color
+    Bands were yellow, for example, although the preset was purple.
+  - A change of the preset reaches the mouse in a fraction of a second. It
+    took up to six before.
+  - Flicker and Color Bands use shades of the color when a preset has only
+    one.
   - IVY Gear shows which color the mouse is following ("Now").
 
 

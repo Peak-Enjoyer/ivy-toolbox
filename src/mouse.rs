@@ -141,8 +141,10 @@ pub fn light(id: &str, colors: &[C], speed: u8, bright: u8, back: bool) -> Block
     match e.mode {
         1 => data.push(!back as u8),
         2 => {
-            data.push(list.len() as u8);
-            data.extend(list.concat());
+            // One color goes into all seven places, as the original does it.
+            let n = if list.len() == 1 { e.colors } else { list.len() };
+            data.push(n as u8);
+            (0..n).for_each(|i| data.extend(list[i % list.len()]));
         }
         3 | 6 | 7 => (0..e.colors).for_each(|i| data.extend(list[i % list.len()])),
         _ => {}
@@ -150,6 +152,21 @@ pub fn light(id: &str, colors: &[C], speed: u8, bright: u8, back: bool) -> Block
     let mut b = vec![1, data.len() as u8];
     b.extend(data);
     block("light", 0x08, b)
+}
+
+/// What has to go before a light when the effect changes. The mouse keeps a color for every
+/// effect: a message with another effect brings that old color back and its own color is
+/// ignored. Only the next message with the same effect changes the color. `was` is the light
+/// sent last, as `Block::mark` writes it. The colors differ by a hair, so that the mouse does
+/// not take the second message for a repetition.
+pub fn light_before(b: &Block, was: Option<&String>) -> Option<Block> {
+    let p = b.parts.first().filter(|p| p.len() > 6 && [2, 3, 6, 7].contains(&p[2]))?;
+    if was.and_then(|w| w.get(4..6)).and_then(|m| u8::from_str_radix(m, 16).ok()) == Some(p[2]) {
+        return None;
+    }
+    let mut p = p.clone();
+    *p.last_mut()? ^= 1;
+    Some(Block { parts: vec![p], ..b.clone() })
 }
 
 /// One step of a macro as the mouse keeps it.
@@ -284,24 +301,38 @@ fn find(fits: impl Fn(&HIDP_CAPS) -> bool) -> Option<String> {
     }
 }
 
+/// A stand-in for the tests: what it was sent, and when.
+#[cfg(test)]
+pub static STAND_IN: std::sync::Mutex<Option<Vec<(std::time::Instant, Block)>>> = std::sync::Mutex::new(None);
+
 pub struct Mouse {
-    h: Handle,
+    /// `None` = the stand-in
+    h: Option<Handle>,
     counter: u8,
 }
 
 impl Mouse {
     pub fn connect() -> Option<Mouse> {
+        #[cfg(test)]
+        if STAND_IN.lock().unwrap().is_some() {
+            return Some(Mouse { h: None, counter: 0 });
+        }
         let path = find(|c| c.UsagePage == 0xFF00 && c.Usage == 1 && c.FeatureReportByteLength as usize == SIZE)?;
-        Some(Mouse { h: open(&path, (GENERIC_READ | GENERIC_WRITE).0)?, counter: 0 })
+        Some(Mouse { h: Some(open(&path, (GENERIC_READ | GENERIC_WRITE).0)?), counter: 0 })
     }
 
     fn put(&mut self, command: u8, body: &[u8]) -> bool {
         let p = packet(command, self.counter, body);
         self.counter = self.counter.wrapping_add(1);
-        unsafe { HidD_SetFeature(self.h.0, p.as_ptr() as *const _, SIZE as u32) }
+        let Some(h) = &self.h else { return true };
+        unsafe { HidD_SetFeature(h.0, p.as_ptr() as *const _, SIZE as u32) }
     }
 
     pub fn send(&mut self, b: &Block) -> bool {
+        #[cfg(test)]
+        if let (None, Some(l)) = (&self.h, &mut *STAND_IN.lock().unwrap()) {
+            l.push((std::time::Instant::now(), b.clone()));
+        }
         b.parts.iter().all(|p| {
             let ok = self.put(b.command, p);
             std::thread::sleep(Duration::from_millis(60));
@@ -312,6 +343,10 @@ impl Mouse {
     /// Battery. Changes nothing in the mouse. `Err` = the receiver is gone, `Ok(None)` = the
     /// mouse is asleep or off.
     pub fn status(&mut self) -> Result<Option<Status>, ()> {
+        if self.h.is_none() {
+            std::thread::sleep(Duration::from_millis(70));
+            return Ok(Some(Status { battery: 85, ..Default::default() }));
+        }
         for _ in 0..2 {
             if !self.put(0x20, &[]) {
                 return Err(());
@@ -319,7 +354,7 @@ impl Mouse {
             std::thread::sleep(Duration::from_millis(10));
             let mut r = [0xFFu8; SIZE];
             r[0] = 0x0C;
-            if !unsafe { HidD_GetFeature(self.h.0, r.as_mut_ptr() as *mut _, SIZE as u32) } {
+            if !self.h.as_ref().is_some_and(|h| unsafe { HidD_GetFeature(h.0, r.as_mut_ptr() as *mut _, SIZE as u32) }) {
                 return Err(());
             }
             std::thread::sleep(Duration::from_millis(60));
@@ -393,7 +428,9 @@ mod tests {
         let (red, blue) = (C(1.0, 0.0, 0.0), C(0.0, 0.0, 1.0));
         assert_eq!(light("off", &[], 1, 1, false).parts[0], [1, 2, 0, 0x22]);
         assert_eq!(light("steady", &[red], 0, 3, false).parts[0], [1, 5, 3, 0x41, 255, 0, 0]);
-        assert_eq!(light("breathe", &[red, C(0.0, 0.0, 0.0), blue], 2, 0, false).parts[0], [1, 9, 2, 0x13, 2, 255, 0, 0, 0, 0, 255]);
+        let b = light("breathe", &[red, C(0.0, 0.0, 0.0), blue], 2, 0, false).parts[0].clone();
+        assert_eq!(b, [1, 9, 2, 0x13, 2, 255, 0, 0, 0, 0, 255], "black left out");
+        assert_eq!(light("breathe", &[blue], 2, 0, false).parts[0][5..], [0, 0, 255].repeat(7));
         assert_eq!(light("stream", &[], 1, 1, false).parts[0], [1, 3, 1, 0x22, 1]);
         assert_eq!(light("bands", &[red, blue], 1, 1, false).parts[0][1], 0x17);
         assert_eq!(light("flicker", &[], 1, 1, false).parts[0][1], 8);
