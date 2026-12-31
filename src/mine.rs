@@ -30,6 +30,8 @@ pub struct Look {
 
     /// brightness of the monitors, if the places take it along
     pub level: Option<u32>,
+    /// the light of the mouse; places from before IVY Gear have none
+    pub mouse_light: Option<crate::gear::Light>,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -67,7 +69,7 @@ impl MineCfg {
 fn snapshot(c: &Config) -> Look {
     let mut glow = c.glow.clone();
     (glow.before, glow.their_start) = (None, None);
-    Look { mode: c.mode.clone(), on: c.on, brightness: c.brightness, modes: c.modes.clone(), paint: c.paint.clone(), side: c.side.clone(), frost: c.frost.clone(), glow, level: c.mine.level.then_some(c.screen.level) }
+    Look { mode: c.mode.clone(), on: c.on, brightness: c.brightness, modes: c.modes.clone(), paint: c.paint.clone(), side: c.side.clone(), frost: c.frost.clone(), glow, level: c.mine.level.then_some(c.screen.level), mouse_light: Some(c.gear.mouse_light.clone()) }
 }
 
 fn put(c: &mut Config, l: &Look) {
@@ -93,6 +95,9 @@ fn put(c: &mut Config, l: &Look) {
 
     if let Some(v) = l.level.filter(|_| c.mine.level) {
         c.screen.level = v;
+    }
+    if let Some(m) = &l.mouse_light {
+        c.gear.mouse_light = m.clone();
     }
     *c = std::mem::take(c).tidy();
 }

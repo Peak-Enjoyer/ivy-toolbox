@@ -96,6 +96,8 @@ pub struct Shared {
     pub halo_live: Mutex<crate::halo::Live>,
     /// its page is open
     pub halo_view: AtomicBool,
+    /// the page of IVY Gear is open
+    pub gear_view: AtomicBool,
     /// start its look from the beginning (the sleep timer)
     pub halo_again: AtomicBool,
     /// a plain color for the test of a damaged strip, until then

@@ -45,6 +45,7 @@ pub struct Config {
     pub frost: crate::frost::FrostCfg,
     pub glow: crate::glow::GlowCfg,
     pub halo: crate::halo::HaloCfg,
+    pub gear: crate::gear::GearCfg,
     pub sync: crate::presets::SyncCfg,
     /// IVY Bright: the brightness of the monitors themselves
     pub screen: crate::bright::ScreenCfg,
@@ -85,6 +86,7 @@ impl Default for Config {
             frost: Default::default(),
             glow: Default::default(),
             halo: Default::default(),
+            gear: Default::default(),
             sync: Default::default(),
             screen: Default::default(),
             volume: Default::default(),
@@ -185,6 +187,7 @@ impl Config {
         self.frost.tidy();
         self.glow.tidy();
         self.halo.tidy();
+        self.gear.tidy();
         self.screen.level = self.screen.level.min(100);
         self.mine.tidy();
         // Settings a preset may no longer bring along.

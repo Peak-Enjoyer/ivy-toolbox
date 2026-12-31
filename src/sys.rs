@@ -145,6 +145,45 @@ pub fn pick_files(title: &str, endings: &[&str]) -> Vec<std::path::PathBuf> {
     ask().unwrap_or_default()
 }
 
+/// The usual window for choosing one file.
+pub fn pick_file(title: &str, kind: &str, endings: &[&str]) -> Option<std::path::PathBuf> {
+    use windows::Win32::System::Com::*;
+    use windows::Win32::UI::Shell::*;
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        d.SetOptions(d.GetOptions().ok()? | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM | FOS_NODEREFERENCELINKS).ok()?;
+        ask_file(&d.into(), title, kind, endings)
+    }
+}
+
+/// The usual window for saving a file.
+pub fn save_file(title: &str, name: &str, ending: &str) -> Option<std::path::PathBuf> {
+    use windows::Win32::System::Com::*;
+    use windows::Win32::UI::Shell::*;
+    let name: String = name.chars().map(|c| if r#"\/:*?"<>|"#.contains(c) { '-' } else { c }).collect();
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let d: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        d.SetFileName(&HSTRING::from(name)).ok()?;
+        d.SetDefaultExtension(&HSTRING::from(ending)).ok()?;
+        ask_file(&d.into(), title, "IVY file", &[ending])
+    }
+}
+
+unsafe fn ask_file(d: &windows::Win32::UI::Shell::IFileDialog, title: &str, kind: &str, endings: &[&str]) -> Option<std::path::PathBuf> {
+    use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+    use windows::Win32::UI::Shell::SIGDN_FILESYSPATH;
+    d.SetTitle(&HSTRING::from(title)).ok()?;
+    let (kind, list) = (HSTRING::from(kind), HSTRING::from(endings.iter().map(|e| format!("*.{e}")).collect::<Vec<_>>().join(";")));
+    d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(kind.as_ptr()), pszSpec: PCWSTR(list.as_ptr()) }]).ok()?;
+    d.Show(Some(GetForegroundWindow())).ok()?;
+    let p = d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+    let s = p.to_string().unwrap_or_default();
+    windows::Win32::System::Com::CoTaskMemFree(Some(p.0 as *const _));
+    Some(s.into())
+}
+
 pub fn find_processes(name: &str) -> Vec<u32> {
     let mut v = vec![];
     unsafe {
@@ -224,6 +263,8 @@ pub enum News {
     /// key 1: on/off, 2: next favourite, 3: brighter, 4: darker, 5: side monitors, 6: all the
     /// ambience, 7: the glow over the main monitor, 8: the strip in the room
     Key(usize),
+    /// a mouse button that needs this program, by its carrier
+    Mouse(usize),
     ScreensChanged,
 }
 
@@ -237,6 +278,10 @@ const WM_SIDE: u32 = WM_APP + 3;
 const WM_GLOW: u32 = WM_APP + 4;
 const WM_MAIN: u32 = WM_APP + 5;
 const WM_HALO: u32 = WM_APP + 6;
+const WM_CARRIERS: u32 = WM_APP + 7;
+const CARRIER: usize = 20;
+/// False while another program holds one of the media keys the mouse buttons use.
+pub static CARRIERS_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 /// False while another program holds the shortcut for the side monitors.
 pub static SIDE_KEY_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 /// The same for the glow over the main monitor, and for all the ambience.
@@ -301,19 +346,36 @@ pub fn halo_key(s: &str) {
 
 fn post_key(message: u32, s: &str) {
     let (m, k) = parse_key(s).unwrap_or((0, 0));
+    post(message, k as usize, m as isize);
+}
+
+fn post(message: u32, wp: usize, lp: isize) {
     std::thread::spawn(move || {
         // At program start the hidden window may not be there yet.
         for _ in 0..40 {
             let w = WINDOW.load(Relaxed);
             if w != 0 {
                 unsafe {
-                    let _ = PostMessageW(Some(HWND(w as *mut _)), message, WPARAM(k as usize), LPARAM(m as isize));
+                    let _ = PostMessageW(Some(HWND(w as *mut _)), message, WPARAM(wp), LPARAM(lp));
                 }
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
     });
+}
+
+/// Listens for these of the media keys that mouse buttons send when they need this program.
+pub fn carriers(which: u32) {
+    post(WM_CARRIERS, which as usize, 0);
+}
+
+/// Presses a key by its Windows number.
+pub fn tap(key: u16) {
+    let one = |flags| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(key), dwFlags: flags, ..Default::default() } } };
+    unsafe {
+        SendInput(&[one(KEYBD_EVENT_FLAGS(0)), one(KEYEVENTF_KEYUP)], std::mem::size_of::<INPUT>() as i32);
+    }
 }
 
 /// True if we are the first. Otherwise the running copy is asked to show itself.
@@ -382,7 +444,19 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
         WM_ENDSESSION if wp.0 != 0 => tell(News::Ending),
         WM_DISPLAYCHANGE => tell(News::ScreensChanged),
         WM_SHOW => tell(News::Show),
+        WM_HOTKEY if wp.0 >= CARRIER => tell(News::Mouse(wp.0 - CARRIER)),
         WM_HOTKEY => tell(News::Key(wp.0)),
+        WM_CARRIERS => {
+            let mut ok = true;
+            for (i, (_, key)) in crate::gear::CARRIERS.iter().enumerate() {
+                let id = (CARRIER + i) as i32;
+                let _ = UnregisterHotKey(Some(h), id);
+                if wp.0 >> i & 1 == 1 {
+                    ok &= RegisterHotKey(Some(h), id, MOD_NOREPEAT, *key as u32).is_ok();
+                }
+            }
+            CARRIERS_OK.store(ok, Relaxed);
+        }
         WM_KEYS => {
             for (i, k) in [VK_L, VK_N, VK_UP, VK_DOWN].into_iter().enumerate() {
                 let _ = UnregisterHotKey(Some(h), i as i32 + 1);

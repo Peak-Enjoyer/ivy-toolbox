@@ -1,0 +1,1394 @@
+//! IVY Gear: the user's own mouse (and later the keyboard). `mouse.rs` knows the bytes; this
+//! file knows the settings, profiles, actions and macros, and decides what is sent when.
+//!
+//! What a button does is kept in the mouse whenever the mouse can do it by itself. For the
+//! rest the button sends one of four media codes nobody uses in a game ("mail",
+//! "calculator" and so on), which Windows hands to this program as a shortcut. No keyboard
+//! hook is needed for any of it, and nothing that is typed passes through here.
+use crate::color::*;
+use crate::config::Config;
+use crate::engine::Shared;
+use crate::keys;
+use crate::mouse::{self, Block, Mouse, Run};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+// ------------------------------------------------------------------ settings
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Action {
+    /// one of `ACTIONS`, empty = nothing chosen
+    pub id: String,
+    /// keys, a macro, a file, a preset, whatever the action needs
+    pub arg: String,
+    /// rapid fire: pause in ms, and how many clicks (0 = as long as it is held)
+    pub every: u8,
+    pub times: u8,
+}
+impl Default for Action {
+    fn default() -> Self {
+        Action { id: String::new(), arg: String::new(), every: 50, times: 0 }
+    }
+}
+impl Action {
+    fn of(id: &str) -> Action {
+        Action { id: id.into(), ..Default::default() }
+    }
+    fn with(id: &str, arg: impl Into<String>) -> Action {
+        Action { id: id.into(), arg: arg.into(), ..Default::default() }
+    }
+    fn none(&self) -> bool {
+        self.id.is_empty()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Button {
+    pub press: Action,
+    pub double: Action,
+    pub hold: Action,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Stage {
+    pub dpi: u32,
+    pub color: String,
+}
+impl Default for Stage {
+    fn default() -> Self {
+        Stage { dpi: 800, color: "#ffffff".into() }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Profile {
+    pub name: String,
+    /// program that brings this profile along when it is in front, such as "GTA6.exe"
+    pub app: String,
+    pub stages: Vec<Stage>,
+    pub stage: usize,
+    /// in the order of `mouse::BUTTONS`
+    pub buttons: Vec<Button>,
+    pub rate: u16,
+    pub lift: u8,
+    pub debounce: u8,
+    pub sleep: u8,
+    pub dark: bool,
+    pub wake: bool,
+}
+impl Default for Profile {
+    /// As the mouse comes out of its box.
+    fn default() -> Self {
+        let stages = [(500, "#ff0000"), (900, "#0000ff"), (1300, "#00ff00"), (1700, "#ffff00"), (2700, "#00ffff"), (3400, "#ff00ff")];
+        Profile {
+            name: String::new(),
+            app: String::new(),
+            stages: stages.map(|(dpi, c)| Stage { dpi, color: c.into() }).to_vec(),
+            stage: 1,
+            buttons: usual_buttons(),
+            rate: 500,
+            lift: 2,
+            debounce: 12,
+            sleep: 6,
+            dark: false,
+            wake: true,
+        }
+    }
+}
+
+fn usual_buttons() -> Vec<Button> {
+    ["left", "right", "middle", "forward", "back", "dpi_loop"].map(|id| Button { press: Action::of(id), ..Default::default() }).to_vec()
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Light {
+    /// one of `mouse::EFFECTS`
+    pub effect: String,
+    pub colors: Vec<String>,
+    pub speed: u8,
+    pub bright: u8,
+    /// Color Stream runs the other way
+    pub back: bool,
+    /// "own", or take the color of "light" (IVY Light and its presets), "glow" or "halo"
+    pub follow: String,
+}
+impl Default for Light {
+    fn default() -> Self {
+        Light { effect: "breathe".into(), colors: vec!["#0000ff".into()], speed: 1, bright: 1, back: false, follow: "own".into() }
+    }
+}
+impl Light {
+    pub fn tidy(&mut self) {
+        if !mouse::EFFECTS.iter().any(|e| e.id == self.effect) {
+            self.effect = "steady".into();
+        }
+        self.colors.retain(|c| c.is_ascii() && from_hex(c).is_some());
+        self.colors.truncate(7);
+        if self.colors.is_empty() {
+            self.colors = Light::default().colors;
+        }
+        self.speed = self.speed.min(2);
+        self.bright = self.bright.min(3);
+        if !["own", "light", "glow", "halo"].contains(&self.follow.as_str()) {
+            self.follow = "own".into();
+        }
+    }
+}
+
+pub const MOST_PROFILES: usize = 12;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GearCfg {
+    /// IVY Toolbox looks after the mouse. Off until the user says so: nothing is sent.
+    pub mouse: bool,
+    pub profile: usize,
+    pub profiles: Vec<Profile>,
+    /// change profiles with the program in front
+    pub by_app: bool,
+    /// one for all profiles, so the presets can take it along
+    pub mouse_light: Light,
+    /// actions that need the Toolbox wait
+    pub paused: bool,
+}
+impl Default for GearCfg {
+    fn default() -> Self {
+        GearCfg { mouse: false, profile: 0, profiles: vec![Profile { name: "Profile 1".into(), ..Default::default() }], by_app: false, mouse_light: Light::default(), paused: false }
+    }
+}
+
+impl Profile {
+    pub fn tidy(&mut self, i: usize) {
+        self.name = self.name.trim().chars().take(40).collect();
+        if self.name.is_empty() {
+            self.name = format!("Profile {}", i + 1);
+        }
+        self.app = Path::new(self.app.trim()).file_name().map(|f| f.to_string_lossy().chars().take(120).collect()).unwrap_or_default();
+        if self.stages.is_empty() {
+            self.stages = Profile::default().stages;
+        }
+        self.stages.truncate(mouse::STAGES);
+        let values = mouse::dpi_values();
+        for s in &mut self.stages {
+            s.dpi = values[mouse::dpi_step(s.dpi)];
+            if !s.color.is_ascii() || from_hex(&s.color).is_none() {
+                s.color = "#ffffff".into();
+            }
+        }
+        self.stage = self.stage.min(self.stages.len() - 1);
+        let usual = usual_buttons();
+        let had = self.buttons.len();
+        self.buttons.resize(usual.len(), Button::default());
+        for (k, b) in self.buttons.iter_mut().enumerate() {
+            if k >= had {
+                *b = usual[k].clone();
+            }
+            for a in [&mut b.press, &mut b.double, &mut b.hold] {
+                if !ACTIONS.iter().any(|d| d.id == a.id) {
+                    *a = Action::default();
+                }
+                a.every = a.every.max(5);
+                a.arg = a.arg.chars().take(1000).collect();
+            }
+            // Clicks have to feel like clicks: these two never wait for a second press.
+            if k < 2 {
+                (b.double, b.hold) = Default::default();
+                if def(&b.press.id).is_none_or(|d| d.needs_us()) && b.press.id != "macro" {
+                    *b = usual[k].clone();
+                }
+            }
+        }
+        // Never without a left click.
+        if !self.buttons.iter().any(|b| b.press.id == "left" && b.double.none() && b.hold.none()) {
+            self.buttons[0] = usual[0].clone();
+        }
+        if !mouse::RATES.contains(&self.rate) {
+            self.rate = 1000;
+        }
+        self.lift = self.lift.clamp(1, 2);
+        self.debounce = self.debounce.min(30) & !1;
+        self.sleep = self.sleep.clamp(1, 10);
+    }
+}
+
+impl GearCfg {
+    pub fn tidy(&mut self) {
+        if self.profiles.is_empty() {
+            self.profiles.push(Profile::default());
+        }
+        self.profiles.truncate(MOST_PROFILES);
+        self.profiles.iter_mut().enumerate().for_each(|(i, p)| p.tidy(i));
+        self.profile = self.profile.min(self.profiles.len() - 1);
+        self.mouse_light.tidy();
+    }
+}
+
+// ------------------------------------------------------------------ what a button can do
+
+pub struct Def {
+    pub id: &'static str,
+    pub group: &'static str,
+    pub name: &'static str,
+    /// what the page asks for: "", "keys", "macro", "dpi", "fire", "open", "preset", "mine", "level", "profile"
+    pub asks: &'static str,
+    how: How,
+}
+#[derive(Clone, Copy)]
+enum How {
+    /// the mouse does it by itself
+    Code([u8; 3]),
+    /// a shortcut the mouse types: modifiers, and the letter or the key
+    Letter(u8, char),
+    Combo(u8, u8),
+    Keys,
+    Fire,
+    Dpi,
+    Macro,
+    /// only while IVY Toolbox runs
+    Us,
+}
+impl Def {
+    fn needs_us(&self) -> bool {
+        matches!(self.how, How::Us)
+    }
+}
+const fn d(group: &'static str, id: &'static str, name: &'static str, how: How) -> Def {
+    Def { id, group, name, asks: "", how }
+}
+const fn ask(group: &'static str, id: &'static str, name: &'static str, asks: &'static str, how: How) -> Def {
+    Def { id, group, name, asks, how }
+}
+const CTRL: u8 = 1;
+const SHIFT: u8 = 2;
+const ALT: u8 = 4;
+const WIN: u8 = 8;
+use How::*;
+pub const ACTIONS: &[Def] = &[
+    d("Mouse", "left", "Left click", Code([0x10, 0x01, 0])),
+    d("Mouse", "right", "Right click", Code([0x10, 0x02, 0])),
+    d("Mouse", "middle", "Middle click", Code([0x10, 0x04, 0])),
+    d("Mouse", "forward", "Forward", Code([0x10, 0x10, 0])),
+    d("Mouse", "back", "Back", Code([0x10, 0x08, 0])),
+    d("Mouse", "triple", "Triple click", Code([0x30, 50, 3])),
+    ask("Mouse", "fire", "Rapid fire", "fire", Fire),
+    d("Mouse", "off", "Nothing", Code([0, 0, 0])),
+    d("DPI", "dpi_loop", "Next DPI, round and round", Code([0x40, 1, 0])),
+    d("DPI", "dpi_up", "DPI up", Code([0x40, 2, 0])),
+    d("DPI", "dpi_down", "DPI down", Code([0x40, 3, 0])),
+    ask("DPI", "dpi_lock", "One DPI while held", "dpi", Dpi),
+    ask("Keyboard", "keys", "Key or shortcut", "keys", Keys),
+    ask("Keyboard", "macro", "Macro", "macro", Macro),
+    d("Media", "play", "Play / pause", Code([0x80, 0xCD, 0])),
+    d("Media", "next", "Next track", Code([0x80, 0xB5, 0])),
+    d("Media", "previous", "Previous track", Code([0x80, 0xB6, 0])),
+    d("Media", "stop", "Stop", Code([0x80, 0xB7, 0])),
+    d("Media", "louder", "Volume up", Code([0x80, 0xE9, 0])),
+    d("Media", "quieter", "Volume down", Code([0x80, 0xEA, 0])),
+    d("Media", "mute", "Mute", Code([0x80, 0xE2, 0])),
+    d("Windows", "copy", "Copy", Letter(CTRL, 'C')),
+    d("Windows", "paste", "Paste", Letter(CTRL, 'V')),
+    d("Windows", "cut", "Cut", Letter(CTRL, 'X')),
+    d("Windows", "undo", "Undo", Letter(CTRL, 'Z')),
+    d("Windows", "all", "Select all", Letter(CTRL, 'A')),
+    d("Windows", "save", "Save", Letter(CTRL, 'S')),
+    d("Windows", "close", "Close window", Combo(ALT, 0x3D)),
+    d("Windows", "minimize", "Make window smaller", Combo(WIN, 0x51)),
+    d("Windows", "maximize", "Make window bigger", Combo(WIN, 0x52)),
+    d("Windows", "tasks", "Show all windows", Combo(WIN, 0x2B)),
+    d("Windows", "desktop", "Show desktop", Letter(WIN, 'D')),
+    d("Windows", "files", "File Explorer", Letter(WIN, 'E')),
+    d("Windows", "run", "Run window", Letter(WIN, 'R')),
+    d("Windows", "shot", "Screenshot", Letter(WIN | SHIFT, 'S')),
+    d("Windows", "lock", "Lock PC", Letter(WIN, 'L')),
+    ask("Open", "open", "Program, file or website", "open", Us),
+    ask("IVY Toolbox", "preset", "Sync preset on / off", "preset", Us),
+    ask("IVY Toolbox", "mine", "Personal preset", "mine", Us),
+    d("IVY Toolbox", "bright_up", "Screens brighter", Us),
+    d("IVY Toolbox", "bright_down", "Screens darker", Us),
+    ask("IVY Toolbox", "bright", "Screens at a brightness", "level", Us),
+    d("IVY Toolbox", "lights", "Lights on / off", Us),
+    d("IVY Toolbox", "halo", "Room lights on / off", Us),
+    d("IVY Toolbox", "sides", "Side monitors on / off", Us),
+    d("IVY Toolbox", "screens_off", "Turn off screens", Us),
+    d("IVY Toolbox", "profile_next", "Next mouse profile", Us),
+    ask("IVY Toolbox", "profile", "A mouse profile", "profile", Us),
+    d("IVY Toolbox", "gear_pause", "Pause / resume these actions", Us),
+];
+fn def(id: &str) -> Option<&'static Def> {
+    ACTIONS.iter().find(|a| a.id == id)
+}
+
+/// Media codes no game listens to, and what Windows calls the key each one arrives as.
+pub const CARRIERS: [([u8; 3], u16); 4] = [([0x80, 0x8A, 1], 0xB4), ([0x80, 0x83, 1], 0xB5), ([0x80, 0x94, 1], 0xB6), ([0x80, 0x92, 1], 0xB7)];
+/// The first two buttons are always done by the mouse itself.
+const FIRST_CARRIED: usize = 2;
+
+// ------------------------------------------------------------------ macros
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MacroStep {
+    /// a key as in `keys.rs`, or "left", "right", "middle", "back", "forward"
+    pub what: String,
+    pub down: bool,
+    /// ms to wait afterwards
+    pub wait: u32,
+}
+impl Default for MacroStep {
+    fn default() -> Self {
+        MacroStep { what: String::new(), down: true, wait: 0 }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MacroDef {
+    pub id: String,
+    pub name: String,
+    pub steps: Vec<MacroStep>,
+    /// "once", "times", "held" or "again" (until the button is pressed once more)
+    pub run: String,
+    pub times: u8,
+}
+impl Default for MacroDef {
+    fn default() -> Self {
+        MacroDef { id: String::new(), name: String::new(), steps: vec![], run: "once".into(), times: 2 }
+    }
+}
+pub const MOST_MACROS: usize = 60;
+const LONGEST: usize = 1000;
+const CLICKS: [(&str, u8); 5] = [("left", 1), ("right", 2), ("middle", 4), ("back", 8), ("forward", 16)];
+
+impl MacroDef {
+    fn tidy(&mut self) {
+        self.id.retain(|c| c.is_ascii_alphanumeric());
+        self.id.truncate(24);
+        self.name = self.name.trim().chars().take(40).collect();
+        if self.name.is_empty() {
+            self.name = "Macro".into();
+        }
+        self.steps.retain(|s| keys::find(&s.what).is_some() || CLICKS.iter().any(|c| c.0 == s.what));
+        self.steps.truncate(LONGEST);
+        self.steps.iter_mut().for_each(|s| s.wait = s.wait.min(60_000));
+        self.times = self.times.max(1);
+        if !["once", "times", "held", "again"].contains(&self.run.as_str()) {
+            self.run = "once".into();
+        }
+    }
+    fn run(&self) -> Run {
+        match self.run.as_str() {
+            "held" => Run::Held,
+            "again" => Run::UntilAgain,
+            "times" => Run::Times(self.times),
+            _ => Run::Times(1),
+        }
+    }
+    /// As the mouse can keep it; not if it is too long or waits longer than the mouse can.
+    fn in_mouse(&self, slot: u8) -> Option<Block> {
+        let steps: Option<Vec<_>> = self
+            .steps
+            .iter()
+            .map(|s| {
+                let what = match CLICKS.iter().find(|c| c.0 == s.what) {
+                    Some(c) => mouse::Step::Click(c.1),
+                    None => mouse::Step::Key(keys::find(&s.what)?.usb),
+                };
+                (s.wait <= 0xFFF).then_some((what, s.down, s.wait as u16))
+            })
+            .collect();
+        // Keys left down at the end would stay down.
+        mouse::makro(slot, &steps?).filter(|_| self.leaves_nothing_down())
+    }
+    fn leaves_nothing_down(&self) -> bool {
+        let mut down: Vec<&str> = vec![];
+        for s in &self.steps {
+            down.retain(|d| *d != s.what);
+            if s.down {
+                down.push(&s.what);
+            }
+        }
+        down.is_empty()
+    }
+}
+
+/// Macros have a file of their own that is never uploaded: people record passwords.
+#[derive(Default)]
+pub struct Macros(Vec<MacroDef>);
+fn macro_file() -> PathBuf {
+    crate::config::dir().join("macros.json")
+}
+impl Macros {
+    pub fn load() -> Macros {
+        let mut m = Macros(std::fs::read(macro_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default());
+        m.tidy();
+        m
+    }
+    pub fn set(&mut self, list: Vec<MacroDef>) {
+        self.0 = list;
+        self.tidy();
+        write_file(&macro_file(), &self.0);
+    }
+    fn tidy(&mut self) {
+        self.0.truncate(MOST_MACROS);
+        self.0.iter_mut().for_each(MacroDef::tidy);
+        let mut seen: Vec<String> = vec![];
+        self.0.retain(|m| !m.id.is_empty() && !seen.contains(&m.id) && { seen.push(m.id.clone()); true });
+    }
+    pub fn list(&self) -> &[MacroDef] {
+        &self.0
+    }
+    fn get(&self, id: &str) -> Option<&MacroDef> {
+        self.0.iter().find(|m| m.id == id)
+    }
+}
+
+fn write_file(to: &Path, v: &impl Serialize) -> bool {
+    let tmp = to.with_extension("new");
+    std::fs::create_dir_all(to.parent().unwrap_or(Path::new("."))).is_ok() && std::fs::write(&tmp, serde_json::to_vec_pretty(v).unwrap_or_default()).is_ok() && std::fs::rename(tmp, to).is_ok()
+}
+
+// ------------------------------------------------------------------ what the mouse is told
+
+/// What the mouse does by itself for this action, with the macro it needs for that.
+fn native(a: &Action, slot: u8, macros: &Macros) -> Option<([u8; 3], Option<Block>)> {
+    let keys = |(mods, key): (u8, u8)| Some(([0x70, mods, key], None));
+    match def(&a.id)?.how {
+        Code(c) => Some((c, None)),
+        Letter(m, c) => keys((m, keys::typing(c).usb)),
+        Combo(m, k) => keys((m, k)),
+        Keys => keys(keys::combo(&a.arg)?),
+        Fire => Some(([0x30, a.every, a.times], None)),
+        // Steps of 100 from 200 to 1200.
+        Dpi => Some(([0x50, (a.arg.parse::<u32>().unwrap_or(400).clamp(200, 1200) / 100 - 1) as u8, 0], None)),
+        Macro => {
+            let m = macros.get(&a.arg)?;
+            m.in_mouse(slot).map(|b| (mouse::macro_button(slot, m.run()), Some(b)))
+        }
+        Us => None,
+    }
+}
+
+/// How each button is done: by the mouse, or through which carrier.
+pub fn plan(p: &Profile, macros: &Macros) -> (Vec<Block>, [Option<usize>; 6]) {
+    let (mut blocks, mut carried) = (vec![], [None; 6]);
+    for (i, b) in p.buttons.iter().enumerate().take(6) {
+        let empty = b.press.none() && b.double.none() && b.hold.none();
+        let by_itself = if empty { Some(([0, 0, 0], None)) } else if b.double.none() && b.hold.none() { native(&b.press, i as u8 + 1, macros) } else { None };
+        let code = match by_itself {
+            Some((code, m)) => {
+                blocks.extend(m);
+                code
+            }
+            None if i >= FIRST_CARRIED => {
+                carried[i] = Some(i - FIRST_CARRIED);
+                CARRIERS[i - FIRST_CARRIED].0
+            }
+            // A macro that is gone or too long: the button stays what it is.
+            None => [0x10, 1 << i, 0],
+        };
+        blocks.push(mouse::button(i, code));
+    }
+    (blocks, carried)
+}
+
+/// The color that stands for a whole palette: the brightest, most colorful one.
+fn main_color(list: &[C]) -> Option<C> {
+    let rank = |c: &C| {
+        let (_, s, v) = hue_sat_val(*c);
+        v * (0.35 + s)
+    };
+    list.iter().copied().filter(|c| c.peak() > 0.05).max_by(|a, b| rank(a).total_cmp(&rank(b)))
+}
+
+/// The colors the mouse is to take over. `None` = nothing to follow, so its own light stays;
+/// an empty list = that light is off.
+fn followed(c: &Config) -> Option<Vec<C>> {
+    let palette = |list: &[String]| list.iter().filter_map(|c| from_hex(c)).collect::<Vec<C>>();
+    let effect = |id: &str, own: Option<&crate::config::ModeCfg>| -> Option<Vec<C>> {
+        let mine = own.map(|m| palette(&m.colors)).filter(|p| !p.is_empty());
+        mine.or_else(|| crate::modes::def(id).map(|d| d.colors.iter().filter_map(|c| from_hex(c)).collect())).filter(|p: &Vec<C>| !p.is_empty())
+    };
+    match c.gear.mouse_light.follow.as_str() {
+        "light" if !c.on => Some(vec![]),
+        "light" => effect(&c.mode, c.modes.get(&c.mode)),
+        "glow" if !c.glow.on => Some(vec![]),
+        "glow" if c.glow.together => effect(&c.mode, c.modes.get(&c.mode)),
+        "glow" => effect(&c.glow.mode, c.glow.modes.get(&c.glow.mode).or_else(|| c.modes.get(&c.glow.mode))),
+        "halo" if !(c.halo.link && c.halo.on) => Some(vec![]),
+        "halo" => Some(palette(&c.halo.look.colors)).filter(|p| !p.is_empty()),
+        _ => None,
+    }
+}
+
+pub fn light_block(c: &Config) -> Block {
+    let l = &c.gear.mouse_light;
+    let own: Vec<C> = l.colors.iter().filter_map(|c| from_hex(c)).collect();
+    match followed(c) {
+        Some(p) if p.is_empty() => mouse::light("off", &[], l.speed, l.bright, l.back),
+        Some(p) => {
+            // Effects with colors of their own would show nothing of what they follow.
+            let takes = mouse::EFFECTS.iter().find(|e| e.id == l.effect).map_or(0, |e| e.colors);
+            let one = main_color(&p).unwrap_or(C(1.0, 1.0, 1.0));
+            if takes > 1 { mouse::light(&l.effect, &p, l.speed, l.bright, l.back) } else { mouse::light("steady", &[one], l.speed, l.bright, l.back) }
+        }
+        None => mouse::light(&l.effect, &own, l.speed, l.bright, l.back),
+    }
+}
+
+/// Everything the mouse should have in its memory. Macros come before the buttons that use them.
+pub fn wanted(c: &Config, profile: usize, macros: &Macros) -> (Vec<Block>, [Option<usize>; 6]) {
+    let Some(p) = c.gear.profiles.get(profile).or_else(|| c.gear.profiles.first()) else { return (vec![], [None; 6]) };
+    let (mut v, carried) = plan(p, macros);
+    let colors: Vec<C> = p.stages.iter().map(|s| from_hex(&s.color).unwrap_or_default()).collect();
+    v.push(mouse::dpi(&p.stages.iter().map(|s| s.dpi).collect::<Vec<_>>(), p.stage));
+    v.extend([mouse::dpi_colors(&colors), mouse::rate(p.rate), mouse::lift(p.lift), mouse::debounce(p.debounce), mouse::sleep(p.sleep, p.dark), mouse::wake(p.wake), light_block(c)]);
+    (v, carried)
+}
+
+// ------------------------------------------------------------------ press, press twice, hold
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Gesture {
+    Press,
+    Double,
+    Hold,
+}
+const HOLD: Duration = Duration::from_millis(350);
+const AGAIN: Duration = Duration::from_millis(250);
+const LOOK: Duration = Duration::from_millis(8);
+
+/// Called when the button went down. Decides at once if there is nothing to tell apart.
+fn gesture(double: bool, hold: bool, down: &dyn Fn() -> bool, wait: &dyn Fn(Duration)) -> Gesture {
+    let mut t = Duration::ZERO;
+    if !double && !hold {
+        return Gesture::Press;
+    }
+    while down() {
+        if hold && t >= HOLD {
+            return Gesture::Hold;
+        }
+        wait(LOOK);
+        t += LOOK;
+    }
+    if double {
+        t = Duration::ZERO;
+        while t < AGAIN {
+            if down() {
+                return Gesture::Double;
+            }
+            wait(LOOK);
+            t += LOOK;
+        }
+    }
+    Gesture::Press
+}
+
+fn is_down(key: u16) -> bool {
+    unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(key as i32) < 0 }
+}
+
+fn step(what: &str, down: bool) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    if let Some(k) = keys::find(what) {
+        return keys::send(k, down);
+    }
+    let (flags, data) = match (what, down) {
+        ("left", true) => (MOUSEEVENTF_LEFTDOWN, 0),
+        ("left", false) => (MOUSEEVENTF_LEFTUP, 0),
+        ("right", true) => (MOUSEEVENTF_RIGHTDOWN, 0),
+        ("right", false) => (MOUSEEVENTF_RIGHTUP, 0),
+        ("middle", true) => (MOUSEEVENTF_MIDDLEDOWN, 0),
+        ("middle", false) => (MOUSEEVENTF_MIDDLEUP, 0),
+        ("back", d) => (if d { MOUSEEVENTF_XDOWN } else { MOUSEEVENTF_XUP }, 1),
+        ("forward", d) => (if d { MOUSEEVENTF_XDOWN } else { MOUSEEVENTF_XUP }, 2),
+        _ => return,
+    };
+    let i = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dwFlags: flags, mouseData: data, ..Default::default() } } };
+    unsafe {
+        SendInput(&[i], std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
+/// Plays a macro on the PC. `go` says whether to carry on; whatever happens, nothing stays down.
+fn play(m: &MacroDef, go: &dyn Fn() -> bool, act: &dyn Fn(&str, bool), wait: &dyn Fn(Duration)) {
+    let rounds = match m.run.as_str() {
+        "once" => 1,
+        "times" => m.times as usize,
+        _ => usize::MAX,
+    };
+    let mut held: Vec<&str> = vec![];
+    // Even an empty round takes a moment, or a loop would eat the processor.
+    let whole: u32 = m.steps.iter().map(|s| s.wait).sum();
+    'all: for _ in 0..rounds {
+        for s in &m.steps {
+            if !go() {
+                break 'all;
+            }
+            act(&s.what, s.down);
+            held.retain(|h| *h != s.what);
+            if s.down {
+                held.push(&s.what);
+            }
+            let mut left = s.wait as u64;
+            while left > 0 && go() {
+                let now = left.min(20);
+                wait(Duration::from_millis(now));
+                left -= now;
+            }
+        }
+        if whole < 10 {
+            wait(Duration::from_millis(10));
+        }
+        if !go() {
+            break;
+        }
+    }
+    held.iter().rev().for_each(|h| act(h, false));
+}
+
+// ------------------------------------------------------------------ the running part
+
+#[derive(Clone, Default, PartialEq, Serialize)]
+pub struct State {
+    pub found: bool,
+    pub battery: Option<u8>,
+    pub charging: bool,
+    pub full: bool,
+    /// the original program runs and would write over everything
+    pub other: bool,
+    /// bits of settings not yet in the mouse
+    pub waiting: usize,
+    pub error: bool,
+    /// it sleeps or is switched off: things wait until it moves
+    pub asleep: bool,
+    /// the profile in use, which the program in front may have brought
+    pub profile: usize,
+    /// for each button: does it need IVY Toolbox?
+    pub ours: [bool; 6],
+    /// another program holds one of the media codes these buttons use
+    pub taken: bool,
+    /// what the buttons sent through the Toolbox lately, to try them out
+    pub last: Option<(usize, String)>,
+}
+
+#[derive(Clone)]
+pub struct Gear {
+    pub state: Arc<Mutex<State>>,
+    pub macros: Arc<Mutex<Macros>>,
+    /// the settings changed here, so the window has to hear
+    pub news: Arc<AtomicBool>,
+    /// send everything once more
+    pub again: Arc<AtomicBool>,
+    /// put the mouse back as it came
+    pub reset: Arc<AtomicBool>,
+    /// ask for the battery now
+    pub look: Arc<AtomicBool>,
+    sh: Arc<Shared>,
+    /// a macro that runs until the button is pressed again
+    running: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
+    busy: Arc<[AtomicBool; 4]>,
+    act: Arc<dyn Fn(Action) + Send + Sync>,
+}
+
+const OTHER: &str = "Inphic IN9 GM.exe";
+
+/// What was sent is kept, so a restart of the PC does not write it all into the mouse again.
+fn sent_file() -> PathBuf {
+    crate::config::dir().join("mouse.json")
+}
+
+/// The program in front, as "GTA6.exe".
+fn in_front() -> Option<String> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::*;
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    unsafe {
+        let mut id = 0u32;
+        GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut id));
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id).ok()?;
+        let (mut b, mut n) = ([0u16; 1024], 1024u32);
+        let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, windows::core::PWSTR(b.as_mut_ptr()), &mut n).is_ok();
+        let _ = CloseHandle(h);
+        ok.then(|| String::from_utf16_lossy(&b[..n as usize]).rsplit('\\').next().unwrap_or("").to_string())
+    }
+}
+
+/// The profile for the program in front, else the one that was picked.
+fn right_profile(g: &GearCfg, front: Option<&str>) -> usize {
+    let for_it = front.filter(|_| g.by_app).and_then(|f| g.profiles.iter().position(|p| !p.app.is_empty() && p.app.eq_ignore_ascii_case(f)));
+    for_it.unwrap_or(g.profile)
+}
+
+impl Gear {
+    /// `act` gets the actions only the rest of the program can do.
+    pub fn start(sh: Arc<Shared>, act: impl Fn(Action) + Send + Sync + 'static) -> Gear {
+        let g = Gear { state: Default::default(), macros: Arc::new(Mutex::new(Macros::load())), news: Default::default(), again: Default::default(), reset: Default::default(), look: Default::default(), sh, running: Default::default(), busy: Default::default(), act: Arc::new(act) };
+        let me = g.clone();
+        std::thread::Builder::new().name("mouse".into()).spawn(move || me.tend()).unwrap();
+        let me = g.clone();
+        std::thread::Builder::new().name("mouse ear".into()).spawn(move || loop {
+            if me.sh.cfg.lock().unwrap().gear.mouse {
+                mouse::listen(|stage| me.stage_is(stage));
+            }
+            std::thread::sleep(Duration::from_secs(5));
+        }).unwrap();
+        g
+    }
+
+    /// The DPI button was pressed: the settings follow, and nothing has to be sent.
+    fn stage_is(&self, stage: usize) {
+        let at = self.state.lock().unwrap().profile;
+        let known = |c: &Config| c.gear.profiles.get(at).is_some_and(|p| stage < p.stages.len() && p.stage != stage);
+        if known(&self.sh.cfg.lock().unwrap()) {
+            self.sh.change(|c| c.gear.profiles[at].stage = stage);
+            self.news.store(true, Relaxed);
+        }
+    }
+
+    /// Once a second: is there something to send? Costs nothing when nothing changed.
+    fn tend(&self) {
+        let mut sent: BTreeMap<String, String> = std::fs::read(sent_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut dev: Option<Mouse> = None;
+        let (mut searched, mut asked) = (None::<Instant>, None::<Instant>);
+        let (mut rev, mut calm) = (u64::MAX, 0);
+        let (mut blocks, mut carried, mut profile) = (vec![], [None; 6], usize::MAX);
+        let mut front = (None, 0);
+        let mut light_at = None::<Instant>;
+        let mut keys_set = [None; 6];
+        while !self.sh.quit.load(Relaxed) {
+            std::thread::sleep(Duration::from_millis(500));
+            let past = |t: Option<Instant>, s: u64| t.is_none_or(|t| t.elapsed() > Duration::from_secs(s));
+            let (on, by_app) = {
+                let c = self.sh.cfg.lock().unwrap();
+                (c.gear.mouse, c.gear.by_app)
+            };
+            let watched = self.sh.gear_view.load(Relaxed);
+            if !on && !watched {
+                if keys_set != [None; 6] {
+                    keys_set = [None; 6];
+                    crate::sys::carriers(0);
+                }
+                rev = u64::MAX;
+                dev = None;
+                continue;
+            }
+            // Switching with programs: only once one has been in front for two looks.
+            if by_app {
+                let now = in_front();
+                front = if front.0 == now { (now, 1) } else { (now, 0) };
+            }
+            let r = self.sh.rev.load(Relaxed);
+            let now = right_profile(&self.sh.cfg.lock().unwrap().gear, front.0.as_deref());
+            if r != rev || (now != profile && front.1 == 1) || (now != profile && !by_app) {
+                (rev, calm) = (r, 0);
+                if front.1 == 1 || !by_app || profile == usize::MAX {
+                    profile = now;
+                }
+                let c = self.sh.cfg.lock().unwrap().clone();
+                (blocks, carried) = wanted(&c, profile, &self.macros.lock().unwrap());
+            } else {
+                calm += 1;
+            }
+            if on && carried != keys_set {
+                keys_set = carried;
+                crate::sys::carriers(carried.iter().flatten().fold(0, |m, k| m | 1 << k));
+            }
+            if dev.is_none() && past(searched, if watched { 2 } else { 10 }) {
+                searched = Some(Instant::now());
+                dev = Mouse::connect();
+            }
+            if self.again.swap(false, Relaxed) {
+                sent.clear();
+            }
+            let differs = |b: &&Block, sent: &BTreeMap<String, String>| sent.get(&b.id) != Some(&b.mark());
+            let mut due = on && calm >= 2 && blocks.iter().any(|b| differs(&b, &sent)) || on && self.reset.load(Relaxed);
+            // Never beside the original program: looked up every time before something is sent.
+            let other = (watched || due) && !crate::sys::find_processes(OTHER).is_empty();
+            due &= !other;
+            let mut st = self.state.lock().unwrap().clone();
+            let mut lost = false;
+            if let Some(m) = &mut dev {
+                // The battery: every five minutes, each minute while someone looks. And before
+                // sending: what is sent to a sleeping mouse is lost.
+                if self.look.swap(false, Relaxed) || past(asked, if due { 2 } else if watched { 60 } else { 300 }) {
+                    asked = Some(Instant::now());
+                    match m.status() {
+                        Ok(Some(s)) => (st.battery, st.charging, st.full, st.asleep) = (Some(s.battery), s.charging, s.full, false),
+                        Ok(None) => st.asleep = true,
+                        Err(()) => lost = true,
+                    }
+                }
+                due &= !lost && !st.asleep;
+                if due && self.reset.swap(false, Relaxed) {
+                    let ok = m.send(&Block { id: "reset".into(), command: 0x0F, parts: vec![vec![1, 1, 0xFF]] });
+                    std::thread::sleep(Duration::from_millis(500));
+                    sent.clear();
+                    lost = !ok;
+                }
+                // A slider still moving is not sent, and a light that follows others waits longer.
+                if due && !lost && calm >= 2 {
+                    let follows = self.sh.cfg.lock().unwrap().gear.mouse_light.follow != "own";
+                    for b in &blocks {
+                        let mark = b.mark();
+                        if !differs(&b, &sent) {
+                            continue;
+                        }
+                        if b.id == "light" && follows && !past(light_at, 5) {
+                            continue;
+                        }
+                        if b.id == "light" {
+                            light_at = Some(Instant::now());
+                        }
+                        // Forgotten first: a message that got lost halfway is sent again.
+                        sent.remove(&b.id);
+                        if !m.send(b) {
+                            lost = true;
+                            break;
+                        }
+                        sent.insert(b.id.clone(), mark);
+                        write_file(&sent_file(), &sent);
+                    }
+                }
+            }
+            if lost {
+                dev = None;
+            }
+            st.found = dev.is_some();
+            st.error = lost;
+            st.other = other;
+            st.profile = if profile == usize::MAX { 0 } else { profile };
+            st.waiting = if on { blocks.iter().filter(|b| differs(b, &sent)).count() } else { 0 };
+            st.ours = carried.map(|k| k.is_some());
+            st.taken = !crate::sys::CARRIERS_OK.load(Relaxed);
+            st.last = self.state.lock().unwrap().last.clone();
+            *self.state.lock().unwrap() = st;
+        }
+    }
+
+    /// A button that needs the Toolbox went down. Returns at once.
+    pub fn pressed(&self, carrier: usize) {
+        if carrier >= 4 || self.busy[carrier].swap(true, Relaxed) {
+            return;
+        }
+        let me = self.clone();
+        std::thread::spawn(move || {
+            me.answer(carrier);
+            me.busy[carrier].store(false, Relaxed);
+        });
+    }
+
+    fn answer(&self, carrier: usize) {
+        let i = carrier + FIRST_CARRIED;
+        let at = self.state.lock().unwrap().profile;
+        let (b, paused) = {
+            let c = self.sh.cfg.lock().unwrap();
+            (c.gear.profiles.get(at).and_then(|p| p.buttons.get(i)).cloned().unwrap_or_default(), c.gear.paused)
+        };
+        let key = CARRIERS[carrier].1;
+        let down = || is_down(key);
+        let g = gesture(!b.double.none(), !b.hold.none(), &down, &std::thread::sleep);
+        let a = match g {
+            Gesture::Press => b.press,
+            Gesture::Double => b.double,
+            Gesture::Hold => b.hold,
+        };
+        self.state.lock().unwrap().last = Some((i, match g { Gesture::Press => "press", Gesture::Double => "double", Gesture::Hold => "hold" }.into()));
+        // Resuming has to work while paused.
+        if a.none() || paused && a.id != "gear_pause" {
+            return;
+        }
+        self.run(&a, &down);
+    }
+
+    fn run(&self, a: &Action, down: &dyn Fn() -> bool) {
+        let tap = |mods: u8, key: u8| {
+            let list: Vec<&keys::Key> = keys::KEYS.iter().filter(|k| k.modifier().is_some_and(|m| m & mods != 0)).chain(keys::KEYS.iter().filter(|k| key != 0 && k.usb == key)).collect();
+            list.iter().for_each(|k| keys::send(k, true));
+            std::thread::sleep(Duration::from_millis(30));
+            list.iter().rev().for_each(|k| keys::send(k, false));
+        };
+        let click = |what: &str| {
+            step(what, true);
+            std::thread::sleep(Duration::from_millis(20));
+            step(what, false);
+        };
+        let Some(d) = def(&a.id) else { return };
+        match d.how {
+            Letter(m, c) => tap(m, keys::typing(c).usb),
+            Combo(m, k) => tap(m, k),
+            Keys => {
+                if let Some((m, k)) = keys::combo(&a.arg) {
+                    tap(m, k)
+                }
+            }
+            Macro => self.play_macro(&a.arg, down),
+            Fire => {
+                for n in 0u32.. {
+                    if a.times > 0 && n >= a.times as u32 || a.times == 0 && !down() && n > 0 {
+                        break;
+                    }
+                    click("left");
+                    std::thread::sleep(Duration::from_millis(a.every as u64));
+                }
+            }
+            Code([0x10, ..]) => click(d.id),
+            Code([0x30, ..]) => (0..3).for_each(|_| {
+                click("left");
+                std::thread::sleep(Duration::from_millis(50));
+            }),
+            // Media keys Windows knows by number.
+            Code([0x80, usage, _]) => {
+                let vk = match usage { 0xCD => 0xB3, 0xB5 => 0xB0, 0xB6 => 0xB1, 0xB7 => 0xB2, 0xE9 => 0xAF, 0xEA => 0xAE, _ => 0xAD };
+                crate::sys::tap(vk);
+            }
+            Us if d.id == "open" => open(&a.arg),
+            // DPI from here means another stage, which goes the way of any other setting.
+            Code([0x40, ..]) => self.other_stage(d.id),
+            Dpi | Code(_) => {}
+            Us => (self.act)(a.clone()),
+        }
+    }
+
+    fn other_stage(&self, how: &str) {
+        let at = self.state.lock().unwrap().profile;
+        self.sh.change(|c| {
+            if let Some(p) = c.gear.profiles.get_mut(at) {
+                let n = p.stages.len();
+                p.stage = match how {
+                    "dpi_up" => (p.stage + 1).min(n - 1),
+                    "dpi_down" => p.stage.saturating_sub(1),
+                    _ => (p.stage + 1) % n,
+                };
+            }
+        });
+        self.news.store(true, Relaxed);
+    }
+
+    fn play_macro(&self, id: &str, down: &dyn Fn() -> bool) {
+        let Some(m) = self.macros.lock().unwrap().get(id).cloned() else { return };
+        if m.run != "again" {
+            let held = m.run == "held";
+            let paused = || self.sh.quit.load(Relaxed);
+            return play(&m, &|| !paused() && (!held || down()), &step, &std::thread::sleep);
+        }
+        let mut all = self.running.lock().unwrap();
+        if let Some(stop) = all.remove(id) {
+            stop.store(true, Relaxed);
+            return;
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        all.insert(id.into(), stop.clone());
+        let me = self.clone();
+        std::thread::spawn(move || {
+            play(&m, &|| !stop.load(Relaxed) && !me.sh.quit.load(Relaxed), &step, &std::thread::sleep);
+        });
+    }
+
+    /// Stops every macro that is still going round.
+    pub fn stop_macros(&self) {
+        self.running.lock().unwrap().drain().for_each(|(_, s)| s.store(true, Relaxed));
+    }
+}
+
+/// Opens a program, file, folder or website the way a double-click would.
+fn open(what: &str) {
+    use windows::core::{w, HSTRING, PCWSTR};
+    let what = what.trim().trim_matches('"');
+    if what.is_empty() {
+        return;
+    }
+    let site = !what.contains(['\\', ':', ' ']) && what.contains('.') && !Path::new(what).exists();
+    let target = if site { format!("https://{what}") } else { what.to_string() };
+    let folder = Path::new(&target).parent().filter(|p| p.is_dir()).map(|p| HSTRING::from(p.as_os_str())).unwrap_or_default();
+    unsafe {
+        windows::Win32::UI::Shell::ShellExecuteW(None, w!("open"), &HSTRING::from(&target), PCWSTR::null(), if folder.is_empty() { PCWSTR::null() } else { PCWSTR(folder.as_ptr()) }, windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL);
+    }
+}
+
+// ------------------------------------------------------------------ files
+
+/// A profile as a file, with the macros its buttons use.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Export {
+    /// "IVY Mouse profile" or "IVY macros"
+    pub kind: String,
+    pub profile: Option<Profile>,
+    pub macros: Vec<MacroDef>,
+}
+pub fn export_profile(p: &Profile, macros: &Macros) -> Export {
+    let used = |m: &&MacroDef| p.buttons.iter().flat_map(|b| [&b.press, &b.double, &b.hold]).any(|a| a.id == "macro" && a.arg == m.id);
+    Export { kind: "IVY Mouse profile".into(), profile: Some(p.clone()), macros: macros.0.iter().filter(used).cloned().collect() }
+}
+pub fn save_export(to: &Path, e: &Export) -> bool {
+    write_file(to, e)
+}
+
+/// Reads one of our files, or a profile of the original program.
+pub fn read_file(p: &Path) -> Option<Export> {
+    let b = std::fs::read(p).ok().filter(|b| b.len() < 4_000_000)?;
+    if b.starts_with(&[0xFF, 0xFE]) {
+        let (profile, _) = original(&utf16(&b))?;
+        return Some(Export { profile: Some(profile), ..Default::default() });
+    }
+    let e: Export = serde_json::from_slice(&b).ok()?;
+    e.kind.starts_with("IVY").then_some(e)
+}
+
+fn utf16(b: &[u8]) -> String {
+    String::from_utf16_lossy(&b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>())
+}
+
+/// A profile out of the original program's own file, and the light that was in it.
+fn original(text: &str) -> Option<(Profile, Light)> {
+    let get = |k: &str| text.lines().find_map(|l| l.trim().strip_prefix(k)?.strip_prefix('=').map(str::trim));
+    let hex = |k: &str| get(k).and_then(|v| u32::from_str_radix(v, 16).ok());
+    let num = |k: &str| get(k).and_then(|v| v.parse::<u32>().ok());
+    let mask = hex("DPIOffOnFlagValue")?;
+    let values = mouse::dpi_values();
+    let usual = Profile::default();
+    let stages: Vec<Stage> = (0..mouse::STAGES)
+        .filter(|i| mask >> i & 1 == 1)
+        .map(|i| Stage {
+            dpi: hex(&format!("XYSetting{}Value", i + 1)).and_then(|v| values.get(v as usize).copied()).unwrap_or(800),
+            color: get(&format!("DPILevelIndication{i}Valuer")).map(|c| format!("#{}", c.to_lowercase())).unwrap_or_default(),
+        })
+        .collect();
+    let buttons = (0..6)
+        .map(|i| {
+            let code = hex(&format!("Key{i}Value")).map(|v| [(v >> 16) as u8, (v >> 8) as u8, v as u8]);
+            Button { press: code.and_then(from_code).unwrap_or_else(|| usual.buttons[i].press.clone()), ..Default::default() }
+        })
+        .collect();
+    let mut p = Profile {
+        name: get("ProfileName").unwrap_or("").into(),
+        stages,
+        stage: hex("CurrentDPILevelValue").unwrap_or(0) as usize,
+        buttons,
+        rate: match hex("PollingRateValue").map(|v| v >> 16) { Some(0) => 125, Some(1) => 250, Some(2) => 500, _ => 1000 },
+        lift: num("LiftDetectionHeight").unwrap_or(2) as u8,
+        debounce: num("KeyDebounce").unwrap_or(12) as u8,
+        sleep: num("PowerDownTime").unwrap_or(6) as u8,
+        dark: num("MoveLightingOnOffMode") == Some(1),
+        wake: num("MotionWakeup") != Some(0),
+        ..Default::default()
+    };
+    p.tidy(0);
+    let mode = hex("Lighting1ModeValue").map_or(2, |v| v >> 16) as usize;
+    let nth = |k: &str| get(k).and_then(|v| v.split('|').nth(mode)?.parse::<u8>().ok()).unwrap_or(1);
+    let row = |k: &str| get(k).and_then(|v| v.split(';').nth(mode)).unwrap_or("").split('|').map(String::from).collect::<Vec<_>>();
+    let chosen = row("Lighting1ColorSelected");
+    let mut l = Light {
+        effect: mouse::EFFECTS.iter().find(|e| e.mode as usize == mode).map_or("breathe", |e| e.id).into(),
+        colors: row("Lighting1FixedColor").iter().zip(&chosen).filter(|(c, on)| on.as_str() == "01" && c.as_str() != "000000").map(|(c, _)| format!("#{}", c.to_lowercase())).collect(),
+        speed: nth("Lighting1Speed"),
+        bright: nth("Lighting1Brightness"),
+        back: nth("Lighting1Direction") == 0 && mode == 1,
+        follow: "own".into(),
+    };
+    l.colors.dedup();
+    l.tidy();
+    Some((p, l))
+}
+
+fn from_code(c: [u8; 3]) -> Option<Action> {
+    if let Some(d) = ACTIONS.iter().find(|d| match d.how {
+        Code(k) => k == c,
+        Combo(m, k) => [0x70, m, k] == c,
+        _ => false,
+    }) {
+        return Some(Action::of(d.id));
+    }
+    match c {
+        [0x30, every, times] => Some(Action { every, times, ..Action::of("fire") }),
+        [0x50, k, _] => Some(Action::with("dpi_lock", (((k as u32) + 1) * 100).to_string())),
+        [0x70, m, k] => keys::combo_name(m, k).map(|s| Action::with("keys", s)),
+        [0x80, 0x92, 1] => Some(Action::with("open", "calc.exe")),
+        [0x80, 0x94, 1] => Some(Action::of("files")),
+        _ => None,
+    }
+}
+
+/// The profiles the original program shows, the one in use first in line to be used here too.
+pub fn from_original() -> Option<(Vec<Profile>, usize, Light)> {
+    let base = PathBuf::from(std::env::var_os("APPDATA")?);
+    let dir = std::fs::read_dir(base).ok()?.flatten().map(|e| e.path()).find(|p| p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("GamingMouseData")))?.join("config");
+    let ini = std::fs::read(dir.join("config.ini")).ok()?;
+    let ini = if ini.starts_with(&[0xFF, 0xFE]) { utf16(&ini) } else { String::from_utf8_lossy(&ini).into() };
+    let num = |k: &str| ini.lines().find_map(|l| l.trim().strip_prefix(k)?.strip_prefix('=')?.trim().parse::<usize>().ok());
+    let at = num("CurrentProfile").unwrap_or(0);
+    let all: Vec<(Profile, Light)> = (0..num("ProfileShowCount").unwrap_or(5).clamp(1, 5)).filter_map(|i| original(&utf16(&std::fs::read(dir.join(format!("default{i}.psf"))).ok()?))).collect();
+    let at = at.min(all.len().checked_sub(1)?);
+    let light = all[at].1.clone();
+    Some((all.into_iter().map(|p| p.0).collect(), at, light))
+}
+
+/// What the page has to know about the mouse and never changes.
+pub fn about() -> &'static Value {
+    static ABOUT: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    ABOUT.get_or_init(|| json!({
+        "actions": ACTIONS.iter().map(|a| json!({ "id": a.id, "group": a.group, "name": a.name, "asks": a.asks, "ours": a.needs_us() })).collect::<Vec<_>>(),
+        "effects": mouse::EFFECTS.iter().map(|e| json!({ "id": e.id, "name": e.name, "colors": e.colors, "speed": e.speed })).collect::<Vec<_>>(),
+        "dpi": mouse::dpi_values(), "rates": mouse::RATES, "keys": keys::about(), "most": { "profiles": MOST_PROFILES, "macros": MOST_MACROS, "steps": mouse::MOST_STEPS },
+        "original": from_original().is_some(),
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::{Cell, RefCell};
+
+    fn cfg() -> Config {
+        let mut c = Config::default();
+        c.gear.tidy();
+        c
+    }
+    fn codes(c: &Config, m: &Macros) -> Vec<[u8; 3]> {
+        let (v, _) = wanted(c, c.gear.profile, m);
+        (0..6).map(|i| { let b = &v.iter().find(|b| b.id == format!("button{i}")).unwrap().parts[0]; [b[3], b[4], b[5]] }).collect()
+    }
+
+    #[test]
+    fn the_usual_mouse() {
+        let c = cfg();
+        assert_eq!(codes(&c, &Macros::default()), [[0x10, 1, 0], [0x10, 2, 0], [0x10, 4, 0], [0x10, 0x10, 0], [0x10, 8, 0], [0x40, 1, 0]]);
+        assert!(!c.gear.mouse, "nothing is sent until the user says so");
+    }
+
+    #[test]
+    fn never_without_a_left_click() {
+        let mut c = cfg();
+        let p = &mut c.gear.profiles[0];
+        for a in ["off", "open", "right", "macro", "", "nonsense"] {
+            p.buttons[0].press = Action::of(a);
+            p.tidy(0);
+            assert_eq!(p.buttons[0].press.id, "left", "{a}");
+        }
+        // Left-handed is fine.
+        (p.buttons[0].press, p.buttons[1].press) = (Action::of("right"), Action::of("left"));
+        p.tidy(0);
+        assert_eq!((p.buttons[0].press.id.as_str(), p.buttons[1].press.id.as_str()), ("right", "left"));
+        // A left click that waits for a double press does not count.
+        p.buttons[1] = Button { press: Action::of("right"), ..Default::default() };
+        p.buttons[2] = Button { press: Action::of("left"), hold: Action::of("mute"), ..Default::default() };
+        p.tidy(0);
+        assert_eq!(p.buttons[0].press.id, "left");
+        // And whatever the file says, one of the codes sent is a left click.
+        for text in [r#"{"buttons":[]}"#, r#"{"buttons":[{"press":{"id":"off"}},{"press":{"id":"off"}}]}"#, r#"{"buttons":[{"press":{"id":"left"},"hold":{"id":"off"}}]}"#] {
+            let mut p: Profile = serde_json::from_str(text).unwrap();
+            p.tidy(0);
+            c.gear.profiles[0] = p;
+            assert!(codes(&c, &Macros::default()).contains(&[0x10, 1, 0]), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_mouse_does_what_it_can_and_the_rest_comes_to_us() {
+        let mut c = cfg();
+        let mut m = Macros(vec![MacroDef { id: "a".into(), steps: vec![MacroStep { what: "KeyE".into(), down: true, wait: 30 }, MacroStep { what: "KeyE".into(), down: false, wait: 0 }], ..Default::default() }]);
+        m.tidy();
+        let b = &mut c.gear.profiles[0].buttons;
+        b[2].press = Action::with("macro", "a");
+        b[3].press = Action::with("open", "notepad.exe");
+        b[4].press = Action::with("keys", "ControlLeft+KeyC");
+        b[5] = Button { press: Action::of("play"), double: Action::of("next"), hold: Action::default() };
+        let (v, carried) = wanted(&c, 0, &m);
+        assert_eq!(carried, [None, None, None, Some(1), None, Some(3)]);
+        let at = |id: &str| v.iter().position(|b| b.id == id).unwrap();
+        assert!(at("macro3") < at("button2"), "the macro is there before its button");
+        let k = codes(&c, &m);
+        assert_eq!((k[2], k[3], k[4], k[5]), ([0x90, 0x23, 1], CARRIERS[1].0, [0x70, 1, 6], CARRIERS[3].0));
+        // Without its macro the button still comes to us, and a first button stays a click.
+        m.set_for_test(vec![]);
+        c.gear.profiles[0].buttons[1].press = Action::with("macro", "a");
+        assert_eq!(codes(&c, &m)[1], [0x10, 2, 0]);
+    }
+
+    #[test]
+    fn a_macro_the_mouse_cannot_keep_is_played_here() {
+        let s = |what: &str, down, wait| MacroStep { what: what.into(), down, wait };
+        let ok = MacroDef { steps: vec![s("KeyA", true, 10), s("KeyA", false, 4095)], ..Default::default() };
+        assert!(ok.in_mouse(1).is_some());
+        for steps in [vec![s("KeyA", true, 10)], vec![s("KeyA", true, 1), s("KeyA", false, 5000)], vec![], (0..126).map(|i| s("KeyA", i % 2 == 0, 1)).collect()] {
+            assert!(MacroDef { steps, ..Default::default() }.in_mouse(1).is_none());
+        }
+    }
+
+    #[test]
+    fn a_macro_never_leaves_a_key_down() {
+        let s = |what: &str, down, wait| MacroStep { what: what.into(), down, wait };
+        let m = MacroDef { steps: vec![s("ShiftLeft", true, 50), s("KeyA", true, 50), s("KeyA", false, 0)], run: "held".into(), ..Default::default() };
+        for stop_after in 0..12 {
+            let (left, log) = (Cell::new(stop_after), RefCell::new(BTreeMap::new()));
+            play(&m, &|| { left.set(left.get() - 1); left.get() > 0 }, &|w, d| { log.borrow_mut().insert(w.to_string(), d); }, &|_| {});
+            assert!(log.borrow().values().all(|d| !d), "{stop_after}: {log:?}");
+        }
+        let n = Cell::new(0);
+        play(&MacroDef { run: "times".into(), times: 3, steps: vec![s("left", true, 0), s("left", false, 0)], ..Default::default() }, &|| true, &|_, _| n.set(n.get() + 1), &|_| {});
+        assert_eq!(n.get(), 6);
+    }
+
+    #[test]
+    fn press_double_press_and_hold() {
+        // Pressed and let go at these moments, in ms.
+        let try_it = |double, hold, times: &[(u64, u64)]| {
+            let t = Cell::new(0u64);
+            let g = gesture(double, hold, &|| times.iter().any(|(a, b)| (*a..*b).contains(&t.get())), &|d| t.set(t.get() + d.as_millis() as u64));
+            (g, t.get())
+        };
+        assert_eq!(try_it(false, false, &[(0, 900)]), (Gesture::Press, 0), "no waiting if there is only one action");
+        assert_eq!(try_it(true, true, &[(0, 80)]).0, Gesture::Press);
+        assert_eq!(try_it(true, true, &[(0, 80), (200, 260)]).0, Gesture::Double);
+        assert_eq!(try_it(true, true, &[(0, 900)]).0, Gesture::Hold);
+        assert_eq!(try_it(true, false, &[(0, 900)]).0, Gesture::Press);
+        let (g, t) = try_it(false, true, &[(0, 80)]);
+        assert!(g == Gesture::Press && t < 100, "without a double press it acts on letting go");
+    }
+
+    #[test]
+    fn the_light_follows_the_others() {
+        let mut c = cfg();
+        c.gear.mouse_light = Light { effect: "steady".into(), colors: vec!["#00ff00".into()], ..Default::default() };
+        let color = |c: &Config| { let b = light_block(c).parts[0].clone(); (b[2], [b[4], b[5], b[6]]) };
+        assert_eq!(color(&c), (3, [0, 255, 0]));
+        c.gear.mouse_light.follow = "light".into();
+        c.mode = "solid".into();
+        c.modes.entry("solid".into()).or_default().colors = vec!["#0a0002".into(), "#ff5a00".into()];
+        assert_eq!(color(&c), (3, [255, 90, 0]), "the color that stands out, not the dark one");
+        c.on = false;
+        assert_eq!(light_block(&c).parts[0][2], 0);
+        c.gear.mouse_light.follow = "halo".into();
+        c.halo.look.colors = vec!["#ff0000".into()];
+        assert_eq!(color(&c), (3, [255, 0, 0]));
+        // An effect that shows the live screen has no color to take: its own light stays.
+        c.on = true;
+        c.gear.mouse_light.follow = "light".into();
+        c.mode = "sync".into();
+        assert_eq!(color(&c), (3, [0, 255, 0]));
+    }
+
+    #[test]
+    fn the_program_in_front_brings_its_profile() {
+        let mut g = GearCfg { profiles: vec![Profile::default(), Profile { app: r"C:\Games\GTA6.exe".into(), ..Default::default() }], ..Default::default() };
+        g.tidy();
+        assert_eq!(g.profiles[1].app, "GTA6.exe");
+        assert_eq!(right_profile(&g, Some("gta6.exe")), 0, "only if switched on");
+        g.by_app = true;
+        assert_eq!((right_profile(&g, Some("gta6.exe")), right_profile(&g, Some("notepad.exe")), right_profile(&g, None)), (1, 0, 0));
+    }
+
+    #[test]
+    fn reads_the_original_programs_profiles() {
+        let text = "\u{feff}[Setting]\r\nProfileName=Profile1\r\nMoveLightingOnOffMode=0\r\nPowerDownTime=6\r\nLiftDetectionHeight=2\r\nKeyDebounce=12\r\nMotionWakeup=1\r\nDPIOffOnFlagValue=06\r\n\tXYSetting1Value=0006\r\n\tXYSetting2Value=0030\r\n\tXYSetting3Value=0004\r\n\tCurrentDPILevelValue=00\r\n\tDPILevelIndication1Valuer=FF0000\r\n\tDPILevelIndication2Valuer=00FF00\r\n\tPollingRateValue=03438B\r\n\tLighting1ModeValue=020000\r\n\tLighting1Speed=01|01|00|01\r\n\tLighting1Brightness=01|01|01|03\r\n\tLighting1ColorSelected=00;00;01|01|00\r\n\tLighting1FixedColor=000000;000000;0000FF|0000FF|FF0000\r\n\tKey0Value=100100\r\n\tKey1Value=100200\r\n\tKey2Value=100400\r\n\tKey3Value=80B500\r\n\tKey4Value=80B600\r\n\tKey5Value=80CD00\r\n";
+        let (p, l) = original(text).unwrap();
+        assert_eq!(p.stages.iter().map(|s| (s.dpi, s.color.as_str())).collect::<Vec<_>>(), [(5000, "#ff0000"), (600, "#00ff00")]);
+        assert_eq!((p.rate, p.stage, p.sleep, p.lift, p.debounce, p.wake, p.dark), (1000, 0, 6, 2, 12, true, false));
+        assert_eq!(p.buttons.iter().map(|b| b.press.id.as_str()).collect::<Vec<_>>(), ["left", "right", "middle", "next", "previous", "play"]);
+        assert_eq!((l.effect.as_str(), l.colors, l.speed, l.bright), ("breathe", vec!["#0000ff".to_string()], 0, 1));
+        assert!(original("something else").is_none());
+    }
+
+    #[test]
+    fn what_goes_out_comes_back() {
+        for a in ACTIONS.iter().filter(|a| matches!(a.how, Code(_) | Combo(..)) && a.id != "triple") {
+            let (code, _) = native(&Action::of(a.id), 1, &Macros::default()).unwrap();
+            assert_eq!(from_code(code).unwrap().id, a.id);
+        }
+        assert_eq!(native(&Action::with("dpi_lock", "400"), 1, &Macros::default()).unwrap().0, [0x50, 3, 0]);
+        assert_eq!(from_code([0x50, 3, 0]).unwrap().arg, "400");
+        // No shortcut a button can be given is mistaken for one of our own.
+        for a in ACTIONS.iter().filter(|a| !a.needs_us()) {
+            if let Some((code, _)) = native(&Action::of(a.id), 1, &Macros::default()) {
+                assert!(CARRIERS.iter().all(|c| c.0 != code));
+            }
+        }
+    }
+
+    /// Presses the four media keys the way the mouse does. Needs a desktop, and no other copy
+    /// holding them: `cargo test --lib -- --ignored carriers`
+    #[test]
+    #[ignore]
+    fn carriers_arrive_with_their_release() {
+        use std::sync::mpsc::channel;
+        use windows::Win32::UI::Input::KeyboardAndMouse::*;
+        let (tx, rx) = channel();
+        let tx = Mutex::new(tx);
+        crate::sys::listen(Box::new(move |n| {
+            let _ = tx.lock().unwrap().send(n);
+        }));
+        std::thread::sleep(Duration::from_millis(300));
+        crate::sys::carriers(0b1111);
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(crate::sys::CARRIERS_OK.load(Relaxed), "another program holds one of the keys");
+        let key = |vk: u16, up: bool| unsafe {
+            let i = INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(vk), dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } } };
+            SendInput(&[i], std::mem::size_of::<INPUT>() as i32);
+        };
+        for (i, (_, vk)) in CARRIERS.iter().enumerate() {
+            key(*vk, false);
+            assert_eq!(rx.recv_timeout(Duration::from_secs(1)), Ok(crate::sys::News::Mouse(i)));
+            std::thread::sleep(Duration::from_millis(60));
+            assert!(is_down(*vk), "held is seen");
+            key(*vk, true);
+            std::thread::sleep(Duration::from_millis(30));
+            assert!(!is_down(*vk), "letting go is seen");
+        }
+        crate::sys::carriers(0);
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    /// Not a check: writes what the window gets, to look at the page in a browser.
+    /// `IVY_SAMPLE=file cargo test --lib -- --ignored sample`
+    #[test]
+    #[ignore]
+    fn sample() {
+        let Some(to) = std::env::var_os("IVY_SAMPLE") else { return };
+        let mut c = cfg();
+        c.mine.tidy();
+        let mine = crate::mine::summary(&c);
+        c.gear.mouse = std::env::var_os("IVY_NEW").is_none();
+        let b = &mut c.gear.profiles[0].buttons;
+        b[3].press = Action::with("macro", "a");
+        b[4] = Button { press: Action::of("play"), double: Action::of("next"), hold: Action::with("preset", "fire") };
+        let modes: Vec<Value> = crate::modes::MODES.iter().map(|m| json!({ "id": m.id, "name": m.name, "group": m.group, "about": m.about, "needs": m.needs, "params": [], "colors": m.colors })).collect();
+        let m = MacroDef { id: "a".into(), name: "Reload and run".into(), steps: vec![MacroStep { what: "KeyR".into(), down: true, wait: 40 }, MacroStep { what: "KeyR".into(), down: false, wait: 200 }], ..Default::default() };
+        let v = json!({ "cfg": c, "gear": about(), "macros": [m], "mouse": State { found: true, battery: Some(85), ..Default::default() }, "presets_sync": crate::presets::PRESETS, "mine": mine, "modes": modes, "view": "mouse",
+            "displays": [{ "name": "a", "primary": true, "x": 0, "y": 0, "w": 3440, "h": 1440 }], "screens": [], "strip": { "pc": {} }, "library": [], "frames": [], "presets": [], "fonts": [], "cool": {}, "spots": [], "rings": [], "halo": crate::halo::about(), "room": {}, "aspect": 2.4, "gauge": { "vals": {}, "colors": [] } });
+        std::fs::write(to, v.to_string()).unwrap();
+    }
+
+    #[test]
+    fn files_take_their_macros_along() {
+        let mut m = Macros(vec![MacroDef { id: "a".into(), ..Default::default() }, MacroDef { id: "b".into(), ..Default::default() }, MacroDef { id: "a".into(), ..Default::default() }]);
+        m.tidy();
+        assert_eq!(m.list().len(), 2);
+        let mut p = Profile::default();
+        p.buttons[5].hold = Action::with("macro", "b");
+        let e = export_profile(&p, &m);
+        assert_eq!(e.macros.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["b"]);
+        let f = std::env::temp_dir().join("ivy_gear_test.json");
+        assert!(save_export(&f, &e));
+        let back = read_file(&f).unwrap();
+        let _ = std::fs::remove_file(&f);
+        assert_eq!(back.profile, Some(p));
+        std::fs::write(&f, "{}").unwrap();
+        assert!(read_file(&f).is_none());
+        let _ = std::fs::remove_file(&f);
+    }
+
+    impl Macros {
+        fn set_for_test(&mut self, l: Vec<MacroDef>) {
+            self.0 = l;
+        }
+    }
+}

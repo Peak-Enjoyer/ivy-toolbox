@@ -113,7 +113,7 @@ pub fn allowed(key: &str) -> bool {
         "/frost/on", "/frost/item", "/frost/brightness", "/frost/screen_look",
         "/glow/on", "/glow/bright", "/glow/flip", "/glow/ambience/look", "/glow/ambience/spread", "/glow/ambience/vivid", "/glow/ambience/smooth",
         "/glow/load/look", "/glow/load/all", "/glow/load/shows", "/glow/gauge/vals", "/glow/gauge/colors",
-        "/screen/level",
+        "/screen/level", "/gear/mouse_light",
     ];
     KEYS.contains(&key) || key.strip_prefix("/modes/").is_some_and(|m| crate::modes::def(m).is_some())
 }

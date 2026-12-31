@@ -4,7 +4,7 @@
 use ivy::config::{self, Config};
 use ivy::engine::{self, Shared};
 use ivy::modes::{self, Kind, MODES};
-use ivy::{bright, glow, gpu, halo, heat, presets, ram, scroll, side};
+use ivy::{bright, gear, glow, gpu, halo, heat, presets, ram, scroll, side};
 use ivy::strip::Strip;
 use ivy::sys::{self, News};
 use ivy::{audio, capture, frost, icon, media, mine, overlay};
@@ -30,6 +30,12 @@ enum Ev {
     TrayClick,
     /// the brightness of the monitors changed
     Bright(u32),
+    /// a mouse button asks for something only the program can do
+    Act(gear::Action),
+    /// a file was chosen for the page
+    Picked(String, String),
+    /// a profile or macros out of a file
+    GearFile(Option<gear::Export>),
 }
 
 struct App {
@@ -37,6 +43,8 @@ struct App {
     strip: Strip,
     pc: glow::Output,
     halo: halo::Halo,
+    gear: gear::Gear,
+    gear_said: Value,
     cap_error: Arc<Mutex<Option<String>>>,
     grids: side::Grids,
     side_at: Instant,
@@ -113,10 +121,18 @@ fn main() {
 
     let ev = EventLoopBuilder::<Ev>::with_user_event().build();
     let proxy = ev.create_proxy();
+    let gear = {
+        let p = Mutex::new(proxy.clone());
+        gear::Gear::start(sh.clone(), move |a| {
+            let _ = p.lock().unwrap().send_event(Ev::Act(a));
+        })
+    };
     {
-        let (p, sh, strip, pc, room) = (proxy.clone(), sh.clone(), strip.clone(), pc.clone(), room.clone());
+        let (p, sh, strip, pc, room, gear) = (proxy.clone(), sh.clone(), strip.clone(), pc.clone(), room.clone(), gear.clone());
         sys::listen(Box::new(move |n| {
             match n {
+                // Straight on, not through the window: a click should not wait.
+                News::Mouse(k) => return gear.pressed(k),
                 News::Away => {
                     let off = sh.cfg.lock().unwrap().lock_off;
                     sh.away.store(off, Relaxed);
@@ -161,7 +177,7 @@ fn main() {
         _ => {}
     }));
 
-    let mut app = App { sh, strip, pc, halo: room, cap_error, grids, side_at: Instant::now(), pc_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), room_said: Value::Null, cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ticks: vec![], ready: false, said: String::new(), started: Instant::now() };
+    let mut app = App { sh, strip, pc, halo: room, gear, gear_said: Value::Null, cap_error, grids, side_at: Instant::now(), pc_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), room_said: Value::Null, cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ticks: vec![], ready: false, said: String::new(), started: Instant::now() };
     ev.run(move |e, target, flow| {
         match e {
             Event::NewEvents(StartCause::Init) => {
@@ -186,6 +202,9 @@ fn main() {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => app.close(),
             Event::UserEvent(Ev::Bright(v)) => app.lit(v),
             Event::UserEvent(Ev::Page(s)) => app.page(&s),
+            Event::UserEvent(Ev::Act(a)) => app.act(&a),
+            Event::UserEvent(Ev::Picked(what, path)) => app.js("picked", &json!([what, path])),
+            Event::UserEvent(Ev::GearFile(f)) => app.gear_file(f),
             Event::UserEvent(Ev::Files(f)) => app.bring(f),
             Event::UserEvent(Ev::Library(good, bad)) => app.brought(good, bad),
             Event::UserEvent(Ev::TrayClick) | Event::UserEvent(Ev::News(News::Show)) => app.open(target),
@@ -538,6 +557,7 @@ impl App {
         self.sh.frost_view.store(false, Relaxed);
         self.sh.glow_view.store(false, Relaxed);
         self.sh.halo_view.store(false, Relaxed);
+        self.sh.gear_view.store(false, Relaxed);
         *self.sh.halo_test.lock().unwrap() = None;
         self.page_view = None;
         self.win = None;
@@ -614,7 +634,7 @@ impl App {
         let mine = mine::summary(&c);
         // The window needs the names and little pictures, not all that each place keeps.
         let c = Config { mine: Default::default(), ..c };
-        let v = json!({ "presets_sync": presets::PRESETS, "halo": halo::about(), "room": self.room_state(), "screens": bright::monitors(), "mine": mine, "cfg": c, "modes": list, "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
+        let v = json!({ "presets_sync": presets::PRESETS, "halo": halo::about(), "room": self.room_state(), "gear": gear::about(), "macros": self.gear.macros.lock().unwrap().list(), "mouse": *self.gear.state.lock().unwrap(), "screens": bright::monitors(), "mine": mine, "cfg": c, "modes": list, "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
             "theirs": sys::run_entry(sys::THEIRS).is_some(), "strip": self.strip_state(), "view": self.view, "library": frost::library(), "frames": frost::frames(),
             "presets": overlay::PRESETS.iter().map(|p| json!({ "id": p.0, "name": p.1, "items": overlay::preset(p.0) })).collect::<Vec<_>>(),
             "fonts": overlay::FONTS.iter().map(|f| json!([f.0, f.1])).collect::<Vec<_>>(), "cool": self.cool_state(),
@@ -658,6 +678,9 @@ impl App {
     }
 
     fn frame(&mut self) {
+        if self.gear.news.swap(false, Relaxed) {
+            self.push();
+        }
         if self.halo.news.swap(false, Relaxed) {
             self.make_tray();
             self.push();
@@ -718,6 +741,13 @@ impl App {
                 self.room_said = r;
             }
         }
+        if self.view == "mouse" || self.view == "home" {
+            let g = json!(*self.gear.state.lock().unwrap());
+            if g != self.gear_said {
+                self.js("mouse", &g);
+                self.gear_said = g;
+            }
+        }
         let s = self.strip_state();
         let text = s.to_string();
         if text != self.said {
@@ -763,6 +793,74 @@ impl App {
             News::Back => bright::rescan(),
             _ => return,
         }
+        self.push();
+    }
+
+    /// What a mouse button asked for.
+    fn act(&mut self, a: &gear::Action) {
+        let sh = self.sh.clone();
+        let step = |up: bool| {
+            let now = bright::level();
+            let next = if up { bright::STEPS.iter().copied().filter(|v| *v > now).min() } else { bright::STEPS.iter().copied().filter(|v| *v < now).max() };
+            bright::set(next.unwrap_or(now));
+        };
+        match a.id.as_str() {
+            "bright_up" => return step(true),
+            "bright_down" => return step(false),
+            "bright" => return bright::set(a.arg.parse::<u32>().unwrap_or(100).min(100)),
+            "screens_off" => return bright::turn_off(),
+            "lights" => return self.news(News::Key(1)),
+            "sides" => return self.news(News::Key(5)),
+            "halo" => return self.news(News::Key(8)),
+            "preset" => {
+                let on = presets::active(&sh.cfg.lock().unwrap()).is_some_and(|p| p.id == a.arg);
+                return self.page(&json!({ "cmd": if on { "preset_off" } else { "preset" }, "id": a.arg }).to_string());
+            }
+            "mine" => return self.page(&json!({ "cmd": "mine", "do": "load", "i": a.arg.parse::<u64>().unwrap_or(0) }).to_string()),
+            "profile_next" => sh.change(|c| c.gear.profile = (c.gear.profile + 1) % c.gear.profiles.len().max(1)),
+            "profile" => sh.change(|c| {
+                let i = a.arg.parse::<usize>().unwrap_or(0);
+                if i < c.gear.profiles.len() {
+                    c.gear.profile = i;
+                }
+            }),
+            "gear_pause" => sh.change(|c| c.gear.paused = !c.gear.paused),
+            _ => return,
+        }
+        self.push();
+    }
+
+    /// A profile or macros came out of a file.
+    fn gear_file(&mut self, f: Option<gear::Export>) {
+        let Some(f) = f else { return self.js("picked", &json!(["wrong", ""])) };
+        let mut p = f.profile;
+        {
+            // Macros get new numbers, so they never take the place of others.
+            let mut m = self.gear.macros.lock().unwrap();
+            let mut all = m.list().to_vec();
+            for (k, mut x) in f.macros.into_iter().enumerate() {
+                if all.contains(&x) {
+                    continue;
+                }
+                let id = format!("m{:x}{k}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis()));
+                for b in p.iter_mut().flat_map(|p| &mut p.buttons) {
+                    for a in [&mut b.press, &mut b.double, &mut b.hold] {
+                        if a.id == "macro" && a.arg == x.id {
+                            a.arg = id.clone();
+                        }
+                    }
+                }
+                x.id = id;
+                all.push(x);
+            }
+            m.set(all);
+        }
+        self.sh.change(|c| {
+            if let Some(p) = p.filter(|_| c.gear.profiles.len() < gear::MOST_PROFILES) {
+                c.gear.profiles.push(p);
+                c.gear.tidy();
+            }
+        });
         self.push();
     }
 
@@ -951,6 +1049,84 @@ impl App {
                 }
                 sys::halo_key(&v);
             }
+            "gear" => {
+                if let Ok(mut g) = serde_json::from_value::<gear::GearCfg>(m["v"].clone()) {
+                    g.tidy();
+                    sh.change(|c| c.gear = g);
+                    if m["push"].as_bool() == Some(true) {
+                        self.push();
+                    }
+                }
+            }
+            // The user hands the mouse over to IVY Toolbox, with the original program's settings.
+            "gear_start" => {
+                let from = m["import"].as_bool().unwrap_or(false).then(gear::from_original).flatten();
+                sh.change(|c| {
+                    if let Some((list, at, light)) = from {
+                        (c.gear.profiles, c.gear.profile, c.gear.mouse_light) = (list, at, light);
+                    }
+                    c.gear.mouse = true;
+                    c.gear.tidy();
+                });
+                self.gear.again.store(true, Relaxed);
+                self.push();
+            }
+            "gear_macros" => {
+                if let Ok(l) = serde_json::from_value::<Vec<gear::MacroDef>>(m["v"].clone()) {
+                    self.gear.macros.lock().unwrap().set(l);
+                    // The mouse may keep some of them.
+                    sh.rev.fetch_add(1, Relaxed);
+                }
+            }
+            "gear_again" => self.gear.again.store(true, Relaxed),
+            "gear_look" => self.gear.look.store(true, Relaxed),
+            "gear_stop" => self.gear.stop_macros(),
+            "gear_reset" => {
+                sh.change(|c| {
+                    let i = c.gear.profile;
+                    let p = &mut c.gear.profiles[i];
+                    *p = gear::Profile { name: std::mem::take(&mut p.name), app: std::mem::take(&mut p.app), ..Default::default() };
+                    c.gear.mouse_light = gear::Light::default();
+                });
+                self.gear.reset.store(true, Relaxed);
+                self.push();
+            }
+            "gear_close_other" => {
+                sys::end_processes("Inphic IN9 GM.exe");
+            }
+            "gear_pick" => {
+                let (p, what) = (self.proxy.clone(), text("v"));
+                std::thread::spawn(move || {
+                    let f = if what == "app" { sys::pick_file("Choose the program", "Programs", &["exe"]) } else { sys::pick_file("Choose what to open", "All files", &["*"]) };
+                    if let Some(f) = f {
+                        let _ = p.send_event(Ev::Picked(what, f.display().to_string()));
+                    }
+                });
+            }
+            "gear_import" => {
+                let p = self.proxy.clone();
+                std::thread::spawn(move || {
+                    if let Some(f) = sys::pick_file("Import a profile or macros", "Profiles and macros", &["json", "psf"]) {
+                        let _ = p.send_event(Ev::GearFile(gear::read_file(&f)));
+                    }
+                });
+            }
+            "gear_export" => {
+                let macros = self.gear.macros.lock().unwrap();
+                let e = if text("what") == "macros" {
+                    let only = text("id");
+                    gear::Export { kind: "IVY macros".into(), macros: macros.list().iter().filter(|x| only.is_empty() || x.id == only).cloned().collect(), ..Default::default() }
+                } else {
+                    let c = sh.cfg.lock().unwrap();
+                    gear::export_profile(&c.gear.profiles[c.gear.profile], &macros)
+                };
+                let name = e.profile.as_ref().map(|p| p.name.clone()).or_else(|| (e.macros.len() == 1).then(|| e.macros[0].name.clone())).unwrap_or("IVY macros".into());
+                std::thread::spawn(move || {
+                    if let Some(f) = sys::save_file("Export", &format!("{name}.json"), "json") {
+                        gear::save_export(&f, &e);
+                    }
+                });
+            }
             "halo_find" => self.halo.poke.store(true, Relaxed),
             // One of the test colors, for as long as it takes to look at the whole strip.
             "halo_test" => *sh.halo_test.lock().unwrap() = ivy::color::from_hex(&text("v")).map(|c| (c, Instant::now() + Duration::from_secs(120))),
@@ -986,6 +1162,8 @@ impl App {
                 self.room_said = Value::Null;
                 sh.glow_view.store(self.view == "glow" || self.view == "home", Relaxed);
                 sh.halo_view.store(self.view == "halo", Relaxed);
+                self.gear_said = Value::Null;
+                sh.gear_view.store(self.view == "mouse", Relaxed);
                 if self.view != "halo" {
                     *sh.halo_test.lock().unwrap() = None;
                 }
