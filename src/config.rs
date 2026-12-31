@@ -41,6 +41,7 @@ pub struct Config {
     pub max_segs: usize,
     pub side: crate::side::SideCfg,
     pub frost: crate::frost::FrostCfg,
+    pub glow: crate::glow::GlowCfg,
     /// SyncLight's own start-with-Windows entry, kept so it can be put back
     pub old_start: Option<String>,
 }
@@ -70,6 +71,7 @@ impl Default for Config {
             max_segs: 254,
             side: Default::default(),
             frost: Default::default(),
+            glow: Default::default(),
             old_start: None,
         }
     }
@@ -162,6 +164,7 @@ impl Config {
             *v = v.clamp(0.0, 100.0);
         }
         self.frost.tidy();
+        self.glow.tidy();
         self.favs.retain(|f| crate::modes::def(f).is_some());
         self
     }

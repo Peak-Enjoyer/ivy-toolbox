@@ -92,6 +92,10 @@ name = "ivy_heat"
 path = "src/bin/ivy_heat.rs"
 
 [[bin]]
+name = "ivy_ram"
+path = "src/bin/ivy_ram.rs"
+
+[[bin]]
 name = "clips"
 path = "src/bin/clips.rs"
 

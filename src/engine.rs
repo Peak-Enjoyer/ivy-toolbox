@@ -4,6 +4,7 @@ use crate::capture::{self, Capture};
 use crate::color::*;
 use crate::config::Config;
 use crate::layout::Layout;
+use crate::{glow, ram};
 use crate::modes::*;
 use crate::output::{self, Look};
 use crate::player::*;
@@ -63,6 +64,17 @@ pub struct Shared {
     pub side_called: AtomicBool,
     /// the page about the side monitors is open
     pub side_view: AtomicBool,
+    /// SignalRGB is running and would fight over the PC's lights
+    pub signalrgb: AtomicBool,
+    /// the page of IVY Glow is open
+    pub glow_view: AtomicBool,
+    /// what every part of the PC shows: three bytes per LED, parts in the order of the settings
+    pub glow_preview: Mutex<Vec<u8>>,
+    /// blink this part so it can be told apart, until then
+    pub find: Mutex<Option<(String, Instant)>>,
+    /// the RAM lights are on, so their helper should run
+    pub ram_want: AtomicBool,
+    pub ram: Mutex<Option<crate::ram::Report>>,
 }
 
 impl Shared {
@@ -84,7 +96,7 @@ fn player(c: &Config, id: &str, seed: u64) -> Player {
     Player::new(def, m.vals, &m.colors, seed)
 }
 
-pub fn run(sh: Arc<Shared>, strip: Strip, cap: Capture, ears: Listener) {
+pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: Listener) {
     let (mut rev, mut screens) = (u64::MAX, 0u64);
     let mut cfg = sh.cfg.lock().unwrap().clone();
     let (mut lay, mut disp) = layout(&cfg);
@@ -104,6 +116,9 @@ pub fn run(sh: Arc<Shared>, strip: Strip, cap: Capture, ears: Listener) {
     let mut seed = 2u64;
     let tick = Duration::from_micros(16_667);
     let mut next = Instant::now();
+    let mut glow = glow::Glow::default();
+    glow.tune(&cfg);
+    let mut ram = ram::Link::open();
 
     while !sh.quit.load(Relaxed) {
         next += tick;
@@ -146,6 +161,7 @@ pub fn run(sh: Arc<Shared>, strip: Strip, cap: Capture, ears: Listener) {
             }
             *cap.display.lock().unwrap() = new.display.clone();
             cfg = new;
+            glow.tune(&cfg);
         }
         if sh.again.swap(false, Relaxed) {
             cur.restart();
@@ -155,8 +171,15 @@ pub fn run(sh: Arc<Shared>, strip: Strip, cap: Capture, ears: Listener) {
         let away = sh.away.load(Relaxed);
         let other = sh.other_app.load(Relaxed);
         let lit = cfg.on && !away;
-        let awake = lit || master > 0.0;
-        let needs = if awake { needs(cur.def, &cur.vals) | old.as_ref().map(|o| needs(o.def, &o.vals)).unwrap_or(0) } else { 0 };
+        // The PC's lights, unless SignalRGB is driving them.
+        let pc_lit = cfg.glow.on && !away && !sh.signalrgb.load(Relaxed);
+        let find = sh.find.lock().unwrap().as_ref().filter(|f| f.1 > Instant::now()).map(|f| f.0.clone());
+        let pc_awake = glow.busy(pc_lit) || find.is_some();
+        let awake = lit || master > 0.0 || pc_awake && glow::follows_strip(&cfg);
+        let mut needs = if awake { needs(cur.def, &cur.vals) | old.as_ref().map(|o| needs(o.def, &o.vals)).unwrap_or(0) } else { 0 };
+        if pc_awake {
+            needs |= glow.needs(&cfg);
+        }
         cap.want.store(needs & SCREEN != 0 || sh.side_want.load(Relaxed), Relaxed);
         ears.want.store(needs & AUDIO != 0, Relaxed);
         if needs & AUDIO != 0 {
@@ -253,6 +276,26 @@ pub fn run(sh: Arc<Shared>, strip: Strip, cap: Capture, ears: Listener) {
             l.extend(out.iter().map(|c| c.clamp() * k));
         }
 
+        // ---- to the PC
+        let shown = sh.window_open.load(Relaxed) && sh.glow_view.load(Relaxed);
+        if pc_awake || shown {
+            glow.step(&cfg, &lay, &out, &inp, dt, pc_lit, find.as_deref());
+        }
+        if pc_awake {
+            let wire = glow.wire(&cfg, look.gamma);
+            if let Some(r) = &mut ram {
+                r.put(&wire.ram);
+            }
+            pc.put(Some(wire));
+        } else {
+            pc.put(None);
+        }
+        // The RAM helper runs only while one of the sticks can actually light up.
+        sh.ram_want.store(pc_lit && cfg.glow.parts.iter().any(|p| p.on && p.channel.starts_with("ram")), Relaxed);
+        if shown {
+            *sh.glow_preview.lock().unwrap() = glow.parts.iter().flatten().flat_map(|c| c.bytes()).collect();
+        }
+
         // ---- pictures for the window
         if sh.window_open.load(Relaxed) {
             let b = look.brightness;
@@ -276,6 +319,10 @@ pub fn run(sh: Arc<Shared>, strip: Strip, cap: Capture, ears: Listener) {
         } else if !thumbs.is_empty() {
             thumbs.clear();
         }
+    }
+    // The RAM helper outlives us by a few seconds; leave it dark.
+    if let Some(r) = &mut ram {
+        r.put(&Default::default());
     }
     cap.want.store(false, Relaxed);
     ears.want.store(false, Relaxed);

@@ -183,6 +183,7 @@ pub const MINE: &str = "IVY Toolbox";
 /// what the program was called at first
 pub const MINE_BEFORE: &str = "IVY Light";
 pub const THEIRS: &str = "electron.app.SyncLight";
+pub const SIGNALRGB: &str = "SignalRgb";
 
 pub fn run_entry(name: &str) -> Option<String> {
     unsafe {
@@ -220,7 +221,7 @@ pub enum News {
     Ending,
     /// somebody started the program a second time
     Show,
-    /// key 1: on/off, 2: next favourite, 3: brighter, 4: darker, 5: side monitors
+    /// key 1: on/off, 2: next favourite, 3: brighter, 4: darker, 5: side monitors, 6: all the ambience
     Key(usize),
     ScreensChanged,
 }
@@ -232,8 +233,11 @@ const CLASS: PCWSTR = w!("IvyLightNews");
 const WM_SHOW: u32 = WM_APP + 1;
 const WM_KEYS: u32 = WM_APP + 2;
 const WM_SIDE: u32 = WM_APP + 3;
+const WM_GLOW: u32 = WM_APP + 4;
 /// False while another program holds the shortcut for the side monitors.
 pub static SIDE_KEY_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// The same for the shortcut for all the ambience.
+pub static GLOW_KEY_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// "Alt+W" -> what Windows wants to hear. A plain letter alone is refused: it would be lost for typing.
 pub fn parse_key(s: &str) -> Option<(u32, u32)> {
@@ -272,6 +276,15 @@ pub fn parse_key(s: &str) -> Option<(u32, u32)> {
 
 /// Sets the shortcut for the side monitors, or takes it away.
 pub fn side_key(s: &str) {
+    post_key(WM_SIDE, s);
+}
+
+/// Sets the shortcut for all the ambience at once, or takes it away.
+pub fn glow_key(s: &str) {
+    post_key(WM_GLOW, s);
+}
+
+fn post_key(message: u32, s: &str) {
     let (m, k) = parse_key(s).unwrap_or((0, 0));
     std::thread::spawn(move || {
         // At program start the hidden window may not be there yet.
@@ -279,7 +292,7 @@ pub fn side_key(s: &str) {
             let w = WINDOW.load(Relaxed);
             if w != 0 {
                 unsafe {
-                    let _ = PostMessageW(Some(HWND(w as *mut _)), WM_SIDE, WPARAM(k as usize), LPARAM(m as isize));
+                    let _ = PostMessageW(Some(HWND(w as *mut _)), message, WPARAM(k as usize), LPARAM(m as isize));
                 }
                 return;
             }
@@ -363,10 +376,11 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
                 }
             }
         }
-        WM_SIDE => {
-            let _ = UnregisterHotKey(Some(h), 5);
-            let ok = wp.0 == 0 || RegisterHotKey(Some(h), 5, HOT_KEY_MODIFIERS(lp.0 as u32) | MOD_NOREPEAT, wp.0 as u32).is_ok();
-            SIDE_KEY_OK.store(ok, Relaxed);
+        WM_SIDE | WM_GLOW => {
+            let (id, state) = if m == WM_SIDE { (5, &SIDE_KEY_OK) } else { (6, &GLOW_KEY_OK) };
+            let _ = UnregisterHotKey(Some(h), id);
+            let ok = wp.0 == 0 || RegisterHotKey(Some(h), id, HOT_KEY_MODIFIERS(lp.0 as u32) | MOD_NOREPEAT, wp.0 as u32).is_ok();
+            state.store(ok, Relaxed);
         }
         _ => return DefWindowProcW(h, m, wp, lp),
     }

@@ -1,10 +1,10 @@
 #![windows_subsystem = "windows"]
 //! IVY Toolbox: the window, the tray icon and the glue between them and the parts
-//! (IVY Light, Side Monitors, IVY Frost).
+//! (IVY Light, Side Monitors, IVY Frost, IVY Glow).
 use ivy::config::{self, Config};
 use ivy::engine::{self, Shared};
 use ivy::modes::{self, Kind, MODES};
-use ivy::{gpu, heat, side};
+use ivy::{glow, gpu, heat, ram, side};
 use ivy::strip::Strip;
 use ivy::sys::{self, News};
 use ivy::{audio, capture, frost, icon, media, overlay};
@@ -33,6 +33,7 @@ enum Ev {
 struct App {
     sh: Arc<Shared>,
     strip: Strip,
+    pc: glow::Output,
     cap_error: Arc<Mutex<Option<String>>>,
     grids: side::Grids,
     side_at: Instant,
@@ -63,10 +64,12 @@ fn main() {
     let cfg = Config::load();
     let keys = cfg.hotkeys;
     sys::side_key(&cfg.side.key);
+    sys::glow_key(&cfg.glow.key);
     let sh = Arc::new(Shared { cfg: Mutex::new(cfg), ..Default::default() });
     sh.other_app.store(!sys::find_processes("SyncLight.exe").is_empty(), Relaxed);
 
     let strip = Strip::start();
+    let pc = glow::Output::start();
     let cap = capture::Capture::start();
     let cap_error = cap.error.clone();
     let grids = side::Grids::default();
@@ -76,8 +79,8 @@ fn main() {
     }
     let ears = audio::Listener::start();
     {
-        let (sh, strip) = (sh.clone(), strip.clone());
-        std::thread::Builder::new().name("engine".into()).spawn(move || engine::run(sh, strip, cap, ears)).unwrap();
+        let (sh, strip, pc) = (sh.clone(), strip.clone(), pc.clone());
+        std::thread::Builder::new().name("engine".into()).spawn(move || engine::run(sh, strip, pc, cap, ears)).unwrap();
     }
     {
         let sh = sh.clone();
@@ -93,16 +96,20 @@ fn main() {
     let ev = EventLoopBuilder::<Ev>::with_user_event().build();
     let proxy = ev.create_proxy();
     {
-        let (p, sh, strip) = (proxy.clone(), sh.clone(), strip.clone());
+        let (p, sh, strip, pc) = (proxy.clone(), sh.clone(), strip.clone(), pc.clone());
         sys::listen(Box::new(move |n| {
             match n {
                 News::Away => sh.away.store(sh.cfg.lock().unwrap().lock_off, Relaxed),
-                News::Back => sh.away.store(false, Relaxed),
+                News::Back => {
+                    pc.reopen();
+                    sh.away.store(false, Relaxed);
+                }
                 // Windows does not wait for long, so this happens right here.
                 News::Ending => {
                     let _ = sh.cfg.lock().unwrap().save();
                     sh.quit.store(true, Relaxed);
                     strip.stop();
+                    pc.stop();
                 }
                 _ => {}
             }
@@ -120,7 +127,7 @@ fn main() {
         }
     }));
 
-    let mut app = App { sh, strip, cap_error, grids, side_at: Instant::now(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ready: false, said: String::new(), started: Instant::now() };
+    let mut app = App { sh, strip, pc, cap_error, grids, side_at: Instant::now(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ready: false, said: String::new(), started: Instant::now() };
     ev.run(move |e, target, flow| {
         match e {
             Event::NewEvents(StartCause::Init) => {
@@ -148,6 +155,7 @@ fn main() {
                     app.tray = None;
                     app.close();
                     app.strip.stop();
+                    app.pc.stop();
                     *flow = ControlFlow::Exit;
                     return;
                 }
@@ -241,9 +249,12 @@ fn watch(sh: Arc<Shared>) {
             let mut heat = heat::Client::default();
             let mut card: Option<Option<gpu::Gpu>> = None;
             let clock = sys::Clock::open();
+            let mut sticks = ram::Client::default();
             let (mut saved, mut seen) = (sh.rev.load(Relaxed), 0);
             loop {
                 sh.other_app.store(!sys::find_processes("SyncLight.exe").is_empty(), Relaxed);
+                sh.signalrgb.store(!sys::find_processes("SignalRgb.exe").is_empty(), Relaxed);
+                *sh.ram.lock().unwrap() = sticks.tend(sh.ram_want.load(Relaxed));
                 sh.trcc.store(["TRCC.exe", "USBLCDNEW.exe"].iter().any(|n| !sys::find_processes(n).is_empty()), Relaxed);
                 let (cpu, mem) = load.read();
                 *sh.cpu_mem.lock().unwrap() = (cpu, mem);
@@ -382,6 +393,7 @@ impl App {
         self.sh.window_open.store(false, Relaxed);
         self.sh.side_view.store(false, Relaxed);
         self.sh.frost_view.store(false, Relaxed);
+        self.sh.glow_view.store(false, Relaxed);
         self.page_view = None;
         self.win = None;
         self.ready = false;
@@ -400,7 +412,14 @@ impl App {
             "side": self.sh.side_showing.load(Relaxed), "away": self.sh.side_dismissed.load(Relaxed), "key_ok": sys::SIDE_KEY_OK.load(Relaxed),
             "heat": heat::installed(), "temp": *self.sh.temp.lock().unwrap(),
             "gpu": *self.sh.gpu.lock().unwrap(), "load": if self.sh.cfg.lock().unwrap().mode == "load" { let (c, m) = *self.sh.cpu_mem.lock().unwrap(); json!([(c * 100.0).round(), (m * 100.0).round()]) } else { json!(null) },
+            "pc": self.pc_state(),
             "waited": self.started.elapsed() > Duration::from_secs(4) })
+    }
+
+    fn pc_state(&self) -> Value {
+        json!({ "board": self.pc.state.lock().unwrap().board, "signalrgb": self.sh.signalrgb.load(Relaxed),
+            "ram": *self.sh.ram.lock().unwrap(), "ram_helper": ram::installed(), "pawnio": ram::pawnio_dll().exists(),
+            "key_ok": sys::GLOW_KEY_OK.load(Relaxed), "ambience": self.sh.cfg.lock().unwrap().glow.before.is_some() })
     }
 
     /// Everything the page needs, after a change that did not come from the page.
@@ -444,7 +463,10 @@ impl App {
         let v = json!({ "cfg": c, "modes": list, "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
             "theirs": sys::run_entry(sys::THEIRS).is_some(), "strip": self.strip_state(), "view": self.view, "library": frost::library(), "frames": frost::frames(),
             "presets": overlay::PRESETS.iter().map(|p| json!({ "id": p.0, "name": p.1, "items": overlay::preset(p.0) })).collect::<Vec<_>>(),
-            "fonts": overlay::FONTS.iter().map(|f| json!([f.0, f.1])).collect::<Vec<_>>(), "cool": self.cool_state() });
+            "fonts": overlay::FONTS.iter().map(|f| json!([f.0, f.1])).collect::<Vec<_>>(), "cool": self.cool_state(),
+            "spots": c.glow.parts.iter().map(glow::spots).collect::<Vec<_>>(), "rgb_auto": sys::run_entry(sys::SIGNALRGB).is_some(),
+            "gauge": { "vals": (["cgreen", "cred", "ggreen", "gred"].iter().map(|k| (k.to_string(), glow::gauge_point(&c, k))).collect::<std::collections::HashMap<_, _>>()),
+                "colors": glow::gauge_scale(&c).iter().map(|c| c.hex()).collect::<Vec<_>>() } });
         self.js("state", &v);
     }
 
@@ -489,6 +511,12 @@ impl App {
         let f = hex(&self.sh.preview.lock().unwrap());
         if !f.is_empty() {
             self.js("frame", &json!(f));
+        }
+        if self.sh.glow_view.load(Relaxed) {
+            let p = hex(&self.sh.glow_preview.lock().unwrap());
+            if !p.is_empty() {
+                self.js("pc", &json!(p));
+            }
         }
         let t = std::mem::take(&mut *self.sh.thumbs.lock().unwrap());
         if !t.is_empty() {
@@ -538,6 +566,10 @@ impl App {
             News::Key(5) => {
                 side::toggle(&self.sh);
                 return;
+            }
+            News::Key(6) => {
+                glow::toggle_ambience(&self.sh);
+                self.strip.take_back();
             }
             News::Key(k) => self.sh.change(|c| c.brightness = (c.brightness + if k == 3 { 10.0 } else { -10.0 }).clamp(5.0, 100.0)),
             News::ScreensChanged => {
@@ -638,8 +670,61 @@ impl App {
                 }
                 sys::side_key(&v);
             }
+            "glow" => {
+                if let Ok(mut g) = serde_json::from_value::<glow::GlowCfg>(m["v"].clone()) {
+                    sh.change(|c| {
+                        // These two are the program's own notes, not the page's to change.
+                        g.before = c.glow.before.take();
+                        g.their_start = c.glow.their_start.take();
+                        g.tidy();
+                        c.glow = g;
+                    });
+                    if m["push"].as_bool() == Some(true) {
+                        self.push();
+                    }
+                }
+            }
+            "glow_key" => {
+                let v = text("v");
+                if sys::parse_key(&v).is_some() {
+                    sh.change(|c| c.glow.key = v.clone());
+                }
+                sys::glow_key(&v);
+            }
+            "glow_ambience" => {
+                glow::toggle_ambience(&sh);
+                self.strip.take_back();
+                self.push();
+            }
+            "glow_find" => *sh.find.lock().unwrap() = Some((text("id"), Instant::now() + Duration::from_secs(4))),
+            "glow_defaults" => {
+                sh.change(|c| c.glow.parts = glow::default_parts());
+                self.push();
+            }
+            "ram" => {
+                let what = if m["v"].as_bool().unwrap_or(false) { "install" } else { "remove" };
+                std::thread::spawn(move || ram::ask(what));
+            }
+            "close_signalrgb" => {
+                for n in ["SignalRgbLauncher.exe", "SignalRgb.exe"] {
+                    sys::end_processes(n);
+                }
+                sh.signalrgb.store(false, Relaxed);
+            }
+            "rgb_start" => {
+                if m["v"].as_bool().unwrap_or(false) {
+                    if let Some(cmd) = sh.cfg.lock().unwrap().glow.their_start.clone() {
+                        sys::set_run_entry(sys::SIGNALRGB, Some(&cmd));
+                    }
+                } else if let Some(cmd) = sys::run_entry(sys::SIGNALRGB) {
+                    sh.change(|c| c.glow.their_start = Some(cmd));
+                    sys::set_run_entry(sys::SIGNALRGB, None);
+                }
+                self.push();
+            }
             "view" => {
                 self.view = text("v");
+                sh.glow_view.store(self.view == "glow" || self.view == "home", Relaxed);
                 sh.side_view.store(self.view == "side" || self.view == "home", Relaxed);
                 sh.frost_view.store(self.view == "frost" || self.view == "home", Relaxed);
                 self.cool_seen = 0;

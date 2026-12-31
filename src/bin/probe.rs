@@ -92,6 +92,82 @@ fn main() {
                 }
             }
         },
+        Some("headers") => match fusion::Fusion::open() {
+            // Header 1 steady, header 2 blinking, both red. Mainboard lights blue.
+            None => println!("no Gigabyte lighting controller found"),
+            Some(f) => {
+                println!("controller: {}", f.name);
+                f.take_over().expect("take over");
+                let red = [[0u8, 160, 0]; fusion::HEADER_LEDS]; // wire order G, R, B
+                let dark = [[0u8; 3]; fusion::HEADER_LEDS];
+                let fill = |h: usize, c: &[[u8; 3]]| {
+                    for (k, part) in c.chunks(fusion::CHUNK).enumerate() {
+                        f.header(h, k * fusion::CHUNK, part).expect("header");
+                    }
+                };
+                for z in 0..fusion::ZONES {
+                    // The 12 V headers (1 and 4) take R, G, B, the lights on the board B, G, R.
+                    f.zone(z, if z == 1 || z == 4 { [0, 0, 160] } else { [160, 0, 0] }).expect("zone");
+                }
+                f.apply().expect("apply");
+                let secs: u64 = std::env::args().nth(2).and_then(|s| s.parse().ok()).unwrap_or(10);
+                let t = Instant::now();
+                let mut n = 0u32;
+                while t.elapsed() < Duration::from_secs(secs) {
+                    fill(0, &red);
+                    fill(1, if n % 2 == 0 { &red } else { &dark });
+                    n += 1;
+                    std::thread::sleep(Duration::from_millis(700));
+                }
+                fill(1, &red);
+                let t = Instant::now();
+                for _ in 0..100 {
+                    fill(0, &red);
+                }
+                println!("one header takes {:.2} ms to fill", t.elapsed().as_secs_f32() * 10.0);
+            }
+        },
+        Some("bands") => match fusion::Fusion::open() {
+            // Eight LEDs of each color in turn, to count what hangs on the headers.
+            None => println!("no Gigabyte lighting controller found"),
+            Some(f) => {
+                f.take_over().expect("take over");
+                // red, green, blue, yellow, purple, turquoise, white; wire order G, R, B
+                const BANDS: [[u8; 3]; 7] = [[0, 160, 0], [160, 0, 0], [0, 0, 160], [110, 160, 0], [0, 150, 150], [150, 0, 130], [110, 110, 110]];
+                let leds: Vec<[u8; 3]> = (0..fusion::HEADER_LEDS).map(|i| BANDS.get(i / 8).copied().unwrap_or([0; 3])).collect();
+                let secs: u64 = std::env::args().nth(2).and_then(|s| s.parse().ok()).unwrap_or(10);
+                let t = Instant::now();
+                while t.elapsed() < Duration::from_secs(secs) {
+                    for h in 0..fusion::HEADERS {
+                        for (k, part) in leds.chunks(fusion::CHUNK).enumerate() {
+                            f.header(h, k * fusion::CHUNK, part).expect("header");
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(1000));
+                }
+            }
+        },
+        Some("chase") => match fusion::Fusion::open() {
+            // Groups of red, green and blue that move on one LED at a time.
+            None => println!("no Gigabyte lighting controller found"),
+            Some(f) => {
+                f.take_over().expect("take over");
+                // wire order G, R, B
+                const RGB: [[u8; 3]; 3] = [[0, 160, 0], [160, 0, 0], [0, 0, 160]];
+                let secs: u64 = std::env::args().nth(2).and_then(|s| s.parse().ok()).unwrap_or(10);
+                let t = Instant::now();
+                while t.elapsed() < Duration::from_secs(secs) {
+                    let step = (t.elapsed().as_secs_f32() * 3.0) as usize;
+                    let leds: Vec<[u8; 3]> = (0..fusion::HEADER_LEDS).map(|i| RGB[(i + 3000 - step % 9) / 3 % 3]).collect();
+                    for h in 0..fusion::HEADERS {
+                        for (k, part) in leds.chunks(fusion::CHUNK).enumerate() {
+                            f.header(h, k * fusion::CHUNK, part).expect("header");
+                        }
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            }
+        },
         Some("heat") => {
             let mut c = heat::Client::default();
             println!("helper installed: {}", heat::installed());

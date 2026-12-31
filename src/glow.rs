@@ -1,0 +1,701 @@
+//! IVY Glow: the colors of the PC itself - mainboard, what hangs on its headers (fans,
+//! strips, pump, graphics card) and the RAM.
+//!
+//! It runs inside the light engine and uses the same effects. Every effect is worked out
+//! on the layout of the light strip; each LED of the PC then takes the color of the place
+//! it has in the picture. So one effect runs across everything as one setup.
+use crate::color::*;
+use crate::config::{Config, ModeCfg};
+use crate::engine::Shared;
+use crate::fusion::{self, Fusion};
+use crate::layout::Layout;
+use crate::modes::{self, def, on_chip, MODES};
+use crate::output::{self, Look};
+use crate::player::{Inputs, Player};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+/// Width to height of the picture of the PC.
+pub const ASPECT: f32 = 1.6;
+/// Outputs a part can hang on, and how many LEDs each one has at most.
+pub const CHANNELS: [(&str, usize); 5] = [("header1", fusion::HEADER_LEDS), ("header2", fusion::HEADER_LEDS), ("board", fusion::ZONES), ("ram1", crate::ram::MAX), ("ram2", crate::ram::MAX)];
+/// What a part can show instead of an effect.
+pub const SHOWS: [&str; 7] = ["", "cpu_temp", "cpu", "gpu_temp", "gpu", "mem", "vram"];
+const KINDS: [&str; 6] = ["fan", "pump", "strip", "gpu", "board", "ram"];
+
+/// One thing with lights in the PC.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Part {
+    pub id: String,
+    pub name: String,
+    /// "fan", "pump", "strip", "gpu", "board" or "ram": how it is drawn
+    pub kind: String,
+    /// where it is plugged in, see `CHANNELS`
+    pub channel: String,
+    /// its first LED on that output, counting from 0
+    pub first: usize,
+    pub count: usize,
+    /// middle of the part in the picture, 0..1
+    pub x: f32,
+    pub y: f32,
+    /// length or width of the part, as a share of the picture's width
+    pub size: f32,
+    /// degrees
+    pub turn: f32,
+    pub on: bool,
+    /// 0..100
+    pub bright: f32,
+    /// the other way round
+    pub flip: bool,
+    /// its own effect, empty = the same as everything
+    pub mode: String,
+    /// its own colors, empty = the effect's
+    pub colors: Vec<String>,
+    /// its own speed, 0..100
+    pub speed: Option<f32>,
+    /// "" or one of `SHOWS`
+    pub shows: String,
+    /// shows the whole effect along itself instead of its slice of the picture
+    pub alone: bool,
+}
+
+impl Default for Part {
+    fn default() -> Self {
+        Part { id: String::new(), name: "New part".into(), kind: "strip".into(), channel: "header1".into(), first: 0, count: 12, x: 0.5, y: 0.5, size: 0.2, turn: 0.0, on: true, bright: 100.0, flip: false, mode: String::new(), colors: vec![], speed: None, shows: String::new(), alone: false }
+    }
+}
+
+/// Points and colors of the temperature and load displays. Empty means: as in "PC Load & Heat".
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Gauge {
+    pub vals: HashMap<String, f32>,
+    /// cool, warm, hot
+    pub colors: Vec<String>,
+}
+
+/// How things were before the one shortcut turned the ambience on.
+#[derive(Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Before {
+    pub mode: String,
+    pub on: bool,
+    pub glow_on: bool,
+    pub side_called: bool,
+    pub side_dismissed: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GlowCfg {
+    pub on: bool,
+    /// 0..100
+    pub bright: f32,
+    /// the PC shows the same effect as the light strip
+    pub together: bool,
+    /// the PC's own effect when it is not
+    pub mode: String,
+    /// settings of effects that differ from IVY Light's
+    pub modes: HashMap<String, ModeCfg>,
+    /// left and right swapped, for everything
+    pub flip: bool,
+    pub parts: Vec<Part>,
+    /// order the headers want the colors in
+    pub order: [String; 2],
+    pub gauge: Gauge,
+    /// the one shortcut for all the ambience
+    pub key: String,
+    pub before: Option<Before>,
+    /// SignalRGB's own start-with-Windows entry, kept so it can be put back
+    pub their_start: Option<String>,
+}
+
+fn part(id: &str, name: &str, kind: &str, channel: &str, count: usize, x: f32, y: f32, size: f32, turn: f32) -> Part {
+    Part { id: id.into(), name: name.into(), kind: kind.into(), channel: channel.into(), count, x, y, size, turn, ..Default::default() }
+}
+
+pub fn default_parts() -> Vec<Part> {
+    vec![
+        part("h1", "Header 1", "strip", "header1", fusion::HEADER_LEDS, 0.5, 0.1, 0.62, 0.0),
+        part("h2", "Header 2", "strip", "header2", fusion::HEADER_LEDS, 0.5, 0.9, 0.62, 0.0),
+        part("board", "Motherboard", "board", "board", fusion::ZONES, 0.3, 0.45, 0.16, 0.0),
+        part("ram1", "RAM stick 1", "ram", "ram1", 8, 0.63, 0.4, 0.22, 90.0),
+        part("ram2", "RAM stick 2", "ram", "ram2", 8, 0.69, 0.4, 0.22, 90.0),
+    ]
+}
+
+impl Default for GlowCfg {
+    fn default() -> Self {
+        // The colors of the SignalRGB effect this takes over from ("Pastel Dream").
+        let dream = ModeCfg { vals: HashMap::new(), colors: vec!["#f200ff".into(), "#5200ff".into(), "#0d80f2".into()] };
+        GlowCfg { on: true, bright: 100.0, together: false, mode: "aurora".into(), modes: HashMap::from([("aurora".to_string(), dream)]), flip: false, parts: default_parts(), order: ["GRB".into(), "GRB".into()], gauge: Gauge::default(), key: "Alt+C".into(), before: None, their_start: None }
+    }
+}
+
+impl GlowCfg {
+    pub fn tidy(&mut self) {
+        self.bright = self.bright.clamp(1.0, 100.0);
+        if def(&self.mode).is_none_or(|d| on_chip(d.id)) {
+            self.mode = "aurora".into();
+        }
+        self.parts.truncate(32);
+        let mut seen: Vec<String> = vec![];
+        for (i, p) in self.parts.iter_mut().enumerate() {
+            if p.id.is_empty() || seen.contains(&p.id) {
+                p.id = format!("part{i}");
+            }
+            seen.push(p.id.clone());
+            let cap = CHANNELS.iter().find(|c| c.0 == p.channel).map(|c| c.1);
+            if cap.is_none() {
+                p.channel = "header1".into();
+            }
+            let cap = cap.unwrap_or(fusion::HEADER_LEDS);
+            p.first = p.first.min(cap - 1);
+            p.count = p.count.clamp(1, cap - p.first);
+            if !KINDS.contains(&p.kind.as_str()) {
+                p.kind = "strip".into();
+            }
+            if !SHOWS.contains(&p.shows.as_str()) {
+                p.shows.clear();
+            }
+            if !p.mode.is_empty() && def(&p.mode).is_none_or(|d| on_chip(d.id)) {
+                p.mode.clear();
+            }
+            p.x = p.x.clamp(0.0, 1.0);
+            p.y = p.y.clamp(0.0, 1.0);
+            p.size = p.size.clamp(0.02, 1.0);
+            p.turn = p.turn.rem_euclid(360.0);
+            p.bright = p.bright.clamp(0.0, 100.0);
+            p.speed = p.speed.map(|s| s.clamp(0.0, 100.0));
+        }
+    }
+}
+
+// ------------------------------------------------------------------ geometry
+
+/// Where each LED of a part sits in the picture (x of its width, y of its height).
+pub fn spots(p: &Part) -> Vec<(f32, f32)> {
+    let n = p.count.max(1);
+    let (sin, cos) = p.turn.to_radians().sin_cos();
+    // Turns a point given in widths around the part's middle.
+    let at = |dx: f32, dy: f32| ((p.x + dx * cos - dy * sin).clamp(0.0, 1.0), (p.y + (dx * sin + dy * cos) * ASPECT).clamp(0.0, 1.0));
+    (0..n)
+        .map(|i| match p.kind.as_str() {
+            "fan" | "pump" => {
+                let a = i as f32 / n as f32 * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+                at(a.cos() * p.size / 2.0, a.sin() * p.size / 2.0)
+            }
+            "board" => {
+                let cols = n.div_ceil(2).max(1);
+                let (c, r) = (i % cols, i / cols);
+                at(((c as f32 + 0.5) / cols as f32 - 0.5) * p.size, (r as f32 - 0.5) * p.size * 0.3)
+            }
+            _ => at(((i as f32 + 0.5) / n as f32 - 0.5) * p.size, 0.0),
+        })
+        .collect()
+}
+
+/// Where on the strip a spot of the picture looks: up the left side, over the top, down the right.
+pub fn place(x: f32, y: f32) -> f32 {
+    let a = ((x - 0.5) * ASPECT).atan2(0.62 - y);
+    (0.5 + a / (1.5 * std::f32::consts::PI)).clamp(0.0, 1.0)
+}
+
+fn sample(frame: &[C], t: f32) -> C {
+    match frame.len() {
+        0 => BLACK,
+        1 => frame[0],
+        n => {
+            let x = t.clamp(0.0, 1.0) * (n - 1) as f32;
+            let i = (x as usize).min(n - 2);
+            let k = x - i as f32;
+            frame[i] * (1.0 - k) + frame[i + 1] * k
+        }
+    }
+}
+
+// ------------------------------------------------------------------ colors
+
+/// What goes to the hardware.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Wire {
+    pub header: [Vec<[u8; 3]>; 2],
+    pub zones: [[u8; 3]; fusion::ZONES],
+    /// red, green, blue; the helper knows the order the sticks want
+    pub ram: [Vec<[u8; 3]>; 2],
+}
+
+#[derive(Default)]
+pub struct Glow {
+    all: Option<Player>,
+    own: HashMap<String, Player>,
+    level: HashMap<String, f32>,
+    master: f32,
+    t: f64,
+    seed: u64,
+    /// colors of every part, in the order of the settings
+    pub parts: Vec<Vec<C>>,
+}
+
+/// The PC takes its picture from the strip's effect.
+pub fn follows_strip(c: &Config) -> bool {
+    c.glow.before.is_some() || c.glow.together && !on_chip(&c.mode)
+}
+
+/// Settings of an effect as the PC plays it. Screen Sync is always set up like the strip's.
+fn settings(c: &Config, id: &str) -> ModeCfg {
+    if id != "sync" {
+        if let Some(m) = c.glow.modes.get(id) {
+            return m.clone();
+        }
+    }
+    c.modes.get(id).cloned().unwrap_or_default()
+}
+
+fn mode_of_everything(c: &Config) -> &str {
+    if follows_strip(c) { &c.mode } else { &c.glow.mode }
+}
+
+/// A part with its own effect, colors or speed needs its own player.
+fn wants_own(c: &Config, p: &Part) -> bool {
+    c.glow.before.is_none() && p.shows.is_empty() && (!p.mode.is_empty() || !p.colors.is_empty() || p.speed.is_some())
+}
+
+fn player_for(old: Option<Player>, id: &str, m: ModeCfg, seed: u64) -> Player {
+    match old {
+        Some(mut p) if p.def.id == id => {
+            p.vals = m.vals;
+            p.set_colors(&m.colors);
+            p
+        }
+        _ => Player::new(def(id).unwrap_or(&MODES[0]), m.vals, &m.colors, seed),
+    }
+}
+
+/// The points of a gauge: the PC's own, else those of "PC Load & Heat".
+pub fn gauge_point(c: &Config, key: &str) -> f32 {
+    let load = def("load").unwrap_or(&MODES[0]);
+    c.glow.gauge.vals.get(key).or_else(|| c.modes.get("load").and_then(|m| m.vals.get(key))).copied().unwrap_or_else(|| load.params.iter().find(|p| p.key == key).map(|p| p.def).unwrap_or(60.0))
+}
+
+pub fn gauge_scale(c: &Config) -> Vec<C> {
+    let own: Vec<C> = c.glow.gauge.colors.iter().filter_map(|s| from_hex(s)).collect();
+    if own.len() == 3 {
+        return own;
+    }
+    let theirs: Vec<C> = c.modes.get("load").map(|m| m.colors.iter().filter_map(|s| from_hex(s)).collect()).unwrap_or_default();
+    modes::gauge_colors(&theirs).2
+}
+
+impl Glow {
+    /// After any change of the settings.
+    pub fn tune(&mut self, c: &Config) {
+        self.all = if follows_strip(c) {
+            None
+        } else {
+            self.seed += 1;
+            Some(player_for(self.all.take(), &c.glow.mode, settings(c, &c.glow.mode), 100 + self.seed))
+        };
+        let mut old = std::mem::take(&mut self.own);
+        for (i, p) in c.glow.parts.iter().enumerate().filter(|(_, p)| wants_own(c, p)) {
+            let id = if p.mode.is_empty() { mode_of_everything(c) } else { &p.mode };
+            let mut m = if p.mode.is_empty() && follows_strip(c) { c.modes.get(id).cloned().unwrap_or_default() } else { settings(c, id) };
+            if !p.colors.is_empty() {
+                m.colors = p.colors.clone();
+            }
+            if let Some(s) = p.speed {
+                m.vals.insert("speed".into(), s);
+            }
+            let was = old.remove(&p.id);
+            self.own.insert(p.id.clone(), player_for(was, id, m, 200 + i as u64));
+        }
+    }
+
+    /// What the effects and displays of the PC have to know.
+    pub fn needs(&self, c: &Config) -> u8 {
+        let mut n = self.all.iter().chain(self.own.values()).fold(0, |n, p| n | modes::needs(p.def, &p.vals));
+        if c.glow.before.is_none() {
+            for p in c.glow.parts.iter().filter(|p| p.on) {
+                n |= match p.shows.as_str() {
+                    "cpu_temp" => modes::HEAT,
+                    "cpu" | "mem" => modes::LOAD,
+                    "gpu_temp" | "gpu" | "vram" => modes::GPU,
+                    _ => 0,
+                };
+            }
+        }
+        n
+    }
+
+    /// True while there is light, or it is still fading out.
+    pub fn busy(&self, lit: bool) -> bool {
+        lit || self.master > 0.0
+    }
+
+    /// Works out every LED. `strip` is the light strip's picture of this moment.
+    pub fn step(&mut self, c: &Config, lay: &Layout, strip: &[C], inp: &Inputs, dt: f32, lit: bool, find: Option<&str>) {
+        let goal = if lit { 1.0 } else { 0.0 };
+        self.master = if self.master < goal { (self.master + dt / 0.5).min(goal) } else { (self.master - dt / 0.5).max(goal) };
+        self.t += dt as f64;
+        self.parts.resize_with(c.glow.parts.len(), Vec::new);
+        if self.master <= 0.0 && find.is_none() {
+            for (out, p) in self.parts.iter_mut().zip(&c.glow.parts) {
+                out.clear();
+                out.resize(p.count, BLACK);
+            }
+            return;
+        }
+        if let Some(p) = &mut self.all {
+            p.step(lay, inp, dt);
+        }
+        for p in self.own.values_mut() {
+            p.step(lay, inp, dt);
+        }
+        let ambience = c.glow.before.is_some();
+        let m = ease(self.master);
+        for (k, p) in c.glow.parts.iter().enumerate() {
+            let mut out = std::mem::take(&mut self.parts[k]);
+            out.clear();
+            out.resize(p.count, BLACK);
+            if p.on {
+                if !ambience && !p.shows.is_empty() {
+                    self.gauge(c, p, inp, dt, &mut out);
+                } else {
+                    let frame = match (self.own.get(&p.id), &self.all) {
+                        (Some(own), _) => &own.out[..],
+                        (None, Some(all)) => &all.out[..],
+                        (None, None) => strip,
+                    };
+                    let spots = if p.alone { vec![] } else { spots(p) };
+                    for (i, a) in out.iter_mut().enumerate() {
+                        let t = match spots.get(i) {
+                            Some(&(x, y)) => place(if c.glow.flip { 1.0 - x } else { x }, y),
+                            None => (i as f32 + 0.5) / p.count as f32,
+                        };
+                        *a = sample(frame, t);
+                    }
+                }
+                if p.flip {
+                    out.reverse();
+                }
+                let b = p.bright / 100.0 * c.glow.bright / 100.0 * m;
+                for a in &mut out {
+                    *a = a.clamp() * b;
+                }
+            }
+            // "Find it": the part blinks white, so it can be told apart.
+            if let Some(id) = find {
+                let white = if (self.t * 3.0) as u64 % 2 == 0 { 0.7 } else { 0.0 };
+                let v = if p.id == id { WHITE * white } else { BLACK };
+                out.iter_mut().for_each(|a| *a = v);
+            }
+            self.parts[k] = out;
+        }
+    }
+
+    fn gauge(&mut self, c: &Config, p: &Part, inp: &Inputs, dt: f32, out: &mut [C]) {
+        let share = |t: f32, green: &str, red: &str| {
+            let (a, b) = (gauge_point(c, green), gauge_point(c, red));
+            ((t - a) / (b - a).max(1.0)).clamp(0.0, 1.0)
+        };
+        let now = match p.shows.as_str() {
+            "cpu_temp" => inp.temp.map(|t| share(t, "cgreen", "cred")),
+            "cpu" => Some(inp.cpu),
+            "gpu_temp" => inp.gpu.map(|g| share(g.temp, "ggreen", "gred")),
+            "gpu" => inp.gpu.map(|g| g.busy),
+            "mem" => Some(inp.mem),
+            "vram" => inp.gpu.and_then(|g| g.vram),
+            _ => None,
+        };
+        let Some(now) = now else {
+            // No reading: a slow dim blue, never a color that means something.
+            let v = C(0.35, 0.55, 1.0) * (0.12 + 0.08 * (self.t as f32 * 1.6).sin());
+            out.iter_mut().for_each(|a| *a = v);
+            return;
+        };
+        let level = self.level.entry(p.id.clone()).or_insert(now);
+        *level += (now - *level) * follow(dt, 0.5);
+        let col = ramp(&gauge_scale(c), *level);
+        let n = out.len();
+        // Temperatures color the whole part; loads fill it, if there is room to.
+        if p.shows.ends_with("temp") || n < 4 {
+            out.iter_mut().for_each(|a| *a = col);
+        } else {
+            for (i, a) in out.iter_mut().enumerate() {
+                let k = (*level * n as f32 - i as f32).clamp(0.0, 1.0);
+                *a = col * (0.1 + 0.9 * k);
+            }
+        }
+    }
+
+    /// The colors as each output wants to hear them.
+    pub fn wire(&self, c: &Config, gamma: f32) -> Wire {
+        let mut chan: [Vec<C>; 5] = std::array::from_fn(|i| vec![BLACK; CHANNELS[i].1]);
+        for (p, cols) in c.glow.parts.iter().zip(&self.parts) {
+            if let Some(k) = CHANNELS.iter().position(|x| x.0 == p.channel) {
+                for (i, col) in cols.iter().enumerate() {
+                    if let Some(a) = chan[k].get_mut(p.first + i) {
+                        *a = *col;
+                    }
+                }
+            }
+        }
+        let look = |wire: &str| Look { brightness: 1.0, gamma, cal: [1.0; 3], limit: false, wire: output::wire(wire) };
+        let lamps = |v: &[C], wire: &str| {
+            let l = look(wire);
+            v.iter().map(|c| output::lamp(*c, &l)).collect::<Vec<_>>()
+        };
+        let mut zones = [[0; 3]; fusion::ZONES];
+        for (i, z) in zones.iter_mut().enumerate() {
+            // The 12 V headers take red first, the lights on the board blue first.
+            *z = output::lamp(chan[2][i], &look(if i == 1 || i == 4 { "RGB" } else { "BGR" }));
+        }
+        Wire { header: [lamps(&chan[0], &c.glow.order[0]), lamps(&chan[1], &c.glow.order[1])], zones, ram: [lamps(&chan[3], "RGB"), lamps(&chan[4], "RGB")] }
+    }
+}
+
+// ------------------------------------------------------------------ the one shortcut
+
+/// On: side monitors, Screen Sync on the strip and on the PC, together.
+/// Again: everything back exactly as it was.
+pub fn toggle_ambience(sh: &Shared) {
+    let (called, dismissed) = (sh.side_called.load(Relaxed), sh.side_dismissed.load(Relaxed));
+    sh.change(|c| {
+        if let Some(b) = c.glow.before.take() {
+            c.mode = b.mode;
+            c.on = b.on;
+            c.glow.on = b.glow_on;
+            sh.side_called.store(b.side_called, Relaxed);
+            sh.side_dismissed.store(b.side_dismissed, Relaxed);
+        } else {
+            c.glow.before = Some(Before { mode: c.mode.clone(), on: c.on, glow_on: c.glow.on, side_called: called, side_dismissed: dismissed });
+            c.mode = "sync".into();
+            c.on = true;
+            c.glow.on = true;
+            sh.side_called.store(true, Relaxed);
+            sh.side_dismissed.store(false, Relaxed);
+        }
+    });
+}
+
+// ------------------------------------------------------------------ to the hardware
+
+enum Job {
+    /// leave the hardware alone
+    Nothing,
+    Show(Wire),
+}
+
+#[derive(Default, Clone)]
+pub struct State {
+    /// name of the lighting controller, if it answers
+    pub board: Option<String>,
+}
+
+struct Slot {
+    job: Job,
+    seq: u64,
+    stop: bool,
+    reopen: bool,
+}
+
+/// Owns the mainboard's lighting controller and sends it what changed.
+#[derive(Clone)]
+pub struct Output {
+    slot: Arc<(Mutex<Slot>, Condvar)>,
+    pub state: Arc<Mutex<State>>,
+    done: Arc<(Mutex<bool>, Condvar)>,
+}
+
+/// Time between two updates. A header takes the controller about 14 ms.
+const FRAME: Duration = Duration::from_millis(32);
+
+impl Output {
+    pub fn start() -> Output {
+        let o = Output { slot: Arc::new((Mutex::new(Slot { job: Job::Nothing, seq: 0, stop: false, reopen: false }), Condvar::new())), state: Default::default(), done: Default::default() };
+        let me = o.clone();
+        std::thread::Builder::new().name("glow".into()).spawn(move || me.run()).unwrap();
+        o
+    }
+
+    /// The newest colors, or None to leave the hardware alone.
+    pub fn put(&self, w: Option<Wire>) {
+        let mut s = self.slot.0.lock().unwrap();
+        s.job = w.map_or(Job::Nothing, Job::Show);
+        s.seq += 1;
+        self.slot.1.notify_one();
+    }
+
+    /// After sleep the controller may have gone back to its own effect.
+    pub fn reopen(&self) {
+        self.slot.0.lock().unwrap().reopen = true;
+    }
+
+    /// Lights out, then done.
+    pub fn stop(&self) {
+        {
+            let mut s = self.slot.0.lock().unwrap();
+            s.stop = true;
+            self.slot.1.notify_one();
+        }
+        let g = self.done.0.lock().unwrap();
+        let _ = self.done.1.wait_timeout_while(g, Duration::from_millis(900), |d| !*d);
+    }
+
+    fn run(&self) {
+        let mut dev: Option<Fusion> = None;
+        let mut sent: Option<Wire> = None;
+        let (mut retry, mut at, mut full) = (Instant::now(), Instant::now(), Instant::now());
+        let mut seen = 0u64;
+        loop {
+            {
+                let g = self.slot.0.lock().unwrap();
+                let _ = self.slot.1.wait_timeout_while(g, Duration::from_millis(500), |s| s.seq == seen && !s.stop).unwrap();
+            }
+            // An even pace looks smoother than "as fast as it goes".
+            std::thread::sleep(FRAME.saturating_sub(at.elapsed()));
+            let (wire, stop, reopen) = {
+                let mut g = self.slot.0.lock().unwrap();
+                seen = g.seq;
+                let wire = match &g.job {
+                    Job::Show(w) => Some(w.clone()),
+                    Job::Nothing => None,
+                };
+                (wire, g.stop, std::mem::take(&mut g.reopen))
+            };
+            at = Instant::now();
+            if stop {
+                if let Some(d) = &dev {
+                    let _ = send(d, &Wire { header: std::array::from_fn(|_| vec![[0; 3]; fusion::HEADER_LEDS]), ..Default::default() }, None);
+                }
+                *self.done.0.lock().unwrap() = true;
+                self.done.1.notify_all();
+                return;
+            }
+            if reopen || wire.is_none() {
+                dev = None;
+                sent = None;
+            }
+            let Some(wire) = wire else { continue };
+            if dev.is_none() {
+                if Instant::now() < retry {
+                    continue;
+                }
+                retry = Instant::now() + Duration::from_secs(3);
+                dev = Fusion::open().filter(|d| d.take_over().is_ok());
+                self.state.lock().unwrap().board = dev.as_ref().map(|d| d.name.clone());
+                sent = None;
+            }
+            let Some(d) = &dev else { continue };
+            // Now and then everything is sent again, in case something got lost.
+            if full.elapsed() > Duration::from_secs(3) {
+                full = Instant::now();
+                sent = None;
+            }
+            if send(d, &wire, sent.as_ref()).is_ok() {
+                sent = Some(wire);
+            } else {
+                dev = None;
+                self.state.lock().unwrap().board = None;
+            }
+        }
+    }
+}
+
+/// Sends the parts of `w` that differ from what the controller already shows.
+fn send(d: &Fusion, w: &Wire, old: Option<&Wire>) -> Result<(), ()> {
+    for h in 0..fusion::HEADERS {
+        for (k, part) in w.header[h].chunks(fusion::CHUNK).enumerate() {
+            let first = k * fusion::CHUNK;
+            let same = old.is_some_and(|o| o.header[h].get(first..first + part.len()) == Some(part));
+            if !same {
+                d.header(h, first, part)?;
+            }
+        }
+    }
+    let changed: Vec<usize> = (0..fusion::ZONES).filter(|&z| old.is_none_or(|o| o.zones[z] != w.zones[z])).collect();
+    if !changed.is_empty() {
+        for z in changed {
+            d.zone(z, w.zones[z])?;
+        }
+        d.apply()?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn places_go_round_the_screen() {
+        assert!(place(0.02, 0.9) < 0.1 && place(0.98, 0.9) > 0.9);
+        assert!((place(0.5, 0.1) - 0.5).abs() < 0.001);
+        assert!(place(0.2, 0.5) < place(0.5, 0.3) && place(0.5, 0.3) < place(0.8, 0.5));
+    }
+
+    #[test]
+    fn parts_stay_in_the_picture_and_on_their_output() {
+        let mut g = GlowCfg { parts: vec![Part { channel: "nowhere".into(), first: 900, count: 900, size: 9.0, x: 1.0, kind: "ufo".into(), ..Default::default() }], ..Default::default() };
+        g.tidy();
+        let p = &g.parts[0];
+        assert!(p.channel == "header1" && p.first + p.count <= fusion::HEADER_LEDS && p.kind == "strip");
+        for p in default_parts().iter().chain([p]) {
+            assert_eq!(spots(p).len(), p.count);
+            assert!(spots(p).iter().all(|s| (0.0..=1.0).contains(&s.0) && (0.0..=1.0).contains(&s.1)));
+        }
+    }
+
+    #[test]
+    fn a_part_reaches_its_leds() {
+        let mut c = Config::default();
+        c.glow.parts = vec![Part { id: "a".into(), channel: "header2".into(), first: 10, count: 5, shows: "mem".into(), ..Default::default() }];
+        let mut g = Glow::default();
+        g.tune(&c);
+        let lay = Layout::new(15, 41, 15, 0, true, 2.39);
+        for _ in 0..90 {
+            g.step(&c, &lay, &[], &Inputs { mem: 1.0, ..Default::default() }, 1.0 / 60.0, true, None);
+        }
+        let w = g.wire(&c, 2.0);
+        assert!(w.header[0].iter().all(|x| *x == [0; 3]));
+        let lit: Vec<usize> = (0..60).filter(|&i| w.header[1][i] != [0; 3]).collect();
+        assert_eq!(lit, (10..15).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn shortcut_puts_everything_back() {
+        let sh = Shared::default();
+        sh.change(|c| {
+            c.mode = "aurora".into();
+            c.on = false;
+            c.glow.on = false;
+        });
+        sh.side_dismissed.store(true, Relaxed);
+        toggle_ambience(&sh);
+        {
+            let c = sh.cfg.lock().unwrap();
+            assert!(c.mode == "sync" && c.on && c.glow.on && follows_strip(&c));
+        }
+        assert!(sh.side_called.load(Relaxed) && !sh.side_dismissed.load(Relaxed));
+        toggle_ambience(&sh);
+        let c = sh.cfg.lock().unwrap();
+        assert!(c.mode == "aurora" && !c.on && !c.glow.on && c.glow.before.is_none());
+        assert!(!sh.side_called.load(Relaxed) && sh.side_dismissed.load(Relaxed));
+    }
+
+    #[test]
+    fn a_change_of_settings_keeps_running_players() {
+        let mut c = Config::default();
+        c.glow.parts[0].mode = "fire".into();
+        let mut g = Glow::default();
+        g.tune(&c);
+        assert!(g.all.is_some() && g.own.len() == 1);
+        c.glow.together = true;
+        g.tune(&c);
+        assert!(g.all.is_none() && g.own.len() == 1);
+    }
+}
