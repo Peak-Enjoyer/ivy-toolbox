@@ -26,6 +26,8 @@ pub struct StartCfg {
     /// Off: the button opens the Start menu of Windows.
     pub on: bool,
     pub style: String,
+    /// The Windows key opens it, too.
+    pub key: bool,
     /// in the middle of the monitor instead of above its button
     pub middle: bool,
     /// icons in a row, and how big they are in pixels
@@ -44,7 +46,7 @@ pub struct StartCfg {
 
 impl Default for StartCfg {
     fn default() -> Self {
-        StartCfg { on: true, style: "tiles".into(), middle: false, cols: 6.0, size: 44.0, fill: 58.0, names: true, used: true, places: true, power: true, pins: vec![], ready: false }
+        StartCfg { on: true, key: true, style: "tiles".into(), middle: false, cols: 6.0, size: 44.0, fill: 58.0, names: true, used: true, places: true, power: true, pins: vec![], ready: false }
     }
 }
 

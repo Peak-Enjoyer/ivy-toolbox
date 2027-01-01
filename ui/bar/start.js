@@ -112,7 +112,8 @@ window.chrome.webview.addEventListener("message", e => {
   if (m.pics) { Object.assign(S.pics, m.pics); for (const t of document.querySelectorAll("#begin .tile")) if (m.pics[t.dataset.key]) t.querySelector(".face").replaceChildren(face(t.dataset.key, t.dataset.name)); }
   if (m.away && pops.begin.open) shutStart(true); if (draw && pops.begin.open && !(held && held.moved)) drawStart(true);
   if (m.cfg) { const g = S.cfg.glass, hex = g.neon > 10 ? g.neon_color : g.tint, n = parseInt(hex.slice(1), 16), hi = Math.max(n >> 16, n >> 8 & 255, n & 255), lo = Math.min(n >> 16, n >> 8 & 255, n & 255); document.documentElement.style.setProperty("--hue", hi - lo > 24 ? glassColor(hex, .5) : "var(--press)"); pops.begin.fill = begin().fill / 100; if (pops.begin.open) { sizeStart(); drawStart(true); } wake(); }
-  if (m.test === "start") openStart(); if (m.test && m.test.startsWith("type ") && pops.begin.open) { $("#seek").value = text = m.test.slice(5); sel = 0; drawStart(true); } if (m.test === "all") { listing = true; drawStart(); } if (m.test === "looks start") openLooks("start"); if (m.test === "looks place") openLooks("place"); if (m.test === "looks icons") openLooks("icons");
+  if (m.call) openStart();
+  if (m.test === "start") openStart(); if (m.test && m.test.startsWith("type ") && pops.begin.open) { $("#seek").value = text = m.test.slice(5); sel = 0; drawStart(true); } if (m.test === "all") { listing = true; drawStart(); } if (m.test === "looks start") openLooks("start"); if (m.test === "looks place") openLooks("place"); if (m.test === "looks icons") openLooks("icons"); if (m.test === "looks color") openLooks("color"); if (m.test === "looks glass") openLooks("glass");
 });
 // Ready only now: the answer needs everything above.
 say({ cmd: "ready" });

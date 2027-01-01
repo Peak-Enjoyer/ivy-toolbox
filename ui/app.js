@@ -220,11 +220,11 @@ function lookBox(id, name) {
   const bar9 = structuredClone(o.bar || ownBar), begin9 = structuredClone(o.start || (own && { style: own.start.style, fill: own.start.fill })), pc = v => Math.round(v) + "%";
   const tune = (at, v, over) => { const [, a, k] = at.split("/"); (a === "glass" ? bar9.glass : a === "start" ? begin9 : bar9)[k] = v; now[a === "start" ? "start" : "bar"] = "hand"; send("dress", { do: "tune", id, at, v }); if (over) drawSync.soon = setTimeout(drawSync, 260); };
   const pull = (label, at, lo, hi, v, turned) => { const s = slider(label, lo, hi, Math.round(turned ? 100 - v : v), pc, x => tune(at, turned ? 100 - x : x)); s.querySelector("input").addEventListener("change", e => e.target.blur()); return s; };
-  const dye = (label, at, v) => { const i = el("input", { type: "color", value: v, "aria-label": label }); i.oninput = () => tune(at, i.value); i.onchange = () => i.blur(); return el("label", {}, el("div", { className: "sw" }, i), label); };
+
   const fine = bar9 && begin9 ? el("details", { className: "more looktune", open: lookBox.fine }, el("summary", {}, "Tune the taskbar and the Start menu"),
     pull("See-through", "/glass/solid", 0, 100, bar9.glass.solid, true), pull("Blur", "/glass/blur", 0, 100, bar9.glass.blur), pull("Bent edge", "/glass/bend", 0, 100, bar9.glass.bend), pull("Rainbow in the edge", "/glass/prism", 0, 100, bar9.glass.prism), pull("Light on the rim", "/glass/rim", 0, 100, bar9.glass.rim),
     pull("Shining line around it", "/glass/neon", 0, 100, bar9.glass.neon), pull("Colors drift", "/glass/flow", 0, 100, bar9.glass.flow), pull("Colors behind it", "/glass/vivid", 0, 200, bar9.glass.vivid), pull("Shadow", "/glass/shade", 0, 100, bar9.glass.shade), pull("Roundness", "/shape/round", 0, 100, bar9.round),
-    el("div", { className: "sides" }, dye("Left color", "/glass/tint", bar9.glass.tint), dye("Right color", "/glass/tint2", bar9.glass.tint2), dye("Shining line", "/glass/neon_color", bar9.glass.neon_color)),
+    glassWheel({ colors: { ...bar9.glass }, solid: bar9.glass.solid, neon: bar9.glass.neon, set: tune, drop: true, done: () => setTimeout(() => { if (view === "sync" && !glassWheel.held) drawSync(); }, 400) }),
     flip("Three drops", bar9.split, v => tune("/shape/split", v, true), "Start, programs and clock as separate pieces."), pull("Start menu: filled behind the writing", "/start/fill", 0, 100, begin9.fill)) : "";
   if (fine) fine.ontoggle = () => lookBox.fine = fine.open;
   const changed = now.theme || now.bar || now.start;
@@ -434,9 +434,8 @@ function drawVolume() {
 }
 
 /* ---- Floating Taskbar */
-const GLASS_DYES = ["#ffffff", "#101218", "#4a3596", "#2f7fb8", "#15b58a", "#3d8f4f", "#ffb547", "#ff7a59", "#ff6fa8", "#b04ad8"];
 function drawBar() {
-  const b = S.bar, page = $("#pbar"); if (document.activeElement && document.activeElement.matches("#pbar input[type=range]")) return;
+  const b = S.bar, page = $("#pbar"); if (glassWheel.held) return; if (document.activeElement && document.activeElement.matches("#pbar input[type=range]")) return;
   if (!b || !b.there) return page.replaceChildren(el("div", { className: "tool" }, el("section", { className: "box" }, el("p", { className: "hint", style: "margin-top:0" }, 'The file "IVY Bar.exe" is missing next to IVY Toolbox. It is part of the download.'))));
   const c = b.cfg, g = c.glass, s = c.shape, set = (at, v) => { const [, o, k] = at.split("/"); k ? c[o][k] = v : c[o] = v; send("bar_set", { at, v }); }, now = (at, v) => { set(at, v); drawBar(); };
   const knob = (label, lo, hi, v, show, on) => { const k = slider(label, lo, hi, v, show, on); k.querySelector("input").addEventListener("change", e => e.target.blur()); return k; }, pc = v => Math.round(v) + " %";
@@ -445,7 +444,9 @@ function drawBar() {
     el("section", { className: "box" }, el("h2", {}, "Looks"), el("div", { className: "glooks" }, ...b.presets.map(p => el("button", { className: p.id === c.preset ? "on" : "", title: p.about, "aria-pressed": p.id === c.preset, onclick: () => { c.preset = p.id; c.glass = { ...p.glass }; c.shape = { ...p.shape }; send("bar_look", { id: p.id }); drawBar(); drawHead(); } }, glassSample(p), p.name)))),
     el("section", { className: "box" }, el("h2", {}, "The glass"),
       knob("See-through", 0, 100, 100 - g.solid, pc, v => set("/glass/solid", 100 - v)), knob("Blur", 0, 100, g.blur, pc, v => set("/glass/blur", v)), knob("Bent edge", 0, 100, g.bend, pc, v => set("/glass/bend", v)), knob("Rainbow in the edge", 0, 100, g.prism, pc, v => set("/glass/prism", v)), knob("Light on the rim", 0, 100, g.rim, pc, v => set("/glass/rim", v)), knob("Colors behind it", 0, 200, g.vivid, pc, v => set("/glass/vivid", v)),
-      el("div", { className: "gdyes" }, el("span", {}, "Color"), ...GLASS_DYES.map(d => { const e = el("button", { className: g.tint === d ? "on" : "", "aria-label": "Color " + d, onclick: () => { set("/glass/tint", d); now("/glass/tint2", d); } }); e.style.background = d; return e; }))),
+      ),
+    el("section", { className: "box" }, el("h2", {}, "Color"), el("p", { className: "hint", style: "margin-top:0" }, "Pull the dot on the wheel, or type a color code. With the strength all the way up the glass has exactly this color; further down more of what is behind it shines through."),
+      glassWheel({ colors: { ...g }, solid: g.solid, neon: g.neon, set, drop: true, done: () => setTimeout(() => { if (view === "bar") drawBar(); }, 350) })),
     el("section", { className: "box" }, el("h2", {}, "Icons"),
       knob("Icon size", 16, 80, s.icon, px, v => set("/shape/icon", v)), knob("Distance between icons", 0, 40, s.space, px, v => set("/shape/space", v)), knob("Room at the ends of the bar", 0, 40, s.ends, px, v => set("/shape/ends", v)), knob("Marks under open apps", 0, 8, s.dots, v => v ? px(v) : "None", v => set("/shape/dots", v)), knob("Size of the clock", 60, 160, s.clock, pc, v => set("/shape/clock", v))),
     el("section", { className: "box" }, el("h2", {}, "The bar"),
@@ -455,6 +456,7 @@ function drawBar() {
       flip("Glass Start menu", t.on, v => now("/start/on", v), "It always wears the look of the bar. Off: the button opens the Start menu of Windows."),
       ...(t.on ? [el("div", { className: "row" }, ...[["tiles", "Tiles"], ["classic", "Classic"], ["spot", "Spotlight"], ["slim", "Slim"]].map(([id, n]) => choice(n, t.style === id, () => now("/start/style", id)))),
         knob("Icons in a row", 3, 10, t.cols, v => Math.round(v), v => set("/start/cols", v)), knob("Icon size", 28, 72, t.size, px, v => set("/start/size", v)), knob("Filled behind the writing", 0, 100, t.fill, pc, v => set("/start/fill", v)),
+        flip("The Windows key opens it", t.key, v => now("/start/key", v), "Pressed alone. Win+E, Win+L and all other shortcuts stay as they are, and games in full screen get the key untouched. While a program with administrator rights is in front, Windows opens its own menu."),
         flip("In the middle of the monitor", t.middle, v => now("/start/middle", v)), flip("Names under the icons", t.names, v => now("/start/names", v)), flip("Most used apps", t.used, v => now("/start/used", v)), flip("Folders", t.places, v => now("/start/places", v)), flip("Power buttons", t.power, v => now("/start/power", v))] : [])),
     el("section", { className: "box" }, el("h2", {}, "Hide and place"),
       el("div", { className: "row" }, choice("Hides by itself", c.hide === "always", () => now("/hide", "always")), choice("Hides when a window covers it", c.hide === "overlap", () => now("/hide", "overlap")), choice("Never hides", c.hide === "never", () => now("/hide", "never"))),
@@ -2122,7 +2124,7 @@ const OPENS = CSS.supports("selector(select:open)"); let late = false; const bus
 addEventListener("focusout", () => setTimeout(() => { if (late && !busyField()) { late = false; again(); } }, 60));
 window.ivy = {
   // Not while a slider or a color is being pulled: the page under the hand stays as it is.
-  dress(d) { if (!S) return; wearLook(d); const e = document.activeElement; if ((view === "sync" || view === "themes") && !(e && e.matches("#sync input[type=range], #sync input[type=color], #pthemes input"))) again(); },
+  dress(d) { if (!S) return; wearLook(d); const e = document.activeElement; if ((view === "sync" || view === "themes") && !glassWheel.held && !(e && e.matches("#sync input[type=range], #sync input[type=color], #pthemes input"))) again(); },
   state(s) { const first = !S; S = pour(S, s); if (first || S.dress.theme !== UI.theme) wearLook(S.dress); else drawKeep(); drawSaving(); if (K().active !== !!$("#menu [data-go=keyboard]")) { drawMenu(); if ($("#h_light")) drawTiles(); } if (first) return go(s.view || "home"); if (busyField()) { late = true; return; } again(); },
   mouse(m) { if (!S) return; const was = S.mouse || {}; S.mouse = m; dots(); if (view === "mouse" && !mRec && (!GE().mouse && was.found !== m.found || mTab === "power" && was.battery !== m.battery)) drawMouse(); else { drawMouseState(); if (view === "mouse" && mTab === "light" && String(was.shows) !== String(m.shows)) drawTones(); } },
   keys(s) { kf = bytes(s); drawBoardGlow(); },

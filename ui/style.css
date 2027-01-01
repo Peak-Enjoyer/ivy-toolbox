@@ -373,7 +373,6 @@ body.slim { --menu: 64px; } body.slim #menugrip { display: none; }
 /* Floating Taskbar */
 .tool.wide { max-width: 860px; } .glooks { display: grid; grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: 8px; }
 .glooks button { padding: 6px 6px 7px; border-radius: 14px; background: none; border: 1px solid transparent; color: var(--text); font: 500 12.5px/1.3 inherit; text-align: center; cursor: pointer; transition: background .15s, transform .35s cubic-bezier(.3,1.6,.5,1); } .glooks button:hover { background: var(--raise); transform: translateY(-2px); } .glooks button.on { border-color: var(--accent); background: var(--raise); }
-.gdyes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; } .gdyes span { color: var(--soft); margin-right: 4px; } .gdyes button { width: 24px; height: 24px; border-radius: 12px; border: 1px solid var(--line2); cursor: pointer; padding: 0; } .gdyes button.on { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
 .fitrow { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; margin: 6px 0 4px; } .fitrow > div { flex: 1 1 240px; max-width: 460px; min-width: 0; } .fitrow .tools { margin-bottom: 0; }
 .fitrow .tpic { width: 208px; height: 208px; flex: none; cursor: grab; touch-action: none; } .fitrow .tpic.held { cursor: grabbing; } .fitrow .tpic :is(img, video) { pointer-events: none; }
 /* Looks that go with the sync presets */

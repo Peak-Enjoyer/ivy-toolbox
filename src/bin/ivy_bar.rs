@@ -9,6 +9,7 @@
 //! `--look frost` starts with another look without saving it.
 use ivy::bar::apps::{self, Click, Known, Win};
 use ivy::bar::glass::{seen_light, Piece};
+use ivy::bar::key::{press, WinKey, GHOST};
 use ivy::bar::start::{self, Clerk, Job, Used};
 use ivy::bar::view::{self, Place, Stage, View};
 use ivy::bar::{self, BarCfg};
@@ -116,8 +117,7 @@ fn network() -> (&'static str, u8) {
 
 /// Presses these keys together, the last one only for a moment.
 fn chord(keys: &[VIRTUAL_KEY]) {
-    let one = |k: VIRTUAL_KEY, flags| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: k, dwFlags: flags, ..Default::default() } } };
-    let all: Vec<INPUT> = keys.iter().map(|k| one(*k, KEYBD_EVENT_FLAGS(0))).chain(keys.iter().rev().map(|k| one(*k, KEYEVENTF_KEYUP))).collect();
+    let all: Vec<INPUT> = keys.iter().map(|k| press(k.0, false)).chain(keys.iter().rev().map(|k| press(k.0, true))).collect();
     unsafe { SendInput(&all, std::mem::size_of::<INPUT>() as i32) };
 }
 
@@ -131,6 +131,8 @@ struct Bar {
     /// around the bar itself, in pixels of the monitor
     hull: Option<RECT>,
     on: bool,
+    /// the Windows key called for its Start menu: it comes up for that
+    called: Option<Instant>,
     left: Instant,
     sinking: Option<Instant>,
     /// dark writing: left, middle, right
@@ -165,6 +167,9 @@ struct App {
     /// keeps the taskbars of Windows out of sight, and who watches over that
     curtain: Option<Curtain>,
     guard: Option<std::process::Child>,
+    key: WinKey,
+    /// Windows let us have the shortcut that calls for the Start menu
+    key_ok: bool,
     turns: u32,
     /// a page is gone, so its browser part has to be new as well
     anew: bool,
@@ -185,7 +190,7 @@ impl App {
         }
         for p in view::places().into_iter().filter(|p| p.main || self.cfg.everywhere) {
             match View::open(&self.stage, &p, &self.cfg.shown(), self.seen) {
-                Ok(v) => self.bars.push(Bar { v, ready: false, icons: HashSet::new(), busy: false, hull: None, on: false, left: Instant::now(), sinking: None, ink: [false; 3], born: Instant::now(), moved: 0 }),
+                Ok(v) => self.bars.push(Bar { v, ready: false, icons: HashSet::new(), busy: false, hull: None, on: false, called: None, left: Instant::now(), sinking: None, ink: [false; 3], born: Instant::now(), moved: 0 }),
                 Err(e) => {
                     eprintln!("{}: {e}", p.name);
                     (self.anew, self.places) = (true, Some(Instant::now()));
@@ -549,7 +554,7 @@ impl App {
         let here = x >= r.left && x < r.right && y >= r.top && y < r.bottom;
         let full = sys::full_screen_on(&r);
         let more = (26.0 * s) as i32;
-        let by_hand = b.on || b.busy || here && if b.v.is_up() { y >= hull.top - more && x >= hull.left - more && x < hull.right + more } else { y >= r.bottom - (self.cfg.reach * s).max(2.0) as i32 };
+        let by_hand = b.on || b.busy || b.called.is_some_and(|t| t.elapsed() < Duration::from_millis(900)) || here && if b.v.is_up() { y >= hull.top - more && x >= hull.left - more && x < hull.right + more } else { y >= r.bottom - (self.cfg.reach * s).max(2.0) as i32 };
         let want = !full && (by_hand || match self.cfg.hide.as_str() {
             "never" => true,
             "always" => false,
@@ -608,10 +613,27 @@ impl App {
         }
     }
 
+    /// The Windows key was pressed alone: the Start menu where one is working, or away with it.
+    fn call_start(&mut self) {
+        let f = unsafe { GetForegroundWindow() };
+        // An open one is closed, wherever the pointer is.
+        let open = self.bars.iter().position(|b| b.v.win == f);
+        let (x, y) = sys::pointer();
+        let under = self.bars.iter().position(|b| { let r = b.v.place.rect; x >= r.left && x < r.right && y >= r.top && y < r.bottom });
+        let Some(i) = open.or(under).or_else(|| self.bars.iter().position(|b| b.v.place.main)).filter(|i| self.bars[*i].ready) else { return };
+        self.bars[i].called = Some(Instant::now());
+        self.decide(i, x, y);
+        self.bars[i].v.tell(&json!({ "call": true }));
+    }
+
     /// Four times a second: what can wait.
     fn turn(&mut self) {
         self.turns = self.turns.wrapping_add(1);
         self.stand_in();
+        // Not in a game, and not in a test: there it would be taken from the bar in use.
+        let f = unsafe { GetForegroundWindow() };
+        let full = self.bars.iter().any(|b| sys::full_screen_on(&b.v.place.rect)) && !self.bars.iter().any(|b| b.v.win == f);
+        self.key.set(self.key_ok && self.cfg.start.on && self.cfg.start.key && !full && !self.quit);
         let shown = self.cfg.shown().glass;
         for b in self.bars.iter_mut().filter(|b| b.ready) {
             let g = &shown;
@@ -743,10 +765,11 @@ fn main() -> windows::core::Result<()> {
             SetWinEventHook(a, z, None, Some(event), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         }
         let stage = Stage::new()?;
-        let mut app = App { desk: h, cfg, stage, bars: vec![], known: Known::default(), wins: vec![], front: 0, last: HashMap::new(), ears: Ears::start(h.0 as isize), clerk: Clerk::start(h.0 as isize, LOOKED_UP), all: Value::Null, all_at: Some(Instant::now()), used: Used::load(), before: 0, seen, save: None, fast: false, places: None, curtain: None, guard: None, turns: 0, anew: false, quit: false };
+        let mut app = App { desk: h, cfg, stage, bars: vec![], known: Known::default(), wins: vec![], front: 0, last: HashMap::new(), ears: Ears::start(h.0 as isize), clerk: Clerk::start(h.0 as isize, LOOKED_UP), all: Value::Null, all_at: Some(Instant::now()), used: Used::load(), before: 0, seen, save: None, fast: false, places: None, curtain: None, guard: None, key: WinKey::start(), key_ok: false, turns: 0, anew: false, quit: false };
         // So the Start menu is filled when it is opened for the first time.
         app.clerk.ask(Job::All);
         app.open_bars();
+        app.key_ok = std::env::var_os("IVY_BAR_TEST").is_none() && RegisterHotKey(Some(h), 1, MOD_WIN | MOD_NOREPEAT, GHOST as u32).is_ok();
         SetTimer(Some(h), LOOK, 50, None);
         SetTimer(Some(h), TURN, 250, None);
         let mut fresh = Instant::now();
@@ -769,6 +792,7 @@ fn main() -> windows::core::Result<()> {
                             DIRTY.set(true);
                         }
                     }
+                    (WM_HOTKEY, 1) => app.call_start(),
                     (LOOKED_UP, _) => app.looked_up(),
                     (SENSED, _) => {
                         let s = app.sense();

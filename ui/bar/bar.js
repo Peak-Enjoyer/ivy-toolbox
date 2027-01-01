@@ -106,7 +106,6 @@ function thumbs() {
 }
 
 /* ---- the gallery */
-const DYES = ["#ffffff", "#101218", "#4a3596", "#2f7fb8", "#15b58a", "#3d8f4f", "#ffb547", "#ff7a59", "#ff6fa8", "#b04ad8"];
 function knob(name, at, lo, hi, words) {
   const turned = name === "See-through"; let v = at.slice(1).split("/").reduce((o, k) => o[k], S.cfg); if (turned) v = 100 - v;
   const out = el("output"), rail = el("div", { className: "rail" }, el("i")), show = () => { rail.style.setProperty("--v", (v - lo) / (hi - lo) * 100 + "%"); out.textContent = words ? words(v) : Math.round(v) + " %"; };
@@ -119,13 +118,14 @@ const LAYS = [["tiles", "Tiles", "width:96px;grid-template-columns:repeat(5,1fr)
 function drawLooks() {
   const c = S.cfg, px = v => Math.round(v) + " px", st = c.start, chip = (w, sure, act) => el("button", { className: "chip" + (sure ? " sure" : ""), onclick: act }, w);
   const shut = el("button", { "aria-label": "Close", innerHTML: CROSS, onclick: () => close_(pops.looks) });
-  const seg = el("div", { className: "seg" }, ...[["glass", "Glass"], ["icons", "Icons"], ["start", "Start menu"], ["place", "Hide and place"]].map(([id, w]) => el("button", { className: id === tab ? "sure" : "", onclick: () => { tab = id; drawLooks(); } }, w)));
+  const seg = el("div", { className: "seg" }, ...[["glass", "Looks"], ["color", "Color"], ["icons", "Icons"], ["start", "Start menu"], ["place", "Hide and place"]].map(([id, w]) => el("button", { className: id === tab ? "sure" : "", onclick: () => { tab = id; drawLooks(); } }, w)));
   const header = el("header", {}, el("h3", {}, "Customize"), seg, shut), row = (...k) => el("div", { className: "row" }, ...k), flag = (w, at, v) => chip(w, v, () => set(at, !v));
-  if (tab === "icons") $("#looks").replaceChildren(header, el("div", { className: "knobs" }, knob("Icon size", "/shape/icon", 16, 80, px), knob("Distance between icons", "/shape/space", 0, 40, px), knob("Room at the ends", "/shape/ends", 0, 40, px), knob("Height of the bar", "/shape/tall", 40, 88, px), knob("Icons grow under the pointer", "/shape/grow", 0, 100), knob("Marks under open apps", "/shape/dots", 0, 8, v => v ? px(v) : "None"), knob("Size of the clock", "/shape/clock", 60, 160)),
+  if (tab === "color") $("#looks").replaceChildren(header, glassWheel({ colors: { ...c.glass }, solid: c.glass.solid, neon: c.glass.neon, set, keys: () => say({ cmd: "focus", v: true }), done: () => setTimeout(() => { if (pops.looks.open && !glassWheel.held) drawLooks(); }, 350) }));
+  else if (tab === "icons") $("#looks").replaceChildren(header, el("div", { className: "knobs" }, knob("Icon size", "/shape/icon", 16, 80, px), knob("Distance between icons", "/shape/space", 0, 40, px), knob("Room at the ends", "/shape/ends", 0, 40, px), knob("Height of the bar", "/shape/tall", 40, 88, px), knob("Icons grow under the pointer", "/shape/grow", 0, 100), knob("Marks under open apps", "/shape/dots", 0, 8, v => v ? px(v) : "None"), knob("Size of the clock", "/shape/clock", 60, 160)),
     row(flag("Only the icons", "/shape/slim", c.shape.slim)));
   else if (tab === "start") $("#looks").replaceChildren(header, el("div", { className: "lays" }, ...LAYS.map(([id, name, css, n]) => { const p = el("p", {}, el("b")); p.style.cssText = css; for (let i = 0; i < n; i++) p.append(el("i")); return el("button", { className: "card" + (st.style === id ? " sure" : ""), onclick: () => set("/start/style", id) }, el("div", { className: "lay" }, p), name); })),
     el("div", { className: "knobs" }, knob("Icons in a row", "/start/cols", 3, 10, v => Math.round(v)), knob("Icon size", "/start/size", 28, 72, px), knob("Filled behind the writing", "/start/fill", 0, 100)),
-    row(flag("In the middle", "/start/middle", st.middle), flag("Names", "/start/names", st.names), flag("Most used", "/start/used", st.used), flag("Folders", "/start/places", st.places), flag("Power buttons", "/start/power", st.power), el("i", { className: "gap" }), chip("Open it", false, () => { close_(pops.looks); setTimeout(openStart, 120); }), chip("Use the one of Windows", !st.on, () => set("/start/on", !st.on))));
+    row(flag("Windows key opens it", "/start/key", st.key), flag("In the middle", "/start/middle", st.middle), flag("Names", "/start/names", st.names), flag("Most used", "/start/used", st.used), flag("Folders", "/start/places", st.places), flag("Power buttons", "/start/power", st.power), el("i", { className: "gap" }), chip("Open it", false, () => { close_(pops.looks); setTimeout(openStart, 120); }), chip("Use the one of Windows", !st.on, () => set("/start/on", !st.on))));
   else if (tab === "place") $("#looks").replaceChildren(header, row(el("span", {}, "Hide the bar"), chip("By itself, always", c.hide === "always", () => set("/hide", "always")), chip("When a window covers it", c.hide === "overlap", () => set("/hide", "overlap")), chip("Never", c.hide === "never", () => set("/hide", "never"))),
     el("div", { className: "knobs" }, knob("Opens this far from the bottom", "/reach", 2, 200, px), knob("Floats this high", "/gap", 0, 160, px), knob("Speed", "/pace", 0, 100), knob("Stays when the mouse leaves", "/linger", 0, 3000, v => (v / 1000).toFixed(1) + " s")),
     row(flag("Hide the Windows taskbar", "/alone", c.alone), flag("On every monitor", "/everywhere", c.everywhere), flag("Show in screenshots", "/shots", c.shots)));
@@ -133,8 +133,7 @@ function drawLooks() {
   $("#looks").replaceChildren(header,
     el("div", { className: "cards" }, ...S.presets.map(p => el("button", { className: "card" + (p.id === c.preset ? " sure" : ""), title: "", onclick: () => say({ cmd: "look", id: p.id }) }, glassSample(p), p.name))),
     el("div", { className: "knobs" }, knob("See-through", "/glass/solid", 0, 100), knob("Blur", "/glass/blur", 0, 100), knob("Bent edge", "/glass/bend", 0, 100), knob("Light on the rim", "/glass/rim", 0, 100), knob("Rainbow in the edge", "/glass/prism", 0, 100), knob("Roundness", "/shape/round", 0, 100)),
-    el("div", { className: "row" }, el("span", {}, "Color"), ...DYES.map(d => { const b = el("button", { className: "dye" + (c.glass.tint === d ? " sure" : ""), "aria-label": "Color " + d, onclick: () => { set("/glass/tint", d); set("/glass/tint2", d); } }); b.style.background = d; return b; }),
-      el("i", { className: "gap" }), chip("Three drops", c.shape.split, () => set("/shape/split", !c.shape.split)), chip("Full width", c.shape.wide, () => set("/shape/wide", !c.shape.wide))));
+    el("div", { className: "row" }, chip("Pick a color…", false, () => { tab = "color"; drawLooks(); }), el("i", { className: "gap" }), chip("Three drops", c.shape.split, () => set("/shape/split", !c.shape.split)), chip("Full width", c.shape.wide, () => set("/shape/wide", !c.shape.wide))));
   }
   if (c.worn) {
     // A sync preset has its look on. Changes land there, until it is said what they are for.
@@ -231,7 +230,7 @@ window.chrome.webview.addEventListener("message", e => {
   const m = e.data; Object.assign(S.icons, m.icons || {});
   for (const k of ["presets", "sense", "apps"]) if (k in m) S[k] = m[k];
   if (m.ink) ["#left", "body", "#right"].forEach((q, i) => { const c = $(q).classList; c.toggle("day", m.ink[i]); c.toggle("night", !m.ink[i]); });
-  if (m.cfg) { S.cfg = m.cfg; still = performance.now() + 700; const s = S.cfg.shape, b = document.body.classList; b.toggle("wide", s.wide); b.toggle("split", s.split); b.toggle("slim", s.slim); b.toggle("both", !S.cfg.alone); for (const [k, v] of [["tall", s.tall + "px"], ["ends", s.ends + "px"], ["dots", s.dots + "px"], ["clock", s.clock / 100]]) document.documentElement.style.setProperty("--" + k, v); $("#bar").style.bottom = S.cfg.gap + "px"; if (pops.looks.open && !document.querySelector(".rail:active")) drawLooks(); }
+  if (m.cfg) { S.cfg = m.cfg; still = performance.now() + 700; const s = S.cfg.shape, b = document.body.classList; b.toggle("wide", s.wide); b.toggle("split", s.split); b.toggle("slim", s.slim); b.toggle("both", !S.cfg.alone); for (const [k, v] of [["tall", s.tall + "px"], ["ends", s.ends + "px"], ["dots", s.dots + "px"], ["clock", s.clock / 100]]) document.documentElement.style.setProperty("--" + k, v); $("#bar").style.bottom = S.cfg.gap + "px"; if (pops.looks.open && !document.querySelector(".rail:active") && !glassWheel.held) drawLooks(); }
   if (!S.cfg) return;
   if (m.apps) { for (const k of Object.keys(S.icons)) if (!S.apps.some(a => a.key === k)) delete S.icons[k]; drawApps(); }
   if (m.sense) drawSense(); wake();
