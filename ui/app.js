@@ -165,7 +165,7 @@ function tickGlass(now) {
   const want = quick ? 15 : 31; if (ms < 400) pace(ms, want + 2); const next = () => performance.now() - now >= want - 3 ? tick() : requestAnimationFrame(next); requestAnimationFrame(next);
 
 }
-const wake = () => { if (!tick.on && deco) { tick.on = true; decoAt = performance.now(); tick(); } };
+const wake = () => { if (!tick.on && deco) { tick.on = true; decoAt = performance.now(); try { tick(); } catch (e) { tick.on = false; console.error(e); } } };
 addEventListener("focus", wake); document.addEventListener("visibilitychange", wake);
 // `UI.theme` is the theme one sees, `UI.mine` one's own. They differ while a sync preset brought its own look.
 const dress = () => (S && S.dress) || {};

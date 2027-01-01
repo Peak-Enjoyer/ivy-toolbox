@@ -312,7 +312,7 @@ class Deco {
     if (this.theme.motif === "ribbons" || this.motif === "sun") this.waves(t);
     if (this.theme.id === "rainbow") this.stripes();
     if (this.motif === "spin") this.turning(t);
-    if (this.still) { g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(this.still, 0, 0); g.setTransform(d, 0, 0, d, 0, 0); }
+    if (this.still && this.still.width && this.still.height) { g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(this.still, 0, 0); g.setTransform(d, 0, 0, d, 0, 0); }
     for (const o of this.list) {
       let x = o.x * W, y = o.y * H, a = o.a, turn = 0, tt = t + o.q * 40; const m = o.s + 10, wrap = (v, n) => ((v % n) + n) % n;
       switch (o.how) {
@@ -334,7 +334,7 @@ class Deco {
       g.globalAlpha = Math.max(0, Math.min(1, a * (this.opt.alpha || 1)));
       g.save(); g.translate(x, y); if (turn) g.rotate(turn);
       if (o.k === "dot" || o.k === "butterfly" || o.k === "bar") { g.fillStyle = g.strokeStyle = c; DRAW[o.k](g, o.s, tt); }
-      else { const p = this.stamp(o, c); g.drawImage(p, -p.half, -p.half, p.half * 2, p.half * 2); }
+      else { const p = this.stamp(o, c); if (p.width && p.height) g.drawImage(p, -p.half, -p.half, p.half * 2, p.half * 2); }
       g.restore();
     }
     g.globalAlpha = 1;
