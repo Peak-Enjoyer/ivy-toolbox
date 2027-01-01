@@ -396,7 +396,8 @@ HOW TO USE IT
   IVY Touch, the first time: press "Get scrcpy", then "Start pairing". On the
   phone open Settings, Additional settings, Developer options, Wireless
   debugging, and switch it on. Tap "Pair device with QR code" there and point
-  the phone at the code on the monitor. Or tap "Pair device with pairing
+  the phone at the code on the monitor (not with the camera app: it takes the
+  code for a Wi-Fi network). Or tap "Pair device with pairing
   code" and type its six digits. Other phones than Xiaomi and POCO have
   Developer options right under System. Nothing is installed on the phone.
 

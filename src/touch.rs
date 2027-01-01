@@ -387,6 +387,10 @@ struct Worker {
     /// the last error scrcpy spoke of
     said: Arc<Mutex<String>>,
     last_place: Option<Place>,
+    /// the connection was lost and came back then
+    back: Option<Instant>,
+    /// it is being looked for after it was there
+    again: bool,
     used: Instant,
     /// our window and the place in it
     slot: (isize, Option<[i32; 4]>, [i32; 2]),
@@ -398,7 +402,7 @@ impl Worker {
     fn new(sh: Arc<Shared>, state: Arc<Mutex<State>>, help: Arc<AtomicBool>, to: Sender<Cmd>, wake: impl Fn() + Send + 'static) -> Worker {
         let cfg = sh.cfg.lock().unwrap().touch.clone();
         let phone = Phone::load();
-        let w = Worker { sh, state, help, to, wake: Box::new(wake), adb: Adb::default(), phone, cfg, want: false, run: None, ids: 0, lost: None, checked: None, fails: 0, card: None, secret: None, view: false, recording: None, level: None, said: Default::default(), last_place: None, used: Instant::now(), slot: (0, None, [0; 2]), plain: false };
+        let w = Worker { sh, state, help, to, wake: Box::new(wake), adb: Adb::default(), phone, cfg, want: false, run: None, ids: 0, lost: None, checked: None, fails: 0, card: None, secret: None, view: false, recording: None, level: None, said: Default::default(), last_place: None, back: None, again: false, used: Instant::now(), slot: (0, None, [0; 2]), plain: false };
         w.tell(|s| {
             s.engine = adb::ready();
             s.step = "closed".into();
@@ -807,6 +811,8 @@ impl Worker {
     fn shown(&mut self, id: u64) {
         let Some(r) = self.run.as_mut().filter(|r| r.id == id) else { return };
         (r.shown, r.since) = (true, Instant::now());
+        self.back = (self.fails == 0 && self.again).then(Instant::now).or(self.back);
+        self.again = false;
         let to = self.to.clone();
         std::thread::spawn(move || {
             let _ = to.send(Cmd::Band(adb::slow_band()));
@@ -835,8 +841,8 @@ impl Worker {
             self.last_place = Some(if p.h >= p.w { p } else { Place { h: self.last_place.map_or(p.w, |l| l.h), ..p } });
         }
         let delay = r.line.delay();
-        // Opening takes all the phone has for a moment. That is not the connection's fault.
-        if r.since.elapsed() > Duration::from_secs(8) && r.shown {
+        // Opening takes all the phone has for a moment, and after a lost connection it has a lot to catch up on. That is not the connection's fault.
+        if r.shown && settled(r.since.elapsed(), self.back.map(|b| b.elapsed())) {
             r.slow = if delay.is_some_and(|d| d > SLOW) { r.slow + 1 } else { r.slow.saturating_sub(1) };
         }
         let (tired, level) = (r.slow >= 6, r.level);
@@ -875,6 +881,7 @@ impl Worker {
     }
 
     fn look_again(&mut self) {
+        self.again = true;
         (self.lost, self.checked) = (Some(Instant::now()), None);
         self.tell(|s| (s.step, s.delay, s.slow) = ("looking".into(), None, false));
         self.show_card();
@@ -1176,6 +1183,11 @@ impl Worker {
     }
 }
 
+/// Has the picture run long enough to judge the connection by it?
+fn settled(open: Duration, back: Option<Duration>) -> bool {
+    open > Duration::from_secs(8) && back.is_none_or(|b| b > Duration::from_secs(25))
+}
+
 /// "Successfully paired to 192.168.1.20:41235 [guid=adb-1234-abcd]"
 fn guid(said: &str) -> Option<String> {
     let g = said.split_once("guid=")?.1.split([']', ' ', '\r', '\n']).next()?.trim();
@@ -1302,6 +1314,14 @@ mod tests {
         let c = TouchCfg::default();
         assert!(!TouchCfg { top: true, bar: false, x: 5, h: 900, full: true, keep: false, ..c.clone() }.needs_restart(&c));
         assert!(TouchCfg { dark: true, ..c.clone() }.needs_restart(&c) && TouchCfg { fps: 30, ..c.clone() }.needs_restart(&c));
+    }
+
+    #[test]
+    fn nobody_is_judged_too_soon() {
+        let s = Duration::from_secs;
+        assert!(!settled(s(5), None) && settled(s(9), None));
+        // Back from a lost connection it gets more time.
+        assert!(!settled(s(20), Some(s(20))) && settled(s(26), Some(s(26))) && settled(s(9), Some(s(300))));
     }
 
     #[test]

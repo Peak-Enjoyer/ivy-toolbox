@@ -56,7 +56,7 @@ function touchPair() {
   const [n, d] = p.qr, sq = el("div", { className: "qr" }); sq.innerHTML = `<svg viewBox="-3 -3 ${n + 6} ${n + 6}" shape-rendering="crispEdges" role="img" aria-label="Code to scan with the phone"><path fill="#fff" d="M-3-3h${n + 6}v${n + 6}h-${n + 6}z"/><path d="${d}"/></svg>`;
   return el("div", { className: "pairing" },
     el("section", { className: "box" }, el("h2", {}, "First, on the phone"), switchOn(), el("p", { className: "hint" }, "No Developer options? Open ", path("Settings", "About phone"), " and tap ", path("OS version"), " seven times.")),
-    el("section", { className: "box" }, el("h2", {}, "Then scan this"), el("p", { className: "hint", style: "margin-top:0" }, "On the same page of the phone, tap ", path("Pair device with QR code"), " and point the phone at this."), sq),
+    el("section", { className: "box" }, el("h2", {}, "Then scan this"), el("p", { className: "hint", style: "margin-top:0" }, "On the same page of the phone, tap ", path("Pair device with QR code"), " and point the phone at this. Take the scanner that opens there, not the camera: that one takes the code for a Wi-Fi network."), sq),
     el("section", { className: "box" }, el("h2", {}, "Or type the code"), el("p", { className: "hint", style: "margin-top:0" }, "Tap ", path("Pair device with pairing code"), " instead. Leave that window open and type its six digits here."), code,
       el("div", { className: "state", role: "status" }, el("i", { className: "dot" + (p.seen ? " ok" : "") }), el("span", {}, p.busy ? "Pairing…" : p.seen ? "The phone is waiting for the code" : "Waiting for the phone to show a code")),
       p.error ? el("p", { className: "wrong", role: "alert" }, p.error) : "",
