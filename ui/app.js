@@ -454,6 +454,7 @@ function drawKnobs() {
   if (knob === "pic") {
     if (f.item === "screen:ambience") kids.push(field("Look", [["", "Same as IVY Glow"], ...SCREEN_LOOKS], f.screen_look, v => { f.screen_look = v; frostSave(); }),
       el("p", { className: "hint" }, "Softness, color boost and calm are the ones of IVY Glow's screen ambience."));
+    if (f.item === "screen:glow") kids.push(el("p", { className: "hint" }, "Linked with IVY Glow: the cooler shows the same colors as the lights in your PC and moves with them."));
     if (f.item === "screen:spin") kids.push(el("p", { className: "hint" }, "One light turning in step with your fans. Its color, speed and tail are the ones of Spin."));
     const save = () => { frostSave(); };
     if (!e.still && !f.item.startsWith("screen:")) kids.push(el("h3", { style: "margin-top:4px" }, "Where the loop starts over"), chips([["auto", "Automatic", "Blends only if there would be a jump"], ["blend", "Blend", "The end melts into the beginning"], ["back", "There and back", "Forwards, then backwards"], ["plain", "Hard cut", "Exactly as in the file"]], l.ends, k => { l.ends = k; save(); drawKnobs(); }),
@@ -878,7 +879,11 @@ function quickPick(p) {
   return el("div", { className: "chips quick", role: "group", "aria-label": "What everything shows" }, ...QUICK.map(([v, n]) => el("button", { "aria-pressed": now === v, onclick: () => pick(v) }, n)));
 }
 // And what the cooler screen makes of it: the numbers, or one color like the lights in the PC.
-const COOLER_LOADS = [["screen:load", "Numbers"], ["screen:heat", "Color"]];
+// What a preset offers for the cooler besides its usual picture: short for its card, long for its settings.
+const COOLERS = {
+  load: [["screen:load", "Numbers", "Numbers and bars"], ["screen:heat", "Color", "Color, like the PC"]],
+  sound: [["ivy:ridges", "Mountains", "Mountains"], ["screen:glow", "Color", "Color, like the PC"]],
+};
 function coolerPick(p) {
   const now = ((S.cfg.sync.tweaks || {})[p.id] || {})["/frost/item"] ?? p.cooler;
   const pick = v => {
@@ -887,7 +892,7 @@ function coolerPick(p) {
     if (presetOn(p)) S.cfg.frost.item = v; else send("preset", { id: p.id });
     drawSync();
   };
-  return el("div", { className: "chips quick", role: "group", "aria-label": "Cooler screen" }, el("span", {}, "Cooler:"), ...COOLER_LOADS.map(([v, n]) => el("button", { "aria-pressed": now === v, onclick: () => pick(v) }, n)));
+  return el("div", { className: "chips quick", role: "group", "aria-label": "Cooler screen" }, el("span", {}, "Cooler:"), ...COOLERS[p.id].map(([v, n]) => el("button", { "aria-pressed": now === v, onclick: () => pick(v) }, n)));
 }
 /* ---- personal presets: fifteen places of one's own */
 const presetColors = p => {
@@ -957,7 +962,7 @@ function drawSync() {
         el("span", { className: "bar", style: colors.length > 1 ? `background:linear-gradient(90deg,${colors.join(",")})` : "" }),
         el("span", { className: "words" }, el("b", {}, p.name), el("small", {}, p.about))),
       el("button", { className: "edit", title: "Change its settings", "aria-label": "Edit " + p.name, onclick: () => openPreset(p) }, "Edit"),
-      ...(p.id === "load" ? [el("div", { className: "wide1" }, quickPick(p), coolerPick(p))] : []));
+      ...(p.id === "load" ? [el("div", { className: "wide1" }, quickPick(p), coolerPick(p))] : COOLERS[p.id] ? [coolerPick(p)] : []));
   };
   $("#sync").replaceChildren(el("div", { className: "head" }, syncSwitch(),
       ...(S.cfg.sync.before ? [button("Back to how it was", () => send("preset_off"))] : [])),
@@ -1005,10 +1010,14 @@ function drawPreset(p) {
 
   // ---- everything at once
   const all = [];
-  if (p.id === "load") all.push(field("Everything shows", [...READINGS, ["", "Each part its own"]], g.load.all, v => { set("/glow/load/all", v); g.load.all = v; drawSync(); }),
-    field("Cooler screen", [["screen:load", "Numbers and bars"], ["screen:heat", "Color, like the PC"]], f.item, v => { set("/frost/item", v); drawSync(); }));
+  if (p.id === "load") all.push(field("Everything shows", [...READINGS, ["", "Each part its own"]], g.load.all, v => { set("/glow/load/all", v); g.load.all = v; drawSync(); }));
   // The program changes more along with it and sends the page everything anew.
   if (canMix) all.push(flip("Colors of your screen", mix, v => { put("screen", v ? 1 : 0); drawSync(); }, "Mixes it with Screen Ambience: the music still sets how bright everything is, but the colors come from your main screen. For the strip, the PC, the cooler and the side monitors."));
+  const offers = (COOLERS[p.id] || []).map(([v, , n]) => [v, n]);
+  // Something else may have been picked further down, under IVY Frost.
+  if (offers.length && !offers.some(([v]) => v === f.item)) offers.unshift([f.item, (S.library.find(e => e.id === f.item) || {}).name || "Something else"]);
+  if (offers.length) all.push(field("Cooler screen", offers, f.item, v => { set("/frost/item", v); drawSync(); }));
+  if (COOLERS[p.id] && f.item === "screen:glow") all.push(hint("The cooler is linked with IVY Glow: the same colors as the lights in your PC, moving with bass and treble."));
   if (p.mode === "sync") all.push(field("Look on the PC and cooler", SCREEN_LOOKS, a.look, v => { set("/glow/ambience/look", v); set("/frost/screen_look", ""); drawSync(); }));
   all.push(slider("Brightness", 1, 100, Math.round(c.brightness), pc, v => ["/brightness", "/glow/bright", "/frost/brightness"].forEach(k => set(k, v))));
   if (p.id === "load") {

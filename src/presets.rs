@@ -568,6 +568,12 @@ mod tests {
         // Another picture on the cooler keeps its own colors.
         edit(&sh, "sound", "/frost/item", json!("ivy:fire"));
         assert!(!dyes_cooler(&sh.cfg.lock().unwrap()));
+        // Or it shows what the lights in the PC show.
+        edit(&sh, "sound", "/frost/item", json!(crate::frost::GLOW_ITEM));
+        {
+            let c = sh.cfg.lock().unwrap();
+            assert!(active(&c).is_some() && c.frost.item == crate::frost::GLOW_ITEM && !dyes_cooler(&c) && crate::glow::cooler_looks(&c));
+        }
         edit(&sh, "sound", "/frost/item", Value::Null);
         // Off again: as it was, and everything back at the end.
         assert!(edit(&sh, "sound", "/modes/eq", json!({ "vals": {}, "colors": [] })));

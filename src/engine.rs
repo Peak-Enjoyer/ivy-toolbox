@@ -91,6 +91,8 @@ pub struct Shared {
     pub frost_level: AtomicBool,
     /// the cooler shows the turning light of "Spin"
     pub frost_spin: AtomicBool,
+    /// the cooler shows what the lights in the PC show
+    pub frost_glow: AtomicBool,
     pub frost_screen: Mutex<Vec<C>>,
     /// light a sync preset throws on the cooler screen, 0xRRGGBB
     pub frost_wash: AtomicU32,
@@ -207,6 +209,8 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
     let mut cooler_look = (String::new(), 0.0f32);
     // the cooler's loop is colored by the screen
     let mut cooler_dyed = false;
+    // what the cooler takes over from the lights in the PC is made of the screen
+    let mut glow_looks = false;
     // the main color of the screen, and the light of music that is mixed with the screen
     let mut main: Option<C> = None;
     let mut beat: Vec<f32> = vec![];
@@ -251,6 +255,7 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
                 p.tune(new.modes.get(id).cloned().unwrap_or_default(), new.modes.get("sync"));
             }
             cooler_dyed = presets::dyes_cooler(&new);
+            glow_looks = glow::cooler_looks(&new);
             *cap.display.lock().unwrap() = new.display.clone();
             cfg = new;
             glow.tune(&cfg);
@@ -286,8 +291,10 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
         if cooler_gauges {
             needs |= def("load").map(|d| crate::modes::needs(d, &cfg.modes.get("load").cloned().unwrap_or_default().vals)).unwrap_or(0);
         }
-        if cooler_live {
-            needs |= SCREEN | if cooler_dyed { MIX } else { 0 };
+        let cooler_glow = sh.frost_glow.load(Relaxed);
+        let cooler_looks = cooler_live || cooler_glow && glow_looks;
+        if cooler_looks {
+            needs |= SCREEN | if cooler_dyed || cooler_glow { MIX } else { 0 };
         }
         // The strip in the room listens and looks along.
         let room = sh.halo_needs.load(Relaxed);
@@ -310,7 +317,7 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
             (main, inp.main) = (None, BLACK);
         }
         // The screen's colors for the cooler, taken the same way as for the PC. Its own look, or IVY Glow's.
-        if cooler_live {
+        if cooler_looks {
             let a = &cfg.glow.ambience;
             let look = if cfg.frost.screen_look.is_empty() { a.look.as_str() } else { cfg.frost.screen_look.as_str() };
             let spread = a.spread.unwrap_or(cfg.side.spread) / 100.0;
@@ -319,10 +326,12 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
                 cooler.forget();
             }
             cooler.step(&inp.screen, lay.aspect, || frost::screen_places(look, spread, lay.aspect), a.vivid.unwrap_or(cfg.side.vivid), a.smooth.unwrap_or(cfg.side.smooth), dt);
-            let mut grid = sh.frost_screen.lock().unwrap();
-            grid.clone_from(&cooler.soft);
-            if cooler_dyed {
-                grid.iter_mut().for_each(|c| *c = dye(*c, inp.main));
+            if cooler_live {
+                let mut grid = sh.frost_screen.lock().unwrap();
+                grid.clone_from(&cooler.soft);
+                if cooler_dyed {
+                    grid.iter_mut().for_each(|c| *c = dye(*c, inp.main));
+                }
             }
         }
         inp.clicks.clear();
@@ -419,6 +428,11 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
         } else {
             beat.clone_from(&cur.beat);
         }
+        glow.beat.clone_from(&beat);
+        // The same light and the same colors as in the PC, all over the cooler's screen.
+        if cooler_glow {
+            *sh.frost_screen.lock().unwrap() = glow.on_cooler(&cfg, pc_awake, &out, &cooler.soft, inp.main);
+        }
         let goal = if lit { 1.0 } else { 0.0 };
         master = if master < goal { (master + dt / 0.5).min(goal) } else { (master - dt / 0.5).max(goal) };
 
@@ -435,7 +449,7 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
         }
         let m = if testing { 1.0 } else { ease(master) };
 
-        let anything = awake || pc_awake || board || cooler_live || cooler_level || cooler_gauges || room != 0 || testing || sh.window_open.load(Relaxed) || sh.side_want.load(Relaxed) || sh.frost_spin.load(Relaxed) || sh.gear_ask.load(Relaxed) != 0;
+        let anything = awake || pc_awake || board || cooler_live || cooler_glow || cooler_level || cooler_gauges || room != 0 || testing || sh.window_open.load(Relaxed) || sh.side_want.load(Relaxed) || sh.frost_spin.load(Relaxed) || sh.gear_ask.load(Relaxed) != 0;
         tick = if anything { TICK } else { DOZE };
 
         // ---- to the strip
@@ -482,7 +496,6 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
         // ---- to the PC
         let shown = sh.window_open.load(Relaxed) && sh.glow_view.load(Relaxed);
         if pc_awake || shown {
-            glow.beat.clone_from(&beat);
             glow.step(&cfg, &lay, &out, &inp, dt, pc_lit, find.as_deref());
         }
         if pc_awake {

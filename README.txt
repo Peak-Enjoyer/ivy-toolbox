@@ -1,7 +1,7 @@
 IVY TOOLBOX
 ===========
 
-Version 4.1.0
+Version 4.2.0
 
 
 WHAT IT IS
@@ -30,6 +30,31 @@ with nine apps in it:
                   with the mouse, type with the keyboard
 
 Sync Presets sets the strip, the PC and the cooler screen together.
+
+
+NEW IN 4.2
+----------
+
+  - Sound Mountains can take the colors of your screen. The lights move with
+    the music as before, but the colors come from your main monitor, as they
+    are set in Screen Ambience: on the PC lights, the strip, the cooler and
+    the side monitors. Switch on "Colors of your screen" in the settings of
+    the preset. Made for a music player such as Spotify: dark places take the
+    main color of the screen. The Equalizer has the same switch.
+  - Sound Mountains has a second picture for the cooler, linked with IVY
+    Glow: "Cooler: Color" under its card. The cooler screen then shows the
+    same colors as the lights in the PC and moves with them, bass below and
+    treble above.
+  - IVY Touch: the power button on the bar can wake and open the phone. For
+    that you type the code of its lock screen once; it is kept encrypted on
+    this PC only.
+  - IVY Touch: a moon on the bar for the dark screen, and a slider that makes
+    the picture of the phone darker.
+  - A logo of your own: pictures named logo-<size>.png in data\logo are used
+    for the window, the taskbar, the icon next to the clock and the menu.
+  - Less memory while another program is in front.
+  - Fixed: side monitors you had switched off for a sync preset came back on
+    after a restart of the program.
 
 
 NEW IN 4.1
@@ -488,6 +513,12 @@ HOW TO USE IT
   color of the screen, so the lights do not go out there. The side monitors
   come on with it; "Side monitors glow too" switches them off again. The
   Equalizer has the same switch in IVY Light and IVY Glow.
+
+  "Cooler: Mountains" and "Cooler: Color" under the card of Sound Mountains
+  choose what the cooler shows. "Color" is linked with IVY Glow: the same
+  colors as the lights in the PC, in time with them, bass below and treble
+  above. It is also in the library of IVY Frost, as "Color, like the PC", and
+  follows whatever the lights in the PC play.
 
   If lights flicker: Settings, Light strip, Smoothness. If the strip still
   flashes white: "Save USB power" in the same place.

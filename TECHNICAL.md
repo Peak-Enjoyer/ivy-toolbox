@@ -91,6 +91,9 @@ Screen Sync, in the PC and on the cooler from the ambience (`side::Ambient`), on
 at the screen (`Lens::dance`). `color::dye` joins the two: a color at full strength, or the screen's main color
 (`modes::main_color`) where it is dark or grey. `presets::apply` borrows the looks of Screen Ambience for it (`LENT`),
 and `frost::dyed` colors the preset's own loop, but no picture chosen instead of it.
+The cooler picture `screen:glow` (`GLOW_ITEM`) is `Glow::on_cooler`: what an LED at each place of a 12 x 12 grid
+would show, by the same rules as the real ones, so the two cannot drift apart. It follows the strip while the PC's
+lights are off.
 
 ## IVY Bright and IVY Volume
 

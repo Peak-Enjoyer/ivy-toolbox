@@ -354,6 +354,14 @@ const LOAD_CARD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320" 
 <rect x="12" y="110" width="28" height="186" rx="14" fill="url(#g)"/><rect x="280" y="66" width="28" height="230" rx="14" fill="url(#g)"/>
 <g fill="#fff" font-family="Segoe UI, sans-serif" font-weight="700" text-anchor="middle"><text x="102" y="112" font-size="28" fill="#2f9bff">CPU</text><text x="218" y="112" font-size="28" fill="#ff7a1f">GPU</text><text x="102" y="174" font-size="50">38%</text><text x="218" y="174" font-size="50">64%</text><text x="102" y="222" font-size="30">52°</text><text x="218" y="222" font-size="30">61°</text></g></svg>"##;
 
+/// A note on a wash of color, bright below and darker above: the card of what the PC shows.
+const GLOW_CARD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320">
+<defs><radialGradient id="a" cx="10%" cy="100%" r="75%"><stop offset="0" stop-color="#ff2d9b"/><stop offset="1" stop-color="#ff2d9b" stop-opacity="0"/></radialGradient>
+<radialGradient id="b" cx="95%" cy="95%" r="75%"><stop offset="0" stop-color="#ffb000"/><stop offset="1" stop-color="#ffb000" stop-opacity="0"/></radialGradient>
+<radialGradient id="c" cx="50%" cy="0%" r="55%"><stop offset="0" stop-color="#00d0ff" stop-opacity=".7"/><stop offset="1" stop-color="#00d0ff" stop-opacity="0"/></radialGradient></defs>
+<rect width="320" height="320" fill="#140f33"/><rect width="320" height="320" fill="url(#a)"/><rect width="320" height="320" fill="url(#b)"/><rect width="320" height="320" fill="url(#c)"/>
+<g fill="#fff"><ellipse cx="124" cy="206" rx="24" ry="18"/><ellipse cx="204" cy="190" rx="24" ry="18"/></g><path d="M143 206V118l80-16v88" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
+
 /// A monitor on a wash of color: the card of the cooler's live screen picture.
 const SCREEN_CARD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320">
 <defs><radialGradient id="a" cx="15%" cy="20%" r="70%"><stop offset="0" stop-color="#ff2d9b"/><stop offset="1" stop-color="#ff2d9b" stop-opacity="0"/></radialGradient>
@@ -390,11 +398,12 @@ fn serve(r: wry::http::Request<Vec<u8>>) -> wry::http::Response<std::borrow::Cow
     let name = String::from_utf8_lossy(&name).to_string();
     let Some((what, id)) = name.split_once('/') else { return none() };
     // The live screen has no file, so its card in the library is drawn here.
-    if what == "thumb" && (id == frost::SCREEN_ITEM || id == frost::LOAD_ITEM || id == frost::HEAT_ITEM || id == frost::SPIN_ITEM) {
+    if what == "thumb" && [frost::SCREEN_ITEM, frost::LOAD_ITEM, frost::HEAT_ITEM, frost::SPIN_ITEM, frost::GLOW_ITEM].contains(&id) {
         let card = match id {
             frost::LOAD_ITEM => LOAD_CARD,
             frost::HEAT_ITEM => HEAT_CARD,
             frost::SPIN_ITEM => SPIN_CARD,
+            frost::GLOW_ITEM => GLOW_CARD,
             _ => SCREEN_CARD,
         };
         return wry::http::Response::builder().header("Content-Type", "image/svg+xml").header("Access-Control-Allow-Origin", "*").body(std::borrow::Cow::from(card.as_bytes())).unwrap();

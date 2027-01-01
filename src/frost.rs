@@ -111,7 +111,7 @@ pub const GROUPS: &[(char, &str)] = &[('a', "Tech"), ('b', "Dials"), ('c', "Neon
 pub const SCREEN_ITEM: &str = "screen:ambience";
 /// The screen is boiled down to this many colors each way for the cooler. Few is enough:
 /// every one of them is already a wide, soft look at the screen.
-const GRID: usize = 12;
+pub const GRID: usize = 12;
 
 /// Where those colors look on a screen of this shape. The same looks as IVY Glow's: the
 /// whole picture, one color, or carrying on from the left or right edge like a gradient.
@@ -231,6 +231,9 @@ pub fn heat_picture(colors: &[C]) -> Img {
 
 /// The light of "Spin" on the cooler: one ring, turning in step with the fans.
 pub const SPIN_ITEM: &str = "screen:spin";
+/// What the lights in the PC show, as if the cooler's screen were one more of them: with
+/// music in the colors of the screen, those colors in time with bass and treble.
+pub const GLOW_ITEM: &str = "screen:glow";
 /// Places around that ring. Their colors run into each other, so none can be seen.
 pub const SPIN_PLACES: usize = 72;
 
@@ -297,6 +300,7 @@ pub fn library() -> Vec<Entry> {
     v.insert(1, Entry { id: LOAD_ITEM.into(), name: "PC Load & Heat".into(), group: "IVY Loops", still: false });
     v.insert(2, Entry { id: HEAT_ITEM.into(), name: "PC Load & Heat 2".into(), group: "IVY Loops", still: false });
     v.insert(3, Entry { id: SPIN_ITEM.into(), name: "Spin".into(), group: "IVY Loops", still: false });
+    v.insert(4, Entry { id: GLOW_ITEM.into(), name: "Color, like the PC".into(), group: "IVY Loops", still: false });
     let mut mine: Vec<Entry> = vec![];
     for f in std::fs::read_dir(mine_dir()).into_iter().flatten().flatten().map(|f| f.path()) {
         let ext = f.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
@@ -688,8 +692,12 @@ pub fn run(sh: Arc<Shared>) {
         sh.frost_on.store(dev.is_some(), Relaxed);
         let view = sh.frost_view.load(Relaxed) && sh.window_open.load(Relaxed);
         // Showing the screen: the engine has to look at it for us.
-        let (live, gauges, level, spin) = (cfg.item == SCREEN_ITEM, cfg.item == LOAD_ITEM, cfg.item == HEAT_ITEM, cfg.item == SPIN_ITEM);
-        sh.frost_live.store((live || dye) && (dev.is_some() || view), Relaxed);
+        let (gauges, level, spin) = (cfg.item == LOAD_ITEM, cfg.item == HEAT_ITEM, cfg.item == SPIN_ITEM);
+        // Both are a small picture of colors that is blown up.
+        let (screen, glow) = (cfg.item == SCREEN_ITEM, cfg.item == GLOW_ITEM);
+        let live = screen || glow;
+        sh.frost_live.store((screen || dye) && (dev.is_some() || view), Relaxed);
+        sh.frost_glow.store(glow && (dev.is_some() || view), Relaxed);
         sh.frost_gauges.store(gauges && (dev.is_some() || view), Relaxed);
         sh.frost_level.store(level && (dev.is_some() || view), Relaxed);
         sh.frost_spin.store(spin && (dev.is_some() || view), Relaxed);
