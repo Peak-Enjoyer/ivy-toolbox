@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>IVY Bar</title><style>/*STYLE*/</style><script>addEventListener("error", e => window.chrome.webview.postMessage(JSON.stringify({ cmd: "wrong", what: e.message + ", line " + e.lineno })));</script></head>
+<body>
+<div id="bar" role="toolbar" aria-label="Taskbar">
+  <div class="isle" id="left">
+    <button class="tool" id="start" aria-label="Start"><svg viewBox="0 0 48 48"><path d="M24 41C24 31 24 25 24 20M24 31C13 32 8 24 9 15C18 15 24 21 24 31ZM24 25C34 25 40 18 39 8C30 8 24 15 24 25Z"/></svg></button>
+    <button class="tool" id="search" aria-label="Search"><svg viewBox="0 0 48 48"><circle cx="21" cy="21" r="12"/><path d="M30 30L40 40"/></svg></button>
+  </div>
+  <div class="isle" id="apps"></div>
+  <div class="isle" id="right">
+    <button class="tool pair" id="quick" aria-label="Volume and network"><svg viewBox="0 0 48 48" id="net"></svg><svg viewBox="0 0 48 48" id="vol"></svg></button>
+    <button class="tool clock" id="clock" aria-label="Clock"><b></b><span></span></button>
+  </div>
+</div>
+<div id="tip" class="pop"><span></span></div>
+<div id="menu" class="pop" role="menu"></div>
+<div id="peek" class="pop"></div>
+<div id="looks" class="pop" role="dialog" aria-label="Glass and looks"></div>
+<script>/*SCRIPT*/</script>
+</body>
+</html>

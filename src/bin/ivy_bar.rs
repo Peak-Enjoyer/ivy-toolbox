@@ -1,0 +1,575 @@
+#![windows_subsystem = "windows"]
+//! The floating taskbar as a program of its own. It reads which windows are open, tells its page,
+//! and does what is clicked there. The Windows taskbar is never touched here.
+//!
+//! `--quit` ends the running one. for tests: `--stay` never hides it, `--seen` lets the bar be photographed, `--for 20`
+//! ends it after so many seconds, `--say {"cmd":"look","id":"frost"}` gives the running one an order,
+//! `--look frost` starts with another look without saving it.
+use ivy::bar::apps::{self, Click, Known, Win};
+use ivy::bar::glass::{seen_light, Piece};
+use ivy::bar::view::{self, Place, Stage, View};
+use ivy::bar::{self, BarCfg};
+use ivy::sys;
+use serde_json::{json, Value};
+use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use windows::core::{w, PCWSTR};
+use windows::Networking::Connectivity::NetworkInformation;
+use windows::Win32::Foundation::*;
+use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+use windows::Win32::Media::Audio::{eMultimedia, eRender, IMMDeviceEnumerator, MMDeviceEnumerator};
+use windows::Win32::System::Com::*;
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::UI::Accessibility::{SetWinEventHook, HWINEVENTHOOK};
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+const LOOK: usize = 1;
+const TURN: usize = 2;
+const WINDOWS_CHANGED: u32 = WM_APP + 1;
+const SENSED: u32 = WM_APP + 2;
+/// Room for the Windows taskbar below the bar, which slides up there, before scaling
+const LIFT: f32 = 52.0;
+/// The same for a hidden bar: so close to the bottom brings it up
+const REACH: f32 = 44.0;
+
+thread_local! {
+    static DIRTY: Cell<bool> = const { Cell::new(true) };
+    static MOVED: Cell<bool> = const { Cell::new(false) };
+    static DESK: Cell<isize> = const { Cell::new(0) };
+    static HOOK: Cell<u32> = const { Cell::new(0) };
+    static FLASH: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(vec![]) };
+}
+
+/// Volume and network, looked at away from the window.
+#[derive(Clone, Default, PartialEq)]
+struct Sense {
+    volume: f32,
+    mute: bool,
+    net: &'static str,
+    bars: u8,
+}
+
+struct Ears {
+    now: Arc<Mutex<Sense>>,
+    want: Arc<Mutex<Option<(f32, bool)>>>,
+    thread: std::thread::Thread,
+}
+
+impl Ears {
+    fn start(desk: isize) -> Ears {
+        let (now, want): (Arc<Mutex<Sense>>, Arc<Mutex<Option<(f32, bool)>>>) = Default::default();
+        let (n, w) = (now.clone(), want.clone());
+        let t = std::thread::Builder::new()
+            .name("sense".into())
+            .spawn(move || unsafe {
+                let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+                let en: Option<IMMDeviceEnumerator> = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok();
+                let mut turn = 0u32;
+                loop {
+                    let mut s = n.lock().unwrap().clone();
+                    // The default speaker can change at any time, so it is asked for anew.
+                    if let Some(v) = en.as_ref().and_then(|e| e.GetDefaultAudioEndpoint(eRender, eMultimedia).ok()).and_then(|d| d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok()) {
+                        if let Some((to, mute)) = w.lock().unwrap().take() {
+                            let _ = v.SetMasterVolumeLevelScalar(to.clamp(0.0, 1.0), std::ptr::null());
+                            let _ = v.SetMute(mute, std::ptr::null());
+                        }
+                        s.volume = (v.GetMasterVolumeLevelScalar().unwrap_or(0.0) * 100.0).round();
+                        s.mute = v.GetMute().is_ok_and(|m| m.as_bool());
+                    }
+                    if turn % 10 == 0 {
+                        (s.net, s.bars) = network();
+                    }
+                    turn += 1;
+                    if *n.lock().unwrap() != s {
+                        *n.lock().unwrap() = s;
+                        let _ = PostMessageW(Some(HWND(desk as *mut _)), SENSED, WPARAM(0), LPARAM(0));
+                    }
+                    std::thread::park_timeout(Duration::from_millis(600));
+                }
+            })
+            .unwrap();
+        Ears { now, want, thread: t.thread().clone() }
+    }
+
+    fn set(&self, volume: f32, mute: bool) {
+        *self.want.lock().unwrap() = Some((volume, mute));
+        self.thread.unpark();
+    }
+}
+
+fn network() -> (&'static str, u8) {
+    let Ok(p) = NetworkInformation::GetInternetConnectionProfile() else { return ("none", 0) };
+    if p.IsWlanConnectionProfile().unwrap_or(false) {
+        ("wifi", p.GetSignalBars().and_then(|b| b.Value()).unwrap_or(4))
+    } else {
+        ("wire", 4)
+    }
+}
+
+/// Presses these keys together, the last one only for a moment.
+fn chord(keys: &[VIRTUAL_KEY]) {
+    let one = |k: VIRTUAL_KEY, flags| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: k, dwFlags: flags, ..Default::default() } } };
+    let all: Vec<INPUT> = keys.iter().map(|k| one(*k, KEYBD_EVENT_FLAGS(0))).chain(keys.iter().rev().map(|k| one(*k, KEYEVENTF_KEYUP))).collect();
+    unsafe { SendInput(&all, std::mem::size_of::<INPUT>() as i32) };
+}
+
+/// A bar and what it was told last.
+struct Bar {
+    v: Rc<View>,
+    ready: bool,
+    icons: HashSet<String>,
+    /// a menu is open or something is being dragged
+    busy: bool,
+    /// around the bar itself, in pixels of the monitor
+    hull: Option<RECT>,
+    on: bool,
+    left: Instant,
+    sinking: Option<Instant>,
+    /// dark writing: left, middle, right
+    ink: [bool; 3],
+    born: Instant,
+    /// so often the page moved the glass
+    moved: u32,
+}
+
+struct App {
+    desk: HWND,
+    cfg: BarCfg,
+    stage: Stage,
+    bars: Vec<Bar>,
+    known: Known,
+    wins: Vec<Win>,
+    front: isize,
+    /// the window of each program that was in front last
+    last: HashMap<String, isize>,
+    ears: Ears,
+    seen: bool,
+    save: Option<Instant>,
+    fast: bool,
+    places: Option<Instant>,
+    /// a page is gone, so its browser part has to be new as well
+    anew: bool,
+    quit: bool,
+}
+
+impl App {
+    fn open_bars(&mut self) {
+        for b in self.bars.drain(..) {
+            b.v.close();
+        }
+        if std::mem::take(&mut self.anew) {
+            if let Err(e) = self.stage.renew() {
+                eprintln!("the page: {e}");
+                (self.anew, self.places) = (true, Some(Instant::now()));
+                return;
+            }
+        }
+        for p in view::places().into_iter().filter(|p| p.main || self.cfg.everywhere) {
+            match View::open(&self.stage, &p, &self.cfg, self.seen) {
+                Ok(v) => self.bars.push(Bar { v, ready: false, icons: HashSet::new(), busy: false, hull: None, on: false, left: Instant::now(), sinking: None, ink: [false; 3], born: Instant::now(), moved: 0 }),
+                Err(e) => {
+                    eprintln!("{}: {e}", p.name);
+                    (self.anew, self.places) = (true, Some(Instant::now()));
+                }
+            }
+        }
+    }
+
+    fn settings(&self) -> Value {
+        let mut c = serde_json::to_value(&self.cfg).unwrap_or_default();
+        // What is pinned the page hears with the programs.
+        c.as_object_mut().map(|c| c.remove("pins"));
+        c
+    }
+
+    fn sense(&self) -> Value {
+        let s = self.ears.now.lock().unwrap();
+        json!({ "volume": s.volume, "mute": s.mute, "net": s.net, "bars": s.bars })
+    }
+
+    /// Reads the windows again and tells every bar.
+    fn refresh(&mut self) {
+        DIRTY.set(false);
+        self.wins = self.known.windows();
+        for h in FLASH.take() {
+            if h != self.front && !self.known.calls.contains(&h) {
+                self.known.calls.push(h);
+            }
+        }
+        let f = unsafe { GetForegroundWindow() }.0 as isize;
+        // A menu or the Start menu in front: the program behind it keeps its mark.
+        if self.wins.iter().any(|w| w.h == f) || apps::class_of(HWND(f as *mut _)) == "Progman" {
+            self.front = f;
+        }
+        if let Some(w) = self.wins.iter().find(|w| w.h == self.front) {
+            self.last.insert(w.key.clone(), w.h);
+        }
+        self.last.retain(|_, h| self.wins.iter().any(|w| w.h == *h));
+        let list = self.known.apps(&self.wins, &self.cfg.pins, self.front);
+        for b in self.bars.iter_mut().filter(|b| b.ready) {
+            let mut icons = serde_json::Map::new();
+            for a in &list {
+                if b.icons.insert(a.key.clone()) {
+                    icons.insert(a.key.clone(), self.known.icon(&a.key, &self.cfg.pins, &self.wins, 96).into());
+                }
+            }
+            b.icons.retain(|k| list.iter().any(|a| a.key == *k));
+            b.v.tell(&json!({ "apps": list, "icons": icons }));
+        }
+    }
+
+    fn changed(&mut self) {
+        for b in &self.bars {
+            b.v.wear(&self.cfg, self.seen);
+            b.v.tell(&json!({ "cfg": self.settings() }));
+        }
+        self.save = Some(Instant::now());
+    }
+
+    fn order(&mut self, from: isize, m: Value) {
+        let key = m["key"].as_str().unwrap_or("").to_string();
+        let win = m["win"].as_i64().unwrap_or(0) as isize;
+        let real = |w: isize, me: &App| me.wins.iter().any(|x| x.h == w);
+        match m["cmd"].as_str().unwrap_or("") {
+            "ready" => {
+                let set = self.settings();
+                let (sense, main) = (self.sense(), bar::presets());
+                if let Some(b) = self.bars.iter_mut().find(|b| b.v.win.0 as isize == from) {
+                    b.ready = true;
+                    eprintln!("{}: ready after {} ms", b.v.place.name, b.born.elapsed().as_millis());
+                    b.icons.clear();
+                    b.v.tell(&json!({ "cfg": set, "presets": main, "sense": sense, "lift": LIFT, "ink": b.ink }));
+                }
+                self.refresh();
+            }
+            "pieces" => {
+                let read = |k: &str| serde_json::from_value::<Vec<Piece>>(m[k].clone()).unwrap_or_default();
+                let (p, more) = (read("list"), read("solid"));
+                if let Some(b) = self.bars.iter_mut().find(|b| b.v.win.0 as isize == from) {
+                    let (s, a) = (b.v.place.scale, b.v.area);
+                    b.hull = p.iter().filter(|p| p.bar).map(|p| RECT { left: a.left + (p.x * s) as i32, top: a.top + (p.y * s) as i32, right: a.left + ((p.x + p.w) * s) as i32, bottom: a.top + ((p.y + p.h) * s) as i32 }).reduce(|a, b| RECT { left: a.left.min(b.left), top: a.top.min(b.top), right: a.right.max(b.right), bottom: a.bottom.max(b.bottom) });
+                    b.moved += 1;
+                    b.busy = m["busy"].as_bool().unwrap_or(false);
+                    b.v.pieces(p, more);
+                }
+            }
+            "thumbs" => {
+                let list: Vec<(isize, Piece)> = m["list"].as_array().into_iter().flatten().filter_map(|v| Some((v["win"].as_i64()? as isize, serde_json::from_value(v.clone()).ok()?))).filter(|t| real(t.0, self)).collect();
+                if let Some(b) = self.bars.iter().find(|b| b.v.win.0 as isize == from) {
+                    b.v.thumbs(&list);
+                }
+            }
+            "click" => {
+                let mine: Vec<(isize, bool)> = { let mut v: Vec<_> = self.wins.iter().filter(|w| w.key == key).map(|w| (w.h, unsafe { IsIconic(HWND(w.h as *mut _)).as_bool() })).collect(); v.sort(); v };
+                let front = unsafe { GetForegroundWindow() }.0 as isize;
+                match apps::click(&mine, front, self.last.get(&key).copied()) {
+                    Click::Open => self.launch(&key),
+                    Click::Show(h) => apps::show(h),
+                    Click::Minimize(h) => apps::minimize(h),
+                }
+            }
+            "new" => self.launch(&key),
+            "show" if real(win, self) => apps::show(win),
+            "close" if real(win, self) => apps::close(win),
+            "close_all" => self.wins.iter().filter(|w| w.key == key).for_each(|w| apps::close(w.h)),
+            "pin" => {
+                if let Some(k) = self.cfg.pins.iter().position(|p| p.key == key) {
+                    self.cfg.pins.remove(k);
+                } else if let Some(p) = apps::pin_of(&key, m["name"].as_str().unwrap_or(""), &self.wins) {
+                    self.cfg.pins.push(p);
+                }
+                self.save = Some(Instant::now());
+                self.refresh();
+            }
+            "order" => {
+                let keys: Vec<&str> = m["keys"].as_array().into_iter().flatten().filter_map(|k| k.as_str()).collect();
+                let at = |k: &str| keys.iter().position(|x| *x == k).unwrap_or(usize::MAX);
+                self.cfg.pins.sort_by_key(|p| at(&p.key));
+                self.save = Some(Instant::now());
+                self.refresh();
+            }
+            "start" => chord(&[VK_LWIN]),
+            "search" => chord(&[VK_LWIN, VK_S]),
+            "quick" => chord(&[VK_LWIN, VK_A]),
+            "notes" => chord(&[VK_LWIN, VK_N]),
+            "volume" => {
+                let now = self.ears.now.lock().unwrap().clone();
+                let v = (now.volume + m["by"].as_f64().unwrap_or(0.0) as f32).clamp(0.0, 100.0);
+                let mute = if m["mute"].as_bool() == Some(true) { !now.mute } else { now.mute && v <= now.volume };
+                (self.ears.now.lock().unwrap().volume, self.ears.now.lock().unwrap().mute) = (v, mute);
+                self.ears.set(v / 100.0, mute);
+                let s = self.sense();
+                self.bars.iter().for_each(|b| b.v.tell(&json!({ "sense": s })));
+            }
+            "look" => {
+                if self.cfg.wear(m["id"].as_str().unwrap_or("")) {
+                    self.changed();
+                }
+            }
+            "set" => {
+                let all = self.cfg.everywhere;
+                if self.cfg.set(m["at"].as_str().unwrap_or(""), &m["v"]) {
+                    self.changed();
+                    if all != self.cfg.everywhere {
+                        // The page that asked is still talking; the bars are made anew a moment later.
+                        self.places = Some(Instant::now());
+                    }
+                }
+            }
+            "wrong" => eprintln!("the page: {}", m["what"]),
+            "test" => self.bars.iter().for_each(|b| b.v.tell(&json!({ "test": m["what"] }))),
+            "broken" => (self.anew, self.places) = (true, Some(Instant::now())),
+            // IVY Toolbox changed the settings. What is pinned is only ever changed here.
+            "reload" => {
+                let all = self.cfg.everywhere;
+                self.cfg = BarCfg { pins: std::mem::take(&mut self.cfg.pins), ..BarCfg::load() };
+                self.changed();
+                self.save = None;
+                if all != self.cfg.everywhere {
+                    self.places = Some(Instant::now());
+                }
+            }
+            "quit" => {
+                // Closed by its own menu it stays closed; IVY Toolbox only sends it home.
+                if from != 0 {
+                    (self.cfg.on, self.save) = (false, Some(Instant::now()));
+                }
+                self.quit = true;
+            }
+            _ => {}
+        }
+    }
+
+    fn launch(&mut self, key: &str) {
+        let open = self.cfg.pins.iter().find(|p| p.key == key).map(|p| p.open.clone()).or_else(|| apps::pin_of(key, "", &self.wins).map(|p| p.open));
+        if let Some(o) = open {
+            // Some programs take their time to start, and the bar must not wait for them.
+            std::thread::spawn(move || {
+                unsafe {
+                    let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+                }
+                apps::open(&o);
+            });
+        }
+    }
+
+    /// Where the pointer is: for clicks that go through, and for a hidden bar.
+    fn look(&mut self) {
+        let (x, y) = sys::pointer();
+        let mut near = false;
+        for b in &mut self.bars {
+            b.on = b.v.look(x, y);
+            let a = b.v.area;
+            near |= x >= a.left && x < a.right && y >= a.top && y < a.bottom && b.v.is_up();
+            if b.sinking.is_some_and(|t| t.elapsed() > Duration::from_millis(260)) {
+                b.sinking = None;
+                b.v.sunk();
+            }
+        }
+        // Quick eyes only while the pointer could reach the bar.
+        if near != self.fast {
+            self.fast = near;
+            unsafe { SetTimer(Some(self.desk), LOOK, if near { 12 } else { 50 }, None) };
+        }
+        for i in 0..self.bars.len() {
+            self.decide(i, x, y);
+        }
+    }
+
+    /// Should it be up?
+    fn decide(&mut self, i: usize, x: i32, y: i32) {
+        let b = &self.bars[i];
+        let (Some(hull), r, s) = (b.hull.filter(|_| b.ready), b.v.place.rect, b.v.place.scale) else { return };
+        let here = x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+        let full = sys::full_screen_on(&r);
+        let more = (26.0 * s) as i32;
+        let by_hand = b.on || b.busy || here && if b.v.is_up() { y >= hull.top - more && x >= hull.left - more && x < hull.right + more } else { y >= r.bottom - (REACH * s) as i32 };
+        let want = !full && (by_hand || match self.cfg.hide.as_str() {
+            "never" => true,
+            "always" => false,
+            _ => !self.covered(&hull),
+        });
+        let b = &mut self.bars[i];
+        if want || full {
+            b.left = Instant::now();
+        }
+        // It does not run away the moment the pointer leaves it.
+        let up = want || !full && b.v.is_up() && b.left.elapsed() < Duration::from_millis(420);
+        if up != b.v.is_up() {
+            b.sinking = (!up).then(Instant::now);
+            b.v.rise(up);
+        }
+    }
+
+    fn covered(&self, hull: &RECT) -> bool {
+        self.wins.iter().any(|w| unsafe {
+            let h = HWND(w.h as *mut _);
+            let mut r = RECT::default();
+            // Windows have a border of some pixels that cannot be seen.
+            !IsIconic(h).as_bool() && IsWindowVisible(h).as_bool() && GetWindowRect(h, &mut r).is_ok() && r.left + 9 < hull.right && hull.left < r.right - 9 && r.top < hull.bottom && hull.top < r.bottom - 9
+        })
+    }
+
+    /// Four times a second: what can wait.
+    fn turn(&mut self) {
+        for b in self.bars.iter_mut().filter(|b| b.ready) {
+            let g = &self.cfg.glass;
+            let light = if g.live && !self.cfg.shots { b.v.bright() } else { [seen_light(0.45, g); 3] };
+            // Between the two it stays as it is, so the writing does not flicker.
+            let ink = std::array::from_fn(|i| if light[i] > 0.62 { true } else if light[i] < 0.52 { false } else { b.ink[i] });
+            if ink != b.ink {
+                b.ink = ink;
+                b.v.day(ink[1]);
+                b.v.tell(&json!({ "ink": ink }));
+            }
+            b.v.backs_follow();
+        }
+        // A page that does not answer never will: it was made while another one was just ending.
+        if self.bars.iter().any(|b| !b.ready && b.born.elapsed() > Duration::from_secs(4)) && self.places.is_none() {
+            (self.anew, self.places) = (true, Some(Instant::now()));
+        }
+        if self.bars.iter().any(|b| b.v.broken()) && self.places.is_none() {
+            self.places = Some(Instant::now());
+        }
+        if self.save.is_some_and(|t| t.elapsed() > Duration::from_millis(900)) {
+            self.save = None;
+            if !self.seen {
+                let _ = self.cfg.save();
+            }
+        }
+        if MOVED.take() {
+            self.places = Some(Instant::now());
+        }
+        // Monitors come and go in several steps: wait until it is quiet.
+        if self.places.is_some_and(|t| t.elapsed() > Duration::from_millis(700)) {
+            self.places = None;
+            let now: Vec<Place> = view::places().into_iter().filter(|p| p.main || self.cfg.everywhere).collect();
+            if self.anew || now.len() != self.bars.len() || self.bars.iter().any(|b| !now.contains(&b.v.place) || b.v.broken()) {
+                self.open_bars();
+            }
+        }
+    }
+}
+
+unsafe extern "system" fn desk(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    match m {
+        WM_COPYDATA => match bar::told(lp) {
+            Some(v) => {
+                view::say(0, v);
+                let _ = PostMessageW(Some(h), WM_NULL, WPARAM(0), LPARAM(0));
+                return LRESULT(1);
+            }
+            None => return LRESULT(0),
+        },
+        WM_DISPLAYCHANGE | WM_DPICHANGED => MOVED.set(true),
+        WM_ENDSESSION if wp.0 != 0 => PostQuitMessage(0),
+        // HSHELL_FLASH: a program wants to be looked at.
+        m if m == HOOK.get() && m != 0 && wp.0 == 0x8006 => {
+            FLASH.with_borrow_mut(|f| f.push(lp.0));
+            let _ = PostMessageW(Some(h), WINDOWS_CHANGED, WPARAM(0), LPARAM(0));
+        }
+        _ => return DefWindowProcW(h, m, wp, lp),
+    }
+    LRESULT(0)
+}
+
+/// Something about a window changed. Many of these come at once, so one message stands for all.
+unsafe extern "system" fn event(_: HWINEVENTHOOK, _: u32, h: HWND, object: i32, child: i32, _: u32, _: u32) {
+    if object == 0 && child == 0 && !h.is_invalid() && !DIRTY.replace(true) {
+        let _ = PostMessageW(Some(HWND(DESK.get() as *mut _)), WINDOWS_CHANGED, WPARAM(0), LPARAM(0));
+    }
+}
+
+fn main() -> windows::core::Result<()> {
+    sys::real_pixels();
+    let args: Vec<String> = std::env::args().collect();
+    let after = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
+    if args.iter().any(|a| a == "--quit") {
+        bar::stop();
+        return Ok(());
+    }
+    if let Some(o) = after("--say").and_then(|s| serde_json::from_str(&s).ok()) {
+        bar::tell(&o);
+        return Ok(());
+    }
+    unsafe {
+        let _one = CreateMutexW(None, false, w!("Local\\IvyBarRunning"));
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            return Ok(());
+        }
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let seen = args.iter().any(|a| a == "--seen");
+        let end = after("--for").and_then(|s| s.parse().ok()).map(|s| Instant::now() + Duration::from_secs(s));
+        let mut cfg = BarCfg::load();
+        if !cfg.asked {
+            // The first time it starts with what is pinned in the Windows taskbar.
+            (cfg.pins, cfg.asked) = (apps::windows_pins(), true);
+            if !seen {
+                let _ = cfg.save();
+            }
+        }
+        if seen || args.iter().any(|a| a == "--stay") {
+            cfg.hide = "never".into();
+        }
+        if let Some(l) = after("--look") {
+            cfg.wear(&l);
+        }
+        let inst: HINSTANCE = GetModuleHandleW(None)?.into();
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(desk), hInstance: inst, lpszClassName: bar::DESK, ..Default::default() });
+        let h = CreateWindowExW(WS_EX_TOOLWINDOW, bar::DESK, PCWSTR::null(), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst), None)?;
+        DESK.set(h.0 as isize);
+        HOOK.set(RegisterWindowMessageW(w!("SHELLHOOK")));
+        let _ = RegisterShellHookWindow(h);
+        for (a, z) in [(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND), (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND), (EVENT_OBJECT_CREATE, EVENT_OBJECT_HIDE), (EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE), (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED)] {
+            SetWinEventHook(a, z, None, Some(event), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        }
+        let stage = Stage::new()?;
+        let mut app = App { desk: h, cfg, stage, bars: vec![], known: Known::default(), wins: vec![], front: 0, last: HashMap::new(), ears: Ears::start(h.0 as isize), seen, save: None, fast: false, places: None, anew: false, quit: false };
+        app.open_bars();
+        SetTimer(Some(h), LOOK, 50, None);
+        SetTimer(Some(h), TURN, 250, None);
+        let mut fresh = Instant::now();
+        let mut m = MSG::default();
+        while GetMessageW(&mut m, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&m);
+            DispatchMessageW(&m);
+            for (from, v) in view::said() {
+                app.order(from, v);
+            }
+            if m.hwnd == h {
+                match (m.message, m.wParam.0) {
+                    (WM_TIMER, LOOK) => app.look(),
+                    (WM_TIMER, TURN) => app.turn(),
+                    (SENSED, _) => {
+                        let s = app.sense();
+                        app.bars.iter().for_each(|b| b.v.tell(&json!({ "sense": s })));
+                    }
+                    _ => {}
+                }
+            }
+            // At most twenty times a second, however much goes on.
+            if (DIRTY.get() || !FLASH.with_borrow(|f| f.is_empty())) && fresh.elapsed() > Duration::from_millis(50) {
+                fresh = Instant::now();
+                app.refresh();
+            }
+            if app.quit || end.is_some_and(|e| Instant::now() > e) {
+                break;
+            }
+        }
+        if !app.seen && app.save.is_some() {
+            let _ = app.cfg.save();
+        }
+        for b in app.bars.drain(..) {
+            let (all, fresh) = b.v.drawn();
+            eprintln!("{}: the glass was drawn {all} times, {fresh} of them for what is behind it; the page moved it {} times", b.v.place.name, b.moved);
+            b.v.close();
+        }
+        let _ = DestroyWindow(h);
+    }
+    Ok(())
+}

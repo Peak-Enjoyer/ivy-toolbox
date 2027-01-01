@@ -1,0 +1,4 @@
+.gscene { position: relative; height: 66px; border-radius: 10px; overflow: hidden; margin-bottom: 5px; background: radial-gradient(60px 50px at 20% 85%, #ff8a5c, transparent 70%), radial-gradient(70px 60px at 78% 92%, #ffd36b, transparent 70%), radial-gradient(80px 60px at 55% 20%, #5ea8ff, transparent 75%), linear-gradient(160deg, #3c5bd6, #9a4fd0 60%, #f06a9b); }
+.gscene u { position: absolute; bottom: 9px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; align-items: center; text-decoration: none; }
+.gscene s { height: 20px; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 7px; text-decoration: none; border: 1px solid; box-sizing: border-box; }
+.gscene s i { width: 9px; height: 9px; border-radius: 3px; background: linear-gradient(140deg, #fff, rgba(255,255,255,.55)); }

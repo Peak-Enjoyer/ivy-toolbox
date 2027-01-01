@@ -19,6 +19,8 @@ path = "src/bin/probe.rs"
 [dependencies]
 tao = "0.38"
 wry = "0.58"
+# Already part of wry; named here because the floating taskbar draws its page into its own glass.
+webview2-com = "0.39"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico"] }
 jpeg-encoder = "0.7"
 fontdue = "0.9"
@@ -29,6 +31,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Part of "windows" anyway; named here for its waiting operations.
 windows-future = "0.3.2"
+# Part of "windows" too; named here for the places of things that move.
+windows-numerics = "0.3"
 
 [dependencies.windows]
 version = "0.62.2"
@@ -39,6 +43,12 @@ features = [
   "Devices_Radios",
   "Foundation",
   "Foundation_Collections",
+  "Foundation_Numerics",
+  "Networking_Connectivity",
+  "System",
+  "UI",
+  "UI_Composition",
+  "UI_Composition_Desktop",
   "Storage_Streams",
   "Win32_Foundation",
   "Win32_NetworkManagement_IpHelper",
@@ -87,6 +97,11 @@ features = [
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
   "Win32_System_Variant",
+  "Win32_System_WinRT",
+  "Win32_System_WinRT_Composition",
+  "Win32_Storage_EnhancedStorage",
+  "Win32_Storage_Packaging_Appx",
+  "Win32_System_DataExchange",
   "Win32_UI_Shell_PropertiesSystem",
 ]
 
@@ -132,3 +147,7 @@ path = "src/bin/trccframes.rs"
 [[bin]]
 name = "trccmine"
 path = "src/bin/trccmine.rs"
+
+[[bin]]
+name = "ivy_bar"
+path = "src/bin/ivy_bar.rs"

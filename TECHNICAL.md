@@ -32,15 +32,15 @@ It has no schedule, runs only while a mode needs the temperature and stops a few
 
 ## Building
 
-    cargo build --release --bin ivy_light --bin ivy_heat --bin ivy_ram
+    cargo build --release --bin ivy_light --bin ivy_heat --bin ivy_ram --bin ivy_bar
 
 then, with the program closed, copy `target/release/ivy_light.exe` to `app/IVY Toolbox.exe` and
-`target/release/ivy_heat.exe` to `app/IVY Light Temperature.exe` and `target/release/ivy_ram.exe` to
-`app/IVY Glow Memory.exe`.
+`target/release/ivy_heat.exe` to `app/IVY Light Temperature.exe`, `target/release/ivy_ram.exe` to
+`app/IVY Glow Memory.exe` and, with the bar closed (`IVY Bar.exe --quit`), `target/release/ivy_bar.exe` to `app/IVY Bar.exe`.
 
 Rust writes the full paths of the source into the programs, and with them the name of the Windows user. Before a release, build in Git Bash with
 
-    CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$(cygpath -w "$HOME")=home"$'\x1f'"--remap-path-prefix=$(cygpath -w "$PWD")=ivy" cargo build --release --bin ivy_light --bin ivy_heat --bin ivy_ram
+    CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$(cygpath -w "$HOME")=home"$'\x1f'"--remap-path-prefix=$(cygpath -w "$PWD")=ivy" cargo build --release --bin ivy_light --bin ivy_heat --bin ivy_ram --bin ivy_bar
 `cargo test --lib` runs all modes at extreme settings. `cargo run --bin sheet -- out.bmp [mode ids]`
 draws every mode over time, `cargo run --bin probe -- info|screen|sound` checks the hardware.
 
@@ -340,6 +340,31 @@ explains. The connection is Android's wireless debugging only; `--one-device` wi
 - The settings are saved with `Shared::aside`: no light is told, and presets do not carry them.
 - `cargo test --lib -- --ignored --nocapture network` asks the network, `engine_works` fetches scrcpy and starts our adb, `bar_shows` shows the bar on a stand-in.
   `IVY_SAMPLE=target/preview/sample.json cargo test --lib -- --ignored sample` also writes the whole page as `.html`, to open in a browser.
+
+## Floating Taskbar
+
+A program of its own, `IVY Bar.exe` (`src/bin/ivy_bar.rs`, `src/bar`, page in `ui/bar`), so neither it nor IVY Toolbox goes down with the other. It never touches the Windows taskbar.
+
+- One window per bar (`view.rs`), made with Windows.UI.Composition: Windows' acrylic (`CreateHostBackdropBrush`), then the glass, then the page, all on one hook that slides and fades.
+  WebView2 is hosted without a window of its own (`ICoreWebView2CompositionController`), so the mouse is handed on by hand and the keyboard never goes to the bar. That also makes the
+  click the last input of our process, without which Windows refuses `SetForegroundWindow`.
+- Clicks beside the glass go through: `WS_EX_TRANSPARENT` is switched with the place of the pointer, every 12 ms near the bar, otherwise every 50.
+- The glass (`glass.rs`): DXGI desktop duplication, a copy of the strip behind the window, blur by halving and doubling, then one shader with distances to rounded boxes. Pieces that come
+  close flow together. `WDA_EXCLUDEFROMCAPTURE` keeps the bar out of its own picture, **and so out of every screenshot**; "Show in screenshots" uses the acrylic instead.
+- **The very first duplicated picture can be empty** (`LastPresentTime` 0): it is skipped, or the glass is black until something moves.
+- **Windows reports our own drawing as a change of the monitor**, although the bar is left out of the picture. The glass then drew itself 165 times a second over a still picture. So the new
+  copy is compared with the old one on the card (`differ`, an occlusion query) and nothing is drawn when they are the same.
+- An upright monitor is copied lying down: `upright` for the shader, `lying` for the changed places; a test checks that both mean the same.
+- The page moves everything with springs (`bar.js`) and sends the places of the glass in every picture while something moves; when all is still no script runs.
+- Writing is dark or light by what is behind it, for the left end, the middle and the right end alone (`Pane::brightness`, a few times a second).
+- Live previews are DWM thumbnails; Windows paints them over the glass and the page.
+- `data/bar/bar.json` holds the settings and which programs are pinned. **Never put it into `config.json`, that file is public.** The pins are taken over once from the Windows taskbar.
+  IVY Toolbox writes that file and sends `reload` (`bar::change`, `WM_COPYDATA` to the window `IvyBarDesk`).
+- A page that fails or never answers is made anew with a new browser part. It happens when the bar is started while another one is just ending.
+- Measured on 2027-01-01 on the 3440 x 1440 monitor with moving pictures behind it: 0.3 % of the processor, 124 MB with the browser part (23 MB its own).
+- To look at it: `cargo build --bin ivy_bar`, then `--stay` never hides it, `--seen` lets it be photographed (the glass then looks behind itself only once), `--look frost`, `--for 20`,
+  `--say "{\"cmd\":\"test\",\"what\":\"looks\"}"` (also `menu`, `peek`, `mouse`). Development builds read `ui/bar` from the project, so the page changes without building.
+- Not done yet: icons of the programs next to the clock, hiding the Windows taskbar and bringing it back after a crash.
 
 ## IVY Frost
 

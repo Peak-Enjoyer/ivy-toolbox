@@ -1,5 +1,6 @@
 pub mod adb;
 pub mod audio;
+pub mod bar;
 pub mod ble;
 pub mod board;
 pub mod bright;

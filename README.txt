@@ -8,7 +8,7 @@ WHAT IT IS
 ----------
 
 One program for the lights, screens and mouse of the PC and for your phone,
-with ten apps in it:
+with eleven apps in it:
 
   IVY Light       light modes for the LED strip behind the main monitor
   Side Monitors   the other monitors glow in the colors of the main one
@@ -20,6 +20,8 @@ with ten apps in it:
                   place of the phone app HappyLighting
   IVY Bright      one brightness for all monitors, in place of a brightness
                   app such as Brightness Control
+  Floating Taskbar  a taskbar of liquid glass that hangs above your desktop,
+                  with your programs, live window previews and 13 looks
   Taskbar Fix     a taskbar that hides by itself opens sooner, glides up
                   and fades out smoothly, and makes no jump, on every monitor
   IVY Volume      the mouse wheel at the bottom of any monitor turns the
@@ -347,6 +349,29 @@ HOW TO USE IT
   scroll. It cannot work while a program that runs as administrator is in
   front: Windows keeps the wheel from other programs then.
 
+  Floating Taskbar: switch it on on its page. A bar of glass shows up above
+  the bottom of the main monitor, with the programs pinned to your Windows
+  taskbar and everything that is open. The Windows taskbar stays as it is.
+  A click opens a program, brings its window to the front or puts it away;
+  with several windows it goes from one to the next. Rest on an icon for
+  live previews, right-click it for its windows, drag pinned ones to sort
+  them, press the wheel on it for another window. The wheel over the bar
+  turns the volume. The clock opens Windows' calendar and notifications,
+  the two icons beside it Windows' quick settings.
+
+  Its looks: right-click the bar between the icons, then "Glass and looks",
+  or use its page in IVY Toolbox. There are 13, from Liquid Glass and
+  Crystal to Acrylic, Aurora and Neon Edge. How see-through, blurred, bent,
+  tall and round it is can be set, and its color.
+  "Until a window covers it" hides the bar below other windows; move the
+  pointer to the bottom of the monitor and it comes back. It stays away from
+  full-screen games and videos.
+  Real glass cannot be seen in screenshots, because it has to leave itself
+  out of its picture of the screen. "Show in screenshots" uses Windows'
+  acrylic instead. If the bar should ever be stuck, end "IVY Bar.exe" in the
+  Task Manager: nothing else depends on it.
+  Not in it yet: the icons of programs next to the clock.
+
   Taskbar Fix: for a taskbar that hides by itself (Windows settings,
   Personalization, Taskbar, Taskbar behaviors). It opens as soon as the
   pointer is 10 pixels from the bottom of a monitor, so you no longer slip
@@ -589,7 +614,8 @@ HOW TO USE IT
 UPDATE
 ------
 
-Close the program (right-click its icon next to the clock, then Quit).
+Close the program (right-click its icon next to the clock, then Quit). That
+closes the floating taskbar, too.
 Copy the new files over the old ones, but keep your "data" folder.
 
 
@@ -613,10 +639,12 @@ WHAT IS IN THIS PROJECT
 
   To build it yourself: install Rust (https://rustup.rs), then run
       cargo build --release --bin ivy_light --bin ivy_heat --bin ivy_ram
+          --bin ivy_bar        (all in one line)
   and copy from target\release to app:
       ivy_light.exe   as  IVY Toolbox.exe
       ivy_heat.exe    as  IVY Light Temperature.exe
       ivy_ram.exe     as  IVY Glow Memory.exe
+      ivy_bar.exe     as  IVY Bar.exe
 
   NOT in here: scrcpy and adb, which IVY Touch uses. They are fetched from
   github.com/Genymobile/scrcpy into data\touch. scrcpy is free software under

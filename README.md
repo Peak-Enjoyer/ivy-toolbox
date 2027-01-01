@@ -4,7 +4,7 @@ One Windows program for the lights, screens and mouse of the PC, the lights of t
 
 **[Download the newest version](../../releases/latest)** · [Full guide](README.txt) · [Technical notes](TECHNICAL.md)
 
-## The ten apps
+## The eleven apps
 
 | App | What it does |
 | --- | --- |
@@ -14,6 +14,7 @@ One Windows program for the lights, screens and mouse of the PC, the lights of t
 | **IVY Glow** | The RGB lights inside the PC: fans, cooler, graphics card, mainboard, memory |
 | **IVY Halo** | The LED strip in the room, over Bluetooth, with a repair mode for damaged strips |
 | **IVY Bright** | One brightness for all monitors |
+| **Floating Taskbar** | A taskbar of liquid glass that hangs above the desktop: it bends and softens what is behind it, with your programs, live window previews and 13 looks |
 | **Taskbar Fix** | A taskbar that hides by itself opens a few pixels sooner on every monitor, glides up and fades out smoothly, and makes no jump when the monitor below has another scaling |
 | **IVY Volume** | The mouse wheel at the bottom of a monitor turns the volume |
 | **IVY Gear** | The mouse (IVY Mouse): buttons, DPI, macros, profiles, battery and light. Optional: the keyboard on its cable (IVY Keyboard): light for every key, changed keys, layers, macros, game mode |

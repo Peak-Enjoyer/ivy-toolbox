@@ -1,0 +1,94 @@
+:root, .night { --ink: #fff; --ink2: rgba(255,255,255,.72); --hover: rgba(255,255,255,.16); --press: rgba(255,255,255,.26); --line: rgba(255,255,255,.16); --mark: #fff; --shade: rgba(0,0,0,.55); }
+:root { --tall: 58px; --pic: 38px; --soft: cubic-bezier(.2,.9,.25,1); }
+.day { --ink: #12141b; --ink2: rgba(18,20,27,.70); --hover: rgba(18,20,27,.10); --press: rgba(18,20,27,.18); --line: rgba(18,20,27,.14); --mark: #12141b; --shade: rgba(255,255,255,.95); }
+* { box-sizing: border-box; margin: 0; user-select: none; -webkit-user-drag: none; }
+html, body { height: 100%; overflow: hidden; background: transparent; font: 13px/1.35 "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--ink); cursor: default; }
+button { all: unset; box-sizing: border-box; cursor: default; }
+svg { fill: none; stroke: currentColor; stroke-width: 3.6; stroke-linecap: round; stroke-linejoin: round; display: block; }
+
+#bar { position: absolute; left: 50%; bottom: 64px; height: var(--tall); transform: translateX(-50%); display: flex; align-items: stretch; white-space: nowrap; }
+body.wide #bar { left: 12px; right: 12px; transform: none; justify-content: space-between; }
+.isle { display: flex; align-items: center; padding: 0 8px; }
+body.split #bar { gap: 14px; }
+#left:empty, #right:empty { display: none; }
+.clock b, .clock span, #start svg, #search svg, .pair svg { filter: drop-shadow(0 0 2px var(--shade)) drop-shadow(0 0 5px var(--shade)); }
+.tool { height: calc(var(--tall) - 16px); min-width: calc(var(--tall) - 16px); border-radius: 999px; display: grid; place-items: center; color: var(--ink); transition: background .18s, transform .35s var(--soft); }
+.tool:hover { background: var(--hover); }
+.tool:active { background: var(--press); transform: scale(.9); }
+.tool svg { width: calc(var(--tall) * .40); height: calc(var(--tall) * .40); }
+#start svg { width: calc(var(--tall) * .48); height: calc(var(--tall) * .48); stroke-width: 3.8; transition: transform .5s cubic-bezier(.3,1.9,.5,1); }
+#start:hover svg { transform: rotate(-9deg) scale(1.08); }
+.pair { display: flex; align-items: center; gap: 9px; padding: 0 13px; }
+.pair svg { width: calc(var(--tall) * .34); height: calc(var(--tall) * .34); }
+.clock { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; padding: 0 14px; line-height: 1.2; }
+.clock b { font-weight: 600; font-size: calc(var(--tall) * .245); font-variant-numeric: tabular-nums; }
+.clock span { font-size: calc(var(--tall) * .195); color: var(--ink2); }
+body.slim #search, body.slim #quick, body.slim .clock span { display: none; }
+.sep { width: 1px; height: 44%; background: var(--line); margin: 0 5px; flex: none; }
+
+#apps { padding: 0 4px; }
+.app { position: relative; height: 100%; flex: none; display: flex; align-items: center; justify-content: center; }
+.app .pic { position: absolute; left: 50%; bottom: calc((var(--tall) - var(--pic)) / 2 + 1px); width: var(--pic); height: var(--pic); margin-left: calc(var(--pic) / -2); transform-origin: 50% 100%; will-change: transform; }
+.app img { width: 100%; height: 100%; display: block; filter: drop-shadow(0 2px 4px rgba(0,0,0,.34)); transition: filter .15s; }
+.app .pic i { position: absolute; inset: 0; border-radius: 26%; display: grid; place-items: center; background: linear-gradient(150deg, #8a93ab, #545c75); color: #fff; font: 600 18px "Segoe UI"; }
+.app:active img { filter: drop-shadow(0 1px 2px rgba(0,0,0,.4)) brightness(.84); }
+.app .on { position: absolute; bottom: 3px; left: 50%; height: 3px; width: 4px; margin-left: -2px; border-radius: 3px; background: var(--mark); opacity: 0; transition: width .4s cubic-bezier(.3,1.6,.5,1), margin .4s cubic-bezier(.3,1.6,.5,1), opacity .25s; }
+.app.open .on { opacity: .62; }
+.app.many .on { width: 9px; margin-left: -4.5px; }
+.app.active .on { width: 18px; margin-left: -9px; opacity: 1; }
+.app.calls .on { opacity: 1; background: #ff9f43; width: 18px; margin-left: -9px; animation: call 1.2s ease-in-out infinite; }
+@keyframes call { 50% { opacity: .35; } }
+.app.drag { z-index: 3; }
+
+.pop { position: absolute; left: 0; top: 0; opacity: 0; pointer-events: none; transform-origin: 50% 100%; will-change: transform, opacity; }
+.pop.open { pointer-events: auto; }
+#tip { padding: 6px 13px; white-space: nowrap; font-weight: 500; }
+#tip.open { pointer-events: none; }
+#menu { padding: 7px; min-width: 212px; max-width: 320px; }
+#menu button, #menu h4 { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 12px; border-radius: 10px; }
+#menu h4 { font: 600 12px "Segoe UI Variable Text", "Segoe UI"; color: var(--ink2); padding-bottom: 4px; }
+#menu button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+#menu button:hover { background: var(--hover); }
+#menu button:active { background: var(--press); }
+#menu button.sure::after { content: ""; width: 7px; height: 7px; border-radius: 4px; background: var(--mark); }
+#menu hr { border: 0; height: 1px; background: var(--line); margin: 5px 10px; }
+
+#peek { display: flex; gap: 8px; padding: 10px; }
+.win { width: 208px; border-radius: 12px; padding: 6px 6px 7px; transition: background .15s; }
+.win:hover { background: var(--hover); }
+.win .name { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 2px 4px 5px; font-size: 12px; }
+.win .name span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.win .name button { width: 20px; height: 20px; border-radius: 10px; display: grid; place-items: center; opacity: 0; }
+.win:hover .name button { opacity: 1; }
+.win .name button:hover { background: #e5484d; color: #fff; }
+.win .name svg { width: 11px; height: 11px; stroke-width: 6; }
+.win .shot { height: 118px; border-radius: 8px; background: var(--hover); display: grid; place-items: center; color: var(--ink2); font-size: 12px; }
+
+#looks { width: 752px; padding: 16px 18px 15px; }
+#looks header { display: flex; align-items: center; margin-bottom: 11px; }
+#looks h3 { font: 600 17px "Segoe UI Variable Display", "Segoe UI"; flex: 1; }
+#looks header button { width: 28px; height: 28px; border-radius: 14px; display: grid; place-items: center; }
+#looks header button:hover { background: var(--hover); }
+#looks header svg { width: 14px; height: 14px; stroke-width: 5; }
+.cards { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.card { padding: 5px 5px 6px; border-radius: 14px; transition: background .15s, transform .45s cubic-bezier(.3,1.7,.5,1); text-align: center; font-size: 12px; font-weight: 500; }
+.card:hover { background: var(--hover); transform: translateY(-2px) scale(1.02); }
+.card:active { transform: scale(.96); }
+.card.sure { background: var(--press); box-shadow: 0 0 0 1.5px var(--mark); }
+.knobs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px 22px; margin-top: 14px; }
+.knob { display: grid; grid-template-columns: 1fr auto; align-items: center; font-size: 12px; row-gap: 1px; }
+.knob output { color: var(--ink2); font-variant-numeric: tabular-nums; }
+.knob .rail { grid-column: 1 / 3; height: 18px; position: relative; touch-action: none; }
+.knob .rail::before { content: ""; position: absolute; left: 0; right: 0; top: 7px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--mark) var(--v), var(--line) var(--v)); }
+.knob .rail i { position: absolute; top: 2px; left: var(--v); width: 14px; height: 14px; margin-left: -7px; border-radius: 7px; background: var(--mark); box-shadow: 0 1px 4px rgba(0,0,0,.35); transition: transform .3s cubic-bezier(.3,1.9,.5,1); }
+.knob .rail:hover i { transform: scale(1.18); }
+.row { display: flex; align-items: center; gap: 7px; margin-top: 11px; font-size: 12px; flex-wrap: wrap; }
+.row .dye { width: 22px; height: 22px; border-radius: 11px; box-shadow: inset 0 0 0 1px rgba(128,128,128,.45); transition: transform .35s cubic-bezier(.3,1.9,.5,1); }
+.row .dye:hover { transform: scale(1.18); }
+.row .dye.sure { box-shadow: 0 0 0 2px var(--mark); }
+.row > span { color: var(--ink2); margin-right: 3px; }
+.row .gap { flex: 1; }
+.chip { padding: 5px 12px; border-radius: 14px; background: var(--hover); font-weight: 500; }
+.chip:hover { background: var(--press); }
+.chip.sure { background: var(--mark); color: #fff; }
+body:not(.day) .chip.sure { color: #12141b; }

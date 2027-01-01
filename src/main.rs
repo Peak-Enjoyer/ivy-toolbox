@@ -4,7 +4,7 @@
 use ivy::config::{self, Config};
 use ivy::engine::{self, Shared};
 use ivy::modes::{self, MODES};
-use ivy::{adb, bright, dock, gear, glow, gpu, halo, heat, keyboard, presets, ram, remap, scroll, side, taskbar, touch};
+use ivy::{adb, bar, bright, dock, gear, glow, gpu, halo, heat, keyboard, presets, ram, remap, scroll, side, taskbar, touch};
 use ivy::strip::Strip;
 use ivy::sys::{self, News};
 use ivy::{audio, capture, frost, icon, media, mine, overlay, page, pictures};
@@ -76,6 +76,9 @@ struct App {
     wrong: Vec<String>,
     cool_said: String,
     room_said: Value,
+    /// what the page was told about the floating taskbar, and when it was looked at
+    bar_said: Value,
+    bar_at: Instant,
     cool_seen: usize,
     proxy: EventLoopProxy<Ev>,
     web: WebContext,
@@ -221,7 +224,7 @@ fn main() {
         _ => {}
     }));
 
-    let mut app = App { sh, strip, pc, halo: room, gear, gear_said: Value::Null, board, board_news, board_said: Value::Null, keys_said: String::new(), keys_at: Instant::now(), touch, touch_said: Value::Null, front: false, cap_error, mic_state, mic_said: Value::Null, mic_at: Instant::now(), grids, side_at: Instant::now(), pc_at: Instant::now(), dots_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), room_said: Value::Null, cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ticks: vec![], ready: false, said: String::new(), started: Instant::now() };
+    let mut app = App { sh, strip, pc, halo: room, gear, gear_said: Value::Null, board, board_news, board_said: Value::Null, keys_said: String::new(), keys_at: Instant::now(), touch, touch_said: Value::Null, front: false, cap_error, mic_state, mic_said: Value::Null, mic_at: Instant::now(), grids, side_at: Instant::now(), pc_at: Instant::now(), dots_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), room_said: Value::Null, bar_said: Value::Null, bar_at: Instant::now(), cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ticks: vec![], ready: false, said: String::new(), started: Instant::now() };
     ev.run(move |e, target, flow| {
         match e {
             Event::NewEvents(StartCause::Init) => {
@@ -235,6 +238,10 @@ fn main() {
                 scroll::start(bright::step);
                 taskbar::apply(&c.taskbar);
                 taskbar::start();
+                // A program of its own: it goes on if this one fails, and the reverse.
+                if bar::BarCfg::load().on {
+                    let _ = bar::start();
+                }
                 if keys {
                     std::thread::spawn(|| {
                         std::thread::sleep(Duration::from_millis(500));
@@ -272,6 +279,7 @@ fn main() {
                     app.sh.quit.store(true, Relaxed);
                     app.tray = None;
                     taskbar::stop();
+                    bar::stop();
                     app.touch.stop();
                     app.close();
                     app.halo.settle();
@@ -764,7 +772,7 @@ impl App {
         let mine = mine::summary(&c);
         // The window needs the names and little pictures, not all that each place keeps.
         let c = Config { mine: Default::default(), ..c };
-        let v = json!({ "presets_sync": presets::PRESETS, "halo": halo::about(), "room": self.room_state(), "gear": gear::about(), "macros": self.gear.macros.lock().unwrap().list(), "mouse": *self.gear.state.lock().unwrap(), "keyboard": keyboard::about(), "board": self.board_state(), "screens": bright::monitors(), "taskbar": taskbar::about(), "touch": self.touch_state(), "touch_about": touch::about(), "mine": mine, "cfg": c, "modes": modes::about(), "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
+        let v = json!({ "presets_sync": presets::PRESETS, "halo": halo::about(), "room": self.room_state(), "gear": gear::about(), "macros": self.gear.macros.lock().unwrap().list(), "mouse": *self.gear.state.lock().unwrap(), "keyboard": keyboard::about(), "board": self.board_state(), "screens": bright::monitors(), "taskbar": taskbar::about(), "bar": bar::about(), "touch": self.touch_state(), "touch_about": touch::about(), "mine": mine, "cfg": c, "modes": modes::about(), "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
             "theirs": sys::run_entry(sys::THEIRS).is_some(), "strip": self.strip_state(), "view": self.view, "library": frost::library(), "frames": frost::frames(),
             "presets": overlay::PRESETS.iter().map(|p| json!({ "id": p.0, "name": p.1, "items": overlay::preset(p.0) })).collect::<Vec<_>>(),
             "fonts": overlay::FONTS.iter().map(|f| json!([f.0, f.1])).collect::<Vec<_>>(), "cool": self.cool_state(),
@@ -876,6 +884,15 @@ impl App {
         let f = hex(&self.sh.preview.lock().unwrap());
         if !f.is_empty() {
             self.js("frame", &json!(f));
+        }
+        // The floating taskbar has a gallery of its own, so its settings can change over there.
+        if (self.view == "bar" || self.view == "home") && self.bar_at.elapsed() > Duration::from_secs(1) {
+            self.bar_at = Instant::now();
+            let b = bar::about();
+            if b != self.bar_said {
+                self.js("bar", &b);
+                self.bar_said = b;
+            }
         }
         // The picture of the PC: twenty times a second is plenty, and only if it changed.
         if self.sh.glow_view.load(Relaxed) && self.pc_at.elapsed() > Duration::from_millis(45) {
@@ -1576,6 +1593,16 @@ impl App {
                     sh.change(|c| c.taskbar = v);
                 }
             }
+            "bar" => {
+                let _ = bar::turn(m["v"].as_bool().unwrap_or(false));
+                self.bar_at = Instant::now();
+            }
+            "bar_look" => bar::change(|c| {
+                c.wear(&text("id"));
+            }),
+            "bar_set" => bar::change(|c| {
+                c.set(&text("at"), &m["v"]);
+            }),
             "taskbar_all" => taskbar::set_everywhere(m["v"].as_bool().unwrap_or(true)),
             // Which microphone, and how quiet a sound still counts. Whether it is listened to at
             // all is up to the preset.

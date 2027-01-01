@@ -66,6 +66,7 @@ const PATHS = {
   side: '<rect x="6.700" y="5.500" width="10.600" height="10" rx="1.300"/><path d="M4 7L1.500 5.500v10L4 14M20 7l2.500-1.500v10L20 14M9 19.500h6"/>', glow: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.800"/><path d="M12 10.200C11 7 13 5 15.500 5.600M13.600 12.900c3.300-.700 5 1.600 3.900 3.900M10.400 12.900C8.200 15.400 5.400 14.700 4.800 12.200"/>',
   halo: '<path d="M3 5h18M3 5v11M21 5v11"/><path d="M6 8.500v6M18 8.500v6M9 8h6" opacity=".55"/><path d="M8 20h8"/>', frost: '<path d="M12 2.500v19M3.800 7.200l16.400 9.600M20.200 7.200L3.800 16.800M9.500 4.500L12 7l2.500-2.500M9.500 19.500L12 17l2.500 2.500"/>',
   screen: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/>', volume: '<path d="M4 9.500h3.500L12 5.500v13l-4.500-4H4z"/><path d="M15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11"/>',
+  bar: '<rect x="2.500" y="3.500" width="19" height="17" rx="3"/><rect x="5.500" y="14" width="13" height="4" rx="2"/><path d="M8.300 16h.01M12 16h.01M15.700 16h.01M7 7.500c2-1.500 4 1 6-.5"/>',
   taskbar: '<rect x="2.500" y="4" width="19" height="15" rx="2"/><path d="M2.500 15h19M9.500 17h5M12 6.500v5M10 9.500l2 2 2-2"/>',
   touch: '<rect x="6.500" y="2.500" width="11" height="19" rx="2.500"/><path d="M10.500 5h3M10 18.500h4"/>',
   keyboard: '<rect x="2" y="6" width="20" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/>',
@@ -195,6 +196,7 @@ const APPS = {
   halo: { name: "IVY Halo", group: "Lights", icon: "halo", about: "The LED strip on the walls of your room", find: "room wall bluetooth", words: () => { if ((S.room || {}).link === "on" && !H().on) return [null, "Off"]; const w = haloWords(), left = (S.room || {}).left; return [w[0], w[1] + (left != null ? ` · off in ${left} min` : "")]; }, on: () => H().on, turn: v => { H().on = v; saveHalo(); }, level: () => H().look.bright, dim: v => { ownLook(l => l.bright = v); markLooks(); } },
   frost: { name: "IVY Frost", group: "Screens", icon: "frost", about: "Loops, pictures and live numbers on your water cooler", find: "cooler pump water picture video gif", words: () => coolWords(), on: () => F().on, turn: v => { F().on = v; frostSave(); }, level: () => F().brightness, dim: v => { F().brightness = v; frostSave(); }, least: 5 },
   screen: { name: "IVY Bright", group: "Screens", icon: "screen", about: "One brightness for all your monitors", find: "monitor brightness dim dark", words: () => [true, (S.screens || []).length + ((S.screens || []).length === 1 ? " monitor" : " monitors")] },
+  bar: { name: "Floating Taskbar", group: "Screens", icon: "bar", about: "A taskbar of liquid glass that hangs above your desktop, with live window previews", find: "task bar dock glass acrylic liquid blur transparent see-through pill icons float mac start", words: () => { const b = S.bar || {}; return !b.there ? [null, "Not installed"] : b.runs ? [true, ((b.presets || []).find(p => p.id === b.cfg.preset) || { name: "On" }).name] : b.cfg.on ? [false, "Not running"] : [null, "Off"]; }, on: () => S.bar.cfg.on, turn: v => { S.bar.cfg.on = v; S.bar.runs = v; send("bar", { v }); } },
   taskbar: { name: "Taskbar Fix", group: "Screens", icon: "taskbar", about: "A hidden taskbar opens sooner, smoothly and without a jump, on every monitor", find: "task bar auto hide start menu pixels edge bottom distance smooth animation glide slide fade out all monitors displays", words: () => !S.cfg.taskbar.on ? [null, "Off"] : !(S.taskbar || {}).hides ? [null, "Windows does not hide the taskbar"] : [true, `Opens ${S.cfg.taskbar.reach} pixels from the bottom`], on: () => S.cfg.taskbar.on, turn: v => { S.cfg.taskbar.on = v; send("taskbar", { v: S.cfg.taskbar }); } },
   volume: { name: "IVY Volume", group: "Sound and devices", icon: "volume", about: "Scroll at the bottom of any monitor for the volume", find: "sound louder mute scroll", words: () => S.cfg.volume.on ? [true, "Scrolling is on"] : [null, "Off"], on: () => S.cfg.volume.on, turn: v => { S.cfg.volume.on = v; send("volume", { v: S.cfg.volume }); } },
   mouse: { name: "IVY Mouse", group: "Sound and devices", icon: "mouse", about: "Your mouse: buttons, DPI, macros and light", find: "gear dpi macro button polling", words: () => mouseWords() },
@@ -246,7 +248,7 @@ let view = "home", lightTab = null; const past = [];
 const LARGE = ["light", "side", "glow", "halo", "mouse", "keyboard", "touch", "frost"]; // pages with a panel on the right
 const PAGES = {
   home: () => drawHome(true), light: () => { drawTabs(); drawGrid(); drawSide(); place(); drawTop(); }, side: () => { drawGrid(); drawSide(); }, frost: () => { drawShelves(); drawItems(); drawKnobs(); }, glow: () => drawGlowPage(), halo: () => drawHalo(),
-  screen: () => drawScreen(), volume: () => drawVolume(), taskbar: () => drawTaskbar(), mouse: () => { if (!mRec) drawMouse(); }, keyboard: () => { if (!mRec) drawKeyboard(); }, touch: () => drawTouch(), sync: () => drawSync(), themes: () => drawThemes(), settings: () => drawSettings(),
+  screen: () => drawScreen(), volume: () => drawVolume(), taskbar: () => drawTaskbar(), bar: () => drawBar(), mouse: () => { if (!mRec) drawMouse(); }, keyboard: () => { if (!mRec) drawKeyboard(); }, touch: () => drawTouch(), sync: () => drawSync(), themes: () => drawThemes(), settings: () => drawSettings(),
 };
 function go(v, back) {
   if (!PAGES[v] || S && !there(v)) v = "home";
@@ -342,6 +344,29 @@ function drawVolume() {
       flip("Ctrl + scroll mutes", c.ctrl_mute, v => { c.ctrl_mute = v; save(); }, "Hold Ctrl and scroll down to mute, up to unmute."))));
 }
 
+/* ---- Floating Taskbar */
+const GLASS_DYES = ["#ffffff", "#101218", "#4a3596", "#2f7fb8", "#15b58a", "#3d8f4f", "#ffb547", "#ff7a59", "#ff6fa8", "#b04ad8"];
+function drawBar() {
+  const b = S.bar, page = $("#pbar"); if (document.activeElement && document.activeElement.matches("#pbar input[type=range]")) return;
+  if (!b || !b.there) return page.replaceChildren(el("div", { className: "tool" }, el("section", { className: "box" }, el("p", { className: "hint", style: "margin-top:0" }, 'The file "IVY Bar.exe" is missing next to IVY Toolbox. It is part of the download.'))));
+  const c = b.cfg, g = c.glass, s = c.shape, set = (at, v) => { const [, o, k] = at.split("/"); k ? c[o][k] = v : c[o] = v; send("bar_set", { at, v }); }, now = (at, v) => { set(at, v); drawBar(); };
+  const knob = (label, lo, hi, v, show, on) => { const k = slider(label, lo, hi, v, show, on); k.querySelector("input").addEventListener("change", e => e.target.blur()); return k; }, pc = v => Math.round(v) + " %";
+  const choice = (words, sure, act) => { const e = button(words, act, "btn" + (sure ? " main" : "")); e.setAttribute("aria-pressed", sure); return e; };
+  page.replaceChildren(el("div", { className: "tool wide" },
+    el("section", { className: "box" }, el("h2", {}, "Looks"), el("div", { className: "glooks" }, ...b.presets.map(p => el("button", { className: p.id === c.preset ? "on" : "", title: p.about, "aria-pressed": p.id === c.preset, onclick: () => { c.preset = p.id; c.glass = { ...p.glass }; c.shape = { ...p.shape }; send("bar_look", { id: p.id }); drawBar(); drawHead(); } }, glassSample(p), p.name)))),
+    el("section", { className: "box" }, el("h2", {}, "The glass"),
+      knob("See-through", 0, 100, 100 - g.solid, pc, v => set("/glass/solid", 100 - v)), knob("Blur", 0, 100, g.blur, pc, v => set("/glass/blur", v)), knob("Bent edge", 0, 100, g.bend, pc, v => set("/glass/bend", v)), knob("Rainbow in the edge", 0, 100, g.prism, pc, v => set("/glass/prism", v)), knob("Light on the rim", 0, 100, g.rim, pc, v => set("/glass/rim", v)), knob("Colors behind it", 0, 200, g.vivid, pc, v => set("/glass/vivid", v)),
+      el("div", { className: "gdyes" }, el("span", {}, "Color"), ...GLASS_DYES.map(d => { const e = el("button", { className: g.tint === d ? "on" : "", "aria-label": "Color " + d, onclick: () => { set("/glass/tint", d); now("/glass/tint2", d); } }); e.style.background = d; return e; }))),
+    el("section", { className: "box" }, el("h2", {}, "The bar"),
+      knob("Height", 40, 88, s.tall, v => Math.round(v) + " pixels", v => set("/shape/tall", v)), knob("Roundness", 0, 100, s.round, pc, v => set("/shape/round", v)), knob("Icons grow under the pointer", 0, 100, s.grow, pc, v => set("/shape/grow", v)),
+      flip("Three drops", s.split, v => now("/shape/split", v), "Start, programs and clock are separate pieces that flow into each other."), flip("From side to side", s.wide, v => now("/shape/wide", v), "As long as the monitor."), flip("Only the icons", s.slim, v => now("/shape/slim", v), "Without search, volume and date.")),
+    el("section", { className: "box" }, el("h2", {}, "When it shows"),
+      el("div", { className: "row" }, choice("Until a window covers it", c.hide === "overlap", () => now("/hide", "overlap")), choice("Only at the edge", c.hide === "always", () => now("/hide", "always")), choice("Always", c.hide === "never", () => now("/hide", "never"))),
+      el("p", { className: "hint" }, "Hidden, it comes back when the pointer reaches the bottom of the monitor. It stays away from full-screen games and videos."),
+      flip("On every monitor", c.everywhere, v => now("/everywhere", v)), flip("Show in screenshots", c.shots, v => now("/shots", v), "Real glass has to leave itself out of every picture of the screen. With this on, it uses the simpler acrylic of Windows and can be photographed.")),
+    el("section", { className: "box" }, el("h2", {}, "Good to know"), el("p", { className: "hint", style: "margin-top:0" }, "Right-click the bar for its menu and a right-click on a program for its windows. Drag pinned programs to sort them, turn the wheel over the bar for the volume, press the wheel on a program to open another window of it. The Windows taskbar stays as it is; the bar hangs above it."))));
+}
+
 /* ---- Taskbar Fix */
 function drawTaskbar() {
   const c = S.cfg.taskbar, t = S.taskbar || {}, save = () => { send("taskbar", { v: c }); drawHead(); };
@@ -374,7 +399,7 @@ function nowOn() {
 const fade = l => l.length > 1 ? `linear-gradient(135deg,${l.join(",")})` : l[0] || "linear-gradient(135deg,#ff2d6f,#ffc400,#00e0a0,#3a7bff)";
 const SEES = {
   light: () => [el("canvas", { id: "homeglow" }), el("span", { className: "mon" })], side: () => [el("span", { id: "homedesk" })], glow: () => [el("canvas", { id: "homepc" })], halo: () => [el("i", { className: "led", id: "homehalo" })],
-  frost: () => [el("span", { className: "pump" }, el("img", { id: "homecool", alt: "" }))], screen: () => [el("span", { className: "big", id: "homelevel" })], volume: () => [icon("volume")], taskbar: () => [icon("taskbar")], mouse: () => { const s = el("span", { style: "display:contents" }); s.innerHTML = mousePic(null); return [s]; }, keyboard: () => { setTimeout(drawBoardGlow); return [el("canvas", { id: "homekeys", width: 480, height: 150 })]; },
+  frost: () => [el("span", { className: "pump" }, el("img", { id: "homecool", alt: "" }))], screen: () => [el("span", { className: "big", id: "homelevel" })], volume: () => [icon("volume")], taskbar: () => [icon("taskbar")], bar: () => [icon("bar")], mouse: () => { const s = el("span", { style: "display:contents" }); s.innerHTML = mousePic(null); return [s]; }, keyboard: () => { setTimeout(drawBoardGlow); return [el("canvas", { id: "homekeys", width: 480, height: 150 })]; },
   touch: () => { const s = el("span", { className: "phonepic", id: "homephone" }); s.innerHTML = PHONEPIC; return [s]; },
 };
 function drawTiles() {
@@ -1978,6 +2003,7 @@ window.ivy = {
   board(b) { if (!S) return; const was = S.board || {}; S.board = b; dots(); if (view !== "keyboard" || mRec) return; if (was.found !== b.found) drawKeyboard(); else drawKeyboardState(); },
   picked([what, path]) { if (what === "wrong") return alert("This is not a profile or a macro file of IVY Mouse or IVY Keyboard, nor a profile of the original program."); const f = mPick; mPick = null; if (f) f(path); },
   room(r) { if (!S) return; const was = S.room || {}; S.room = r; if (view === "home") haloLamp($("#homehalo")); if (was.link !== r.link || was.left !== r.left) dots(); drawHaloState(); if (view === "halo" && was.key_ok !== r.key_ok) drawHaloSide(); },
+  bar(b) { if (!S) return; S.bar = b; dots(); if (view === "bar") { drawHead(); drawBar(); } },
   screen(o) { if (!S) return; S.cfg.screen.level = o.level; S.screens = o.screens; if (view === "screen") drawScreen(); dots(); },
   pc(s) { pcf = bytes(s); if (!S) return; if (view === "glow") drawPc(); else if (view === "home") drawHomePc(); },
   cool(b) { const e = view === "home" ? $("#homecool") : $("#coolpic"); if (e) e.src = "data:image/jpeg;base64," + b; },

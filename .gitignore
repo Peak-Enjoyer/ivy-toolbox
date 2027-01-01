@@ -51,3 +51,6 @@ app/data/pictures/
 
 # IVY Touch: scrcpy (fetched from its makers) and which phone is paired
 app/data/touch/
+
+# The floating taskbar: which programs are pinned, and its browser cache
+app/data/bar/
