@@ -40,5 +40,6 @@ pub mod scroll;
 pub mod side;
 pub mod strip;
 pub mod sys;
+pub mod taskbar;
 pub mod touch;
 pub mod video;

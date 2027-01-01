@@ -1,6 +1,6 @@
 # IVY Toolbox
 
-Windows program (Rust) with nine apps: IVY Light, Side Monitors, IVY Frost, IVY Glow, IVY Halo, IVY Bright, IVY Volume, IVY Gear (IVY Mouse and IVY Keyboard) and IVY Touch (the phone). `TECHNICAL.md` has the technical notes, `README.md` is the front page on GitHub, `README.txt` the full guide.
+Windows program (Rust) with ten apps: IVY Light, Side Monitors, IVY Frost, IVY Glow, IVY Halo, IVY Bright, Taskbar Fix, IVY Volume, IVY Gear (IVY Mouse and IVY Keyboard) and IVY Touch (the phone). `TECHNICAL.md` has the technical notes, `README.md` is the front page on GitHub, `README.txt` the full guide.
 
 ## Backup rules (set by the user, always follow them)
 

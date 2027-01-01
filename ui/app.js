@@ -66,6 +66,7 @@ const PATHS = {
   side: '<rect x="6.700" y="5.500" width="10.600" height="10" rx="1.300"/><path d="M4 7L1.500 5.500v10L4 14M20 7l2.500-1.500v10L20 14M9 19.500h6"/>', glow: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.800"/><path d="M12 10.200C11 7 13 5 15.500 5.600M13.600 12.900c3.300-.700 5 1.600 3.900 3.900M10.400 12.900C8.200 15.400 5.400 14.700 4.800 12.200"/>',
   halo: '<path d="M3 5h18M3 5v11M21 5v11"/><path d="M6 8.500v6M18 8.500v6M9 8h6" opacity=".55"/><path d="M8 20h8"/>', frost: '<path d="M12 2.500v19M3.800 7.200l16.400 9.600M20.200 7.200L3.800 16.800M9.500 4.500L12 7l2.500-2.500M9.500 19.500L12 17l2.500 2.500"/>',
   screen: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.900 4.900l1.400 1.400M17.700 17.700l1.400 1.400M4.900 19.100l1.400-1.400M17.700 6.300l1.400-1.400"/>', volume: '<path d="M4 9.500h3.500L12 5.500v13l-4.500-4H4z"/><path d="M15.500 9a4 4 0 0 1 0 6M18 6.500a7.500 7.500 0 0 1 0 11"/>',
+  taskbar: '<rect x="2.500" y="4" width="19" height="15" rx="2"/><path d="M2.500 15h19M9.500 17h5M12 6.500v5M10 9.500l2 2 2-2"/>',
   touch: '<rect x="6.500" y="2.500" width="11" height="19" rx="2.500"/><path d="M10.500 5h3M10 18.500h4"/>',
   keyboard: '<rect x="2" y="6" width="20" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/>',
   mouse: '<rect x="6.500" y="2.500" width="11" height="19" rx="5.500"/><path d="M12 6.500v3.500M6.500 11.500h11" />', sync: '<path d="M12 3l9 4.800-9 4.800-9-4.800z"/><path d="M3 12.300l9 4.700 9-4.700M3 16.500l9 4.700 9-4.700"/>',
@@ -170,6 +171,7 @@ const APPS = {
   halo: { name: "IVY Halo", group: "Lights", icon: "halo", about: "The LED strip on the walls of your room", find: "room wall bluetooth", words: () => { if ((S.room || {}).link === "on" && !H().on) return [null, "Off"]; const w = haloWords(), left = (S.room || {}).left; return [w[0], w[1] + (left != null ? ` · off in ${left} min` : "")]; }, on: () => H().on, turn: v => { H().on = v; saveHalo(); }, level: () => H().look.bright, dim: v => { ownLook(l => l.bright = v); markLooks(); } },
   frost: { name: "IVY Frost", group: "Screens", icon: "frost", about: "Loops, pictures and live numbers on your water cooler", find: "cooler pump water picture video gif", words: () => coolWords(), on: () => F().on, turn: v => { F().on = v; frostSave(); }, level: () => F().brightness, dim: v => { F().brightness = v; frostSave(); }, least: 5 },
   screen: { name: "IVY Bright", group: "Screens", icon: "screen", about: "One brightness for all your monitors", find: "monitor brightness dim dark", words: () => [true, (S.screens || []).length + ((S.screens || []).length === 1 ? " monitor" : " monitors")] },
+  taskbar: { name: "Taskbar Fix", group: "Screens", icon: "taskbar", about: "A hidden taskbar opens sooner and without a jump", find: "task bar auto hide start menu pixels edge bottom distance", words: () => !S.cfg.taskbar.on ? [null, "Off"] : !(S.taskbar || {}).hides ? [null, "Windows does not hide the taskbar"] : [true, `Opens ${S.cfg.taskbar.reach} pixels from the bottom`], on: () => S.cfg.taskbar.on, turn: v => { S.cfg.taskbar.on = v; send("taskbar", { v: S.cfg.taskbar }); } },
   volume: { name: "IVY Volume", group: "Sound and devices", icon: "volume", about: "Scroll at the bottom of any monitor for the volume", find: "sound louder mute scroll", words: () => S.cfg.volume.on ? [true, "Scrolling is on"] : [null, "Off"], on: () => S.cfg.volume.on, turn: v => { S.cfg.volume.on = v; send("volume", { v: S.cfg.volume }); } },
   mouse: { name: "IVY Mouse", group: "Sound and devices", icon: "mouse", about: "Your mouse: buttons, DPI, macros and light", find: "gear dpi macro button polling", words: () => mouseWords() },
   keyboard: { name: "IVY Keyboard", group: "Sound and devices", icon: "keyboard", about: "Your keyboard: light for every key, other keys, layers and game mode", find: "gear remap layer macro rgb key game mode wasd", words: () => keyboardWords(), on: () => K().on && KL().on, turn: v => { if (v) K().on = true; KL().on = v; saveKeys(); },
@@ -220,7 +222,7 @@ let view = "home", lightTab = null; const past = [];
 const LARGE = ["light", "side", "glow", "halo", "mouse", "keyboard", "touch", "frost"]; // pages with a panel on the right
 const PAGES = {
   home: () => drawHome(true), light: () => { drawTabs(); drawGrid(); drawSide(); place(); drawTop(); }, side: () => { drawGrid(); drawSide(); }, frost: () => { drawShelves(); drawItems(); drawKnobs(); }, glow: () => drawGlowPage(), halo: () => drawHalo(),
-  screen: () => drawScreen(), volume: () => drawVolume(), mouse: () => { if (!mRec) drawMouse(); }, keyboard: () => { if (!mRec) drawKeyboard(); }, touch: () => drawTouch(), sync: () => drawSync(), themes: () => drawThemes(), settings: () => drawSettings(),
+  screen: () => drawScreen(), volume: () => drawVolume(), taskbar: () => drawTaskbar(), mouse: () => { if (!mRec) drawMouse(); }, keyboard: () => { if (!mRec) drawKeyboard(); }, touch: () => drawTouch(), sync: () => drawSync(), themes: () => drawThemes(), settings: () => drawSettings(),
 };
 function go(v, back) {
   if (!PAGES[v] || S && !there(v)) v = "home";
@@ -316,6 +318,22 @@ function drawVolume() {
       flip("Ctrl + scroll mutes", c.ctrl_mute, v => { c.ctrl_mute = v; save(); }, "Hold Ctrl and scroll down to mute, up to unmute."))));
 }
 
+/* ---- Taskbar Fix */
+function drawTaskbar() {
+  const c = S.cfg.taskbar, t = S.taskbar || {}, save = () => { send("taskbar", { v: c }); drawHead(); };
+  // While the slider is being dragged, the page is not rebuilt under the pointer.
+  if (document.activeElement && document.activeElement.matches("#ptaskbar input[type=range]")) return;
+  const far = slider("Distance from the bottom", t.least || 2, t.most || 150, c.reach, v => v + " pixels", v => { c.reach = v; save(); });
+  far.querySelector("input").addEventListener("change", e => e.target.blur());
+  $("#ptaskbar").replaceChildren(el("div", { className: "tool" },
+    t.hides ? "" : el("section", { className: "box" }, el("p", { className: "hint", style: "margin-top:0" }, 'Windows is not set to hide the taskbar, so there is nothing to do here. Right-click the taskbar, open Taskbar settings, then Taskbar behaviors, and switch on "Automatically hide the taskbar".')),
+    el("section", { className: "box" }, el("h2", {}, "When it opens"), far,
+      el("p", { className: "hint" }, "The taskbar opens when the pointer comes this close to the bottom of the main monitor. Higher opens it sooner. Every change counts at once, so you can try it while you set it.")),
+    el("section", { className: "box" }, el("h2", {}, "How it opens"),
+      flip("Without the jump", c.steady, v => { c.steady = v; save(); }, "When the monitor below has another scaling, Windows first shows the taskbar in the wrong size. This shows it only once it is right."),
+      el("p", { className: "hint" }, "It stays closed over full-screen games and videos."))));
+}
+
 /* ---- home */
 // What is on right now, in words and colors.
 function nowOn() {
@@ -326,7 +344,7 @@ function nowOn() {
 const fade = l => l.length > 1 ? `linear-gradient(135deg,${l.join(",")})` : l[0] || "linear-gradient(135deg,#ff2d6f,#ffc400,#00e0a0,#3a7bff)";
 const SEES = {
   light: () => [el("canvas", { id: "homeglow" }), el("span", { className: "mon" })], side: () => [el("span", { id: "homedesk" })], glow: () => [el("canvas", { id: "homepc" })], halo: () => [el("i", { className: "led", id: "homehalo" })],
-  frost: () => [el("span", { className: "pump" }, el("img", { id: "homecool", alt: "" }))], screen: () => [el("span", { className: "big", id: "homelevel" })], volume: () => [icon("volume")], mouse: () => { const s = el("span", { style: "display:contents" }); s.innerHTML = mousePic(null); return [s]; }, keyboard: () => { setTimeout(drawBoardGlow); return [el("canvas", { id: "homekeys", width: 480, height: 150 })]; },
+  frost: () => [el("span", { className: "pump" }, el("img", { id: "homecool", alt: "" }))], screen: () => [el("span", { className: "big", id: "homelevel" })], volume: () => [icon("volume")], taskbar: () => [icon("taskbar")], mouse: () => { const s = el("span", { style: "display:contents" }); s.innerHTML = mousePic(null); return [s]; }, keyboard: () => { setTimeout(drawBoardGlow); return [el("canvas", { id: "homekeys", width: 480, height: 150 })]; },
   touch: () => { const s = el("span", { className: "phonepic", id: "homephone" }); s.innerHTML = PHONEPIC; return [s]; },
 };
 function drawTiles() {

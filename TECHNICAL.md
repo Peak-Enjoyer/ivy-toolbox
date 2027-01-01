@@ -357,3 +357,22 @@ Packets go out in 64-byte HID reports (report id 0). The checksum is the sum of 
 Commands: `82` read info, `85` built-in animation (kind 2 = moving, 3 = sound; number 0 to 6),
 `87` brightness, `8A` speed (0 = fastest), `8B` sound sensitivity, `93 00` stop the controller from typing its web address.
 Lamp 1 is at the bottom right, lamp 71 at the bottom left. All 71 zones at 60 pictures per second work.
+
+## Taskbar Fix
+
+- `src/taskbar.rs`: one thread looks where the pointer is, every 5 ms in the lower 60 % of the main monitor, otherwise
+  every 10 ms. `step` decides (no Windows in it, so it is tested), `Bar` does. Nothing is changed in the settings of Windows.
+- Opening and closing: message `0x05D1` to `Shell_TrayWnd`, 1 with the monitor or 0. Microsoft does not document it;
+  it is what Explorer uses itself. If the taskbar does not listen, the module leaves it alone for 5 seconds.
+- The jump: a hidden taskbar lies 2 pixels inside its monitor and 46 on the one below, so Windows counts it to that
+  one and gives it its scaling (here 125 % instead of 100 %). Coming up it gets the right scaling back, and the icons
+  slide to their new places for about 600 ms. That time does not depend on "Animations in the taskbar", and Explorer does
+  not let the hidden taskbar be parked elsewhere (it is back within 7 ms).
+- So it opens unseen (layered, alpha 0, clicks go through) as soon as the pointer is near or the Windows key goes down,
+  and gets its alpha back after `SETTLE`. Without a difference in scaling nothing is hidden and it opens at once.
+- While it waits unseen, Windows holds it for open: a program that blinks for attention does not bring it up then.
+- A program ended by force in just that moment leaves the taskbar unseen. `start` repairs that, `stop` prevents it.
+- While something is full screen on its monitor, Windows takes the taskbar out of the front, even when another window
+  covers that. `Do::Open` brings it to the front and puts it back after.
+- Tests on the real taskbar take the pointer and cover the main monitor for some seconds:
+  `cargo test --lib -- --ignored --nocapture --test-threads 1 taskbar::tests::real_`.

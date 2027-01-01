@@ -8,7 +8,7 @@ WHAT IT IS
 ----------
 
 One program for the lights, screens and mouse of the PC and for your phone,
-with nine apps in it:
+with ten apps in it:
 
   IVY Light       light modes for the LED strip behind the main monitor
   Side Monitors   the other monitors glow in the colors of the main one
@@ -20,6 +20,8 @@ with nine apps in it:
                   place of the phone app HappyLighting
   IVY Bright      one brightness for all monitors, in place of a brightness
                   app such as Brightness Control
+  Taskbar Fix     a taskbar that hides by itself opens sooner, and without
+                  the jump Windows makes when it comes up
   IVY Volume      the mouse wheel at the bottom of any monitor turns the
                   volume, in place of Volume Scroller
   IVY Gear        your mouse (IVY Mouse): buttons, DPI, macros, profiles and
@@ -326,6 +328,16 @@ HOW TO USE IT
   unmute. While you play a game that hides the pointer, hold Alt and
   scroll. It cannot work while a program that runs as administrator is in
   front: Windows keeps the wheel from other programs then.
+
+  Taskbar Fix: for a taskbar that hides by itself (Windows settings,
+  Personalization, Taskbar, Taskbar behaviors). It opens as soon as the
+  pointer is 10 pixels from the bottom of the main monitor, so you no longer
+  slip onto the monitor below. The slider sets the distance, from 2 to 150.
+  "Without the jump" is for a monitor below with another scaling: Windows
+  then first shows the taskbar in the wrong size and moves all icons. With
+  the switch on it is shown only when it is ready. It stays closed over
+  full-screen games and videos. If the taskbar should ever stay away after
+  the program was ended by force, start IVY Toolbox again.
 
   IVY Glow: click a part in the picture to change just that one. If a color
   looks wrong, change "Color order" at the bottom. For the memory lights,

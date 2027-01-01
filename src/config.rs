@@ -119,6 +119,8 @@ pub struct Config {
     /// IVY Bright: the brightness of the monitors themselves
     pub screen: crate::bright::ScreenCfg,
     pub volume: crate::scroll::VolumeCfg,
+    /// Taskbar Fix: a hidden taskbar opens sooner and without a jump
+    pub taskbar: crate::taskbar::TaskbarCfg,
     /// IVY Touch: the phone in a window. Which phone it is stands elsewhere, see touch.rs
     pub touch: crate::touch::TouchCfg,
     /// personal sync presets
@@ -163,6 +165,7 @@ impl Default for Config {
             sync: Default::default(),
             screen: Default::default(),
             volume: Default::default(),
+            taskbar: Default::default(),
             touch: Default::default(),
             mine: Default::default(),
             ui: Default::default(),
@@ -266,6 +269,7 @@ impl Config {
         self.gear.tidy();
         self.keyboard.tidy();
         self.touch.tidy();
+        self.taskbar.tidy();
         self.screen.level = self.screen.level.min(100);
         self.mine.tidy();
         // Settings a preset may no longer bring along.

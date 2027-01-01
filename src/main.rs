@@ -4,7 +4,7 @@
 use ivy::config::{self, Config};
 use ivy::engine::{self, Shared};
 use ivy::modes::{self, MODES};
-use ivy::{adb, bright, dock, gear, glow, gpu, halo, heat, keyboard, presets, ram, remap, scroll, side, touch};
+use ivy::{adb, bright, dock, gear, glow, gpu, halo, heat, keyboard, presets, ram, remap, scroll, side, taskbar, touch};
 use ivy::strip::Strip;
 use ivy::sys::{self, News};
 use ivy::{audio, capture, frost, icon, media, mine, overlay, page};
@@ -183,6 +183,7 @@ fn main() {
                 News::Ending => {
                     let _ = sh.cfg.lock().unwrap().save();
                     sh.quit.store(true, Relaxed);
+                    taskbar::stop();
                     // The keyboard first: it is quick, and stays behind with its light.
                     sh.board.stop();
                     room.settle();
@@ -225,6 +226,8 @@ fn main() {
                     let _ = p.send_event(Ev::Bright(v));
                 });
                 scroll::start(bright::step);
+                taskbar::apply(&c.taskbar);
+                taskbar::start();
                 if keys {
                     std::thread::spawn(|| {
                         std::thread::sleep(Duration::from_millis(500));
@@ -260,6 +263,7 @@ fn main() {
                     let _ = app.sh.cfg.lock().unwrap().save();
                     app.sh.quit.store(true, Relaxed);
                     app.tray = None;
+                    taskbar::stop();
                     app.touch.stop();
                     app.close();
                     app.halo.settle();
@@ -751,7 +755,7 @@ impl App {
         let mine = mine::summary(&c);
         // The window needs the names and little pictures, not all that each place keeps.
         let c = Config { mine: Default::default(), ..c };
-        let v = json!({ "presets_sync": presets::PRESETS, "halo": halo::about(), "room": self.room_state(), "gear": gear::about(), "macros": self.gear.macros.lock().unwrap().list(), "mouse": *self.gear.state.lock().unwrap(), "keyboard": keyboard::about(), "board": self.board_state(), "screens": bright::monitors(), "touch": self.touch_state(), "touch_about": touch::about(), "mine": mine, "cfg": c, "modes": modes::about(), "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
+        let v = json!({ "presets_sync": presets::PRESETS, "halo": halo::about(), "room": self.room_state(), "gear": gear::about(), "macros": self.gear.macros.lock().unwrap().list(), "mouse": *self.gear.state.lock().unwrap(), "keyboard": keyboard::about(), "board": self.board_state(), "screens": bright::monitors(), "taskbar": taskbar::about(), "touch": self.touch_state(), "touch_about": touch::about(), "mine": mine, "cfg": c, "modes": modes::about(), "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
             "theirs": sys::run_entry(sys::THEIRS).is_some(), "strip": self.strip_state(), "view": self.view, "library": frost::library(), "frames": frost::frames(),
             "presets": overlay::PRESETS.iter().map(|p| json!({ "id": p.0, "name": p.1, "items": overlay::preset(p.0) })).collect::<Vec<_>>(),
             "fonts": overlay::FONTS.iter().map(|f| json!([f.0, f.1])).collect::<Vec<_>>(), "cool": self.cool_state(),
@@ -1521,6 +1525,13 @@ impl App {
                     if was != on {
                         self.make_tray();
                     }
+                }
+            }
+            "taskbar" => {
+                if let Ok(mut v) = serde_json::from_value::<taskbar::TaskbarCfg>(m["v"].clone()) {
+                    v.tidy();
+                    taskbar::apply(&v);
+                    sh.change(|c| c.taskbar = v);
                 }
             }
             "again" => sh.again.store(true, Relaxed),
