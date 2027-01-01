@@ -11,8 +11,12 @@ use crate::engine::Shared;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+/// Changes to the bar come from its own program, from the page here and from the presets. One at a
+/// time, or a step of a slider would be lost in between.
+static ONE: Mutex<()> = Mutex::new(());
 
 /// Leave this part as it is
 pub const NOT: &str = "-";
@@ -137,6 +141,13 @@ fn with(choice: &Choice, base: Outfit) -> Outfit {
     o
 }
 
+/// The look a place begins with when it has none: what is seen otherwise. It is only kept in the
+/// place once something about it is changed.
+fn own_bar() -> (BarLook, StartLook) {
+    let c = bar::BarCfg::load();
+    (BarLook { glass: c.glass, round: c.shape.round, split: c.shape.split }, StartLook { style: c.start.style, fill: c.start.fill })
+}
+
 /// What is to be worn now. Empty: one's own look.
 pub fn wanted(c: &Config) -> Outfit {
     // The ambience shortcut shows the screen, as Screen Ambience does, and that has no look.
@@ -208,6 +219,10 @@ pub fn reset(sh: &Shared, id: &str) {
     sh.change(|c| {
         if let Some(k) = choice(c, id) {
             *k = Choice::default();
+            // Said, not only left empty: an empty one gets a look when it is used next.
+            if id.starts_with("mine:") {
+                (k.theme, k.bar, k.start) = ("-".into(), "-".into(), "-".into());
+            }
         }
         c.sync.looks.retain(|_, k| *k != Choice::default());
     });
@@ -217,6 +232,12 @@ pub fn reset(sh: &Shared, id: &str) {
 /// the user says what it is for. False: nothing is worn, so it is simply the own one.
 pub fn try_theme(sh: &Shared, theme: &str) -> bool {
     let mut tried = false;
+    // A personal place takes it as it takes every change of a light.
+    let id = wanted(&sh.cfg.lock().unwrap()).id;
+    if id.starts_with("mine:") {
+        choose(sh, &id, "theme", theme);
+        return true;
+    }
     sh.look(|u| {
         if u.worn.is_empty() {
             return;
@@ -224,6 +245,100 @@ pub fn try_theme(sh: &Shared, theme: &str) -> bool {
         (u.worn, u.tried, tried) = (theme.into(), true, true);
     });
     tried
+}
+
+/// Something about the bar or its Start menu was changed, there or on its page here. While a
+/// personal place is on, the place keeps it. True: it did.
+pub fn take_in(sh: &Shared) -> bool {
+    let _one = ONE.lock().unwrap();
+    take(sh)
+}
+
+fn take(sh: &Shared) -> bool {
+    match bar::BarCfg::load().worn.filter(|w| w.changed && w.takes) {
+        Some(w) => take_worn(sh, w),
+        None => false,
+    }
+}
+
+/// It goes into the place it was changed for, even when another one was put on right after.
+fn take_worn(sh: &Shared, w: Worn) -> bool {
+    let Some(i) = w.id.strip_prefix("mine:").and_then(|i| i.parse::<usize>().ok()) else { return false };
+    let (own_b, own_s) = own_bar();
+    let had = {
+        let c = sh.cfg.lock().unwrap();
+        // It may have been deleted meanwhile.
+        let Some(p) = c.mine.places.get(i).filter(|p| p.look.is_some()) else { return false };
+        with(&p.dress, Outfit::default())
+    };
+    let bar = w.bar.filter(|b| *b != had.bar.unwrap_or(own_b));
+    let start = w.start.filter(|s| *s != had.start.unwrap_or(own_s));
+    if bar.is_none() && start.is_none() {
+        return false;
+    }
+    sh.change(|c| {
+        let k = &mut c.mine.places[i].dress;
+        if let Some(b) = bar.clone() {
+            (k.bar, k.glass) = (HAND.into(), Some(b));
+        }
+        if let Some(s) = start.clone() {
+            (k.start, k.begin) = (HAND.into(), Some(s));
+        }
+        k.tidy();
+    });
+    true
+}
+
+/// Something about the bar is changed by hand on its page here.
+pub fn by_hand(sh: &Shared, f: impl FnOnce(&mut bar::BarCfg)) {
+    let _one = ONE.lock().unwrap();
+    bar::change(f);
+    take(sh);
+}
+
+/// A place that never had a look gets one when it is first used, as it has its own lights: an empty
+/// one what is seen now, an older one the own look.
+pub fn begin(sh: &Shared, i: usize) {
+    let (fresh, theme) = {
+        let c = sh.cfg.lock().unwrap();
+        let Some(p) = c.mine.places.get(i).filter(|p| p.dress == Choice::default()) else { return };
+        (p.look.is_none(), c.ui.theme.clone())
+    };
+    if fresh {
+        return store(sh, i);
+    }
+    let (b, s) = own_bar();
+    sh.change(|c| c.mine.places[i].dress = Choice { theme: theme.clone(), bar: HAND.into(), start: HAND.into(), glass: Some(b.clone()), begin: Some(s.clone()) });
+}
+
+/// "Save what's on here": the look belongs to what is on.
+pub fn store(sh: &Shared, i: usize) {
+    let c = bar::BarCfg::load().shown();
+    // What is worn follows a moment after the preset, so that one is asked, unless another was tried on.
+    let theme = {
+        let c = sh.cfg.lock().unwrap();
+        if c.ui.tried { c.ui.shown().to_string() } else { wanted(&c).theme.unwrap_or_else(|| c.ui.theme.clone()) }
+    };
+    sh.change(|all| {
+        if let Some(p) = all.mine.places.get_mut(i) {
+            p.dress = Choice { theme, bar: HAND.into(), start: HAND.into(), glass: Some(BarLook { glass: c.glass, round: c.shape.round, split: c.shape.split }), begin: Some(StartLook { style: c.start.style, fill: c.start.fill }) };
+        }
+    });
+}
+
+/// "Done" with a personal place: everything stays as it is, the lights and the look alike. So what is
+/// seen becomes the own look.
+pub fn done(sh: &Shared) {
+    let o = wanted(&sh.cfg.lock().unwrap());
+    if !o.id.starts_with("mine:") {
+        return;
+    }
+    if let Some(t) = o.theme {
+        sh.look(|u| u.theme = t.clone());
+    }
+    if bar::BarCfg::load().worn.is_some_and(|w| w.id == o.id) {
+        bar::change(|c| c.settle(true));
+    }
 }
 
 /// The answer to "what is this for?", for all that was changed by hand: "preset", "own", or anything
@@ -272,16 +387,21 @@ fn part(o: &Outfit) -> Value {
 /// whether something was changed by hand since.
 pub fn state(c: &Config) -> Value {
     let o = wanted(c);
-    let bar = bar::BarCfg::load().worn.is_some_and(|w| w.changed);
+    let bar = bar::BarCfg::load().worn.is_some_and(|w| w.changed && !w.takes);
+    let places: Vec<Value> = c.mine.places.iter().map(|p| json!(p.dress)).collect();
     // What each preset and each personal place wears, for the little pictures.
     let none = Choice::default();
     let mut all: serde_json::Map<String, Value> = SETS.iter().filter_map(|r| suggested(r.0)).map(|s| (s.id.clone(), part(&with(c.sync.looks.get(&s.id).unwrap_or(&none), s)))).collect();
     all.extend(c.mine.places.iter().enumerate().filter(|(_, p)| p.dress != none).map(|(i, p)| (format!("mine:{i}"), part(&with(&p.dress, Outfit::default())))));
-    json!({ "all": all, "theme": c.ui.shown(), "mine": c.ui.theme, "id": o.id, "name": o.name, "brings": o.theme.is_some(), "tried": c.ui.tried, "bar": bar, "off": c.sync.own_look })
+    json!({ "all": all, "places": places, "theme": c.ui.shown(), "mine": c.ui.theme, "id": o.id, "name": o.name, "brings": o.theme.is_some(), "tried": c.ui.tried, "bar": bar, "off": c.sync.own_look })
 }
 
 /// Puts an outfit on, or takes it off.
 fn put_on(sh: &Shared, o: &Outfit) {
+    let _one = ONE.lock().unwrap();
+    // What was changed in the bar a moment ago is kept before something else is put on.
+    let anew = take(sh).then(|| wanted(&sh.cfg.lock().unwrap()));
+    let o = anew.as_ref().unwrap_or(o);
     sh.look(|u| {
         u.worn = o.theme.clone().unwrap_or_default();
         u.tried = false;
@@ -290,7 +410,15 @@ fn put_on(sh: &Shared, o: &Outfit) {
             (u.back, u.bar) = (back, bar);
         }
     });
-    let worn = (o.bar.is_some() || o.start.is_some()).then(|| Worn { name: o.name.clone(), bar: o.bar.clone(), start: o.start.clone(), ..Default::default() });
+    // A personal place always has something on, be it only a copy of the own look: what is changed in
+    // the bar then goes into the place.
+    let takes = o.id.starts_with("mine:");
+    let (mut b, mut s) = (o.bar.clone(), o.start.clone());
+    if takes {
+        let (own_b, own_s) = own_bar();
+        (b, s) = (b.or(Some(own_b)), s.or(Some(own_s)));
+    }
+    let worn = (b.is_some() || s.is_some()).then(|| Worn { id: o.id.clone(), name: o.name.clone(), bar: b, start: s, takes, ..Default::default() });
     bar::dress(worn);
 }
 
@@ -300,6 +428,7 @@ pub fn at_start(sh: &Shared) {
     if bar::BarCfg::load().worn.is_some_and(|w| w.keep) {
         keep(sh, "preset");
     }
+    take_in(sh);
     let o = wanted(&sh.cfg.lock().unwrap());
     sh.look(|u| (u.worn, u.tried) = (o.theme.clone().unwrap_or_default(), false));
     put_on(sh, &o);
@@ -455,11 +584,25 @@ mod tests {
     fn personal_places_begin_without_one() {
         let sh = setup();
         crate::mine::load(&sh, 3);
-        assert_eq!(wanted(&sh.cfg.lock().unwrap()), Outfit { id: "mine:3".into(), name: "My preset 4".into(), ..Default::default() });
+        // It takes what is there, so it stays as it is when the own look changes later.
+        let o = wanted(&sh.cfg.lock().unwrap());
+        assert_eq!((o.id.as_str(), o.name.as_str(), o.theme.as_deref(), o.bar.is_some(), o.start.is_some()), ("mine:3", "My preset 4", Some("rarity"), true, true));
         choose(&sh, "mine:3", "theme", "forest");
         choose(&sh, "mine:3", "bar", "aurora");
         assert_eq!(shown(&sh), "forest");
+        // No look is a choice, too, and stays one.
+        reset(&sh, "mine:3");
+        crate::mine::load(&sh, 3);
+        assert_eq!(shown(&sh), "rarity");
+        choose(&sh, "mine:3", "theme", "forest");
+        // The next empty one starts from what is seen.
         crate::mine::load(&sh, 4);
+        assert_eq!(shown(&sh), "forest");
+        try_theme(&sh, "rarity");
+        // One from before there were looks starts from the own one.
+        sh.change(|c| c.mine.places[6] = crate::mine::Place { look: c.mine.places[4].look.clone(), ..Default::default() });
+        choose(&sh, "mine:4", "theme", "luna");
+        crate::mine::load(&sh, 6);
         assert_eq!(shown(&sh), "rarity");
         // A ready-made preset in between, and back to the place.
         crate::mine::load(&sh, 3);
@@ -469,6 +612,59 @@ mod tests {
         assert_eq!(shown(&sh), "forest");
         crate::mine::delete(&sh, 3);
         assert_eq!(shown(&sh), "rarity");
+    }
+
+    #[test]
+    fn a_personal_place_takes_every_change() {
+        let sh = setup();
+        crate::mine::load(&sh, 2);
+        // No question: the theme goes into the place, the own one stays.
+        assert!(try_theme(&sh, "claude"));
+        assert_eq!(shown(&sh), "claude");
+        crate::mine::load(&sh, 3);
+        assert_eq!(shown(&sh), "claude", "an empty one starts from what is on");
+        try_theme(&sh, "ivy");
+        presets::apply(&sh, "fire");
+        assert_eq!(shown(&sh), "ember");
+        crate::mine::load(&sh, 2);
+        assert_eq!(shown(&sh), "claude", "it is still there after going round");
+        // It is kept with the settings, so also after a restart.
+        let text = serde_json::to_string(&*sh.cfg.lock().unwrap()).unwrap();
+        let c = serde_json::from_str::<Config>(&text).unwrap().tidy();
+        assert_eq!((wanted(&c).theme.as_deref(), c.ui.theme.as_str(), c.mine.places[3].dress.theme.as_str()), (Some("claude"), "rarity", "ivy"));
+        // Done: everything stays as it is, and the place is let go of.
+        done(&sh);
+        crate::mine::done(&sh);
+        assert_eq!(shown(&sh), "claude");
+        assert_eq!(wanted(&sh.cfg.lock().unwrap()), Outfit::default());
+        // And the place has it, too.
+        sh.look(|u| u.theme = "luna".into());
+        crate::mine::load(&sh, 2);
+        assert_eq!(shown(&sh), "claude");
+    }
+
+    #[test]
+    fn what_is_changed_in_the_bar_goes_into_its_place() {
+        let sh = setup();
+        crate::mine::load(&sh, 2);
+        crate::mine::load(&sh, 3);
+        let kept = |i: usize| sh.cfg.lock().unwrap().mine.places[i].dress.clone();
+        let (b, s) = own_bar();
+        let worn = |id: &str, b: &BarLook, s: &StartLook| Worn { id: id.into(), bar: Some(b.clone()), start: Some(s.clone()), changed: true, takes: true, ..Default::default() };
+        // Nothing new is nothing to keep.
+        assert!(!take_worn(&sh, worn("mine:3", &b, &s)));
+        let other = BarLook { round: 12.0, split: !b.split, ..b.clone() };
+        let menu = StartLook { style: "spot".into(), fill: 33.0 };
+        assert!(take_worn(&sh, worn("mine:3", &other, &menu)));
+        assert_eq!((kept(3).glass, kept(3).begin), (Some(other.clone()), Some(menu.clone())));
+        assert_eq!(wanted(&sh.cfg.lock().unwrap()).bar, Some(other.clone()));
+        // Said a moment too late: it still goes where it was meant to.
+        assert!(take_worn(&sh, worn("mine:2", &b, &menu)));
+        assert_eq!((kept(2).glass, kept(2).begin, kept(3).glass), (Some(b.clone()), Some(menu.clone()), Some(other.clone())));
+        // A deleted one stays empty, and a ready-made preset still asks.
+        crate::mine::delete(&sh, 2);
+        assert!(!take_worn(&sh, worn("mine:2", &other, &s)) && !take_worn(&sh, worn("fire", &other, &s)));
+        assert_eq!(kept(2), Choice::default());
     }
 
     #[test]

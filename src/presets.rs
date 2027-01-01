@@ -193,7 +193,7 @@ fn one_reading(c: &Config, own: &mut Tweaks) {
 }
 
 /// Writes one setting by its place and hands back what was there.
-fn write(c: &mut Config, key: &str, v: &Value) -> Value {
+pub(crate) fn write(c: &mut Config, key: &str, v: &Value) -> Value {
     let (Ok(mut all), Some((parent, name))) = (serde_json::to_value(&*c), key.rsplit_once('/')) else { return Value::Null };
     let Some(map) = all.pointer_mut(parent).and_then(Value::as_object_mut) else { return Value::Null };
     let old = map.get(name).cloned().unwrap_or(Value::Null);

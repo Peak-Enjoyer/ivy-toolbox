@@ -1096,6 +1096,7 @@ dependencies = [
  "tray-icon",
  "webview2-com",
  "windows",
+ "windows-core",
  "windows-future",
  "windows-numerics",
  "winresource",

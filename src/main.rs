@@ -1044,6 +1044,8 @@ impl App {
     fn news(&mut self, n: News) {
         match n {
             News::Bar => {
+                // A personal place takes every change in the bar.
+                outfit::take_in(&self.sh);
                 // Decided in the bar that it is for the preset: only here is that kept.
                 if bar::BarCfg::load().worn.is_some_and(|w| w.keep) {
                     outfit::keep(&self.sh, "preset");
@@ -1270,6 +1272,10 @@ impl App {
                     }
                 }
             }
+            "mine_set" => {
+                mine::edit(&sh, m["i"].as_u64().unwrap_or(u64::MAX) as usize, &text("key"), &m["value"]);
+                self.level();
+            }
             "preset_set" => {
                 let more = presets::edit(&sh, &text("id"), &text("key"), m["value"].clone());
                 self.level();
@@ -1300,10 +1306,16 @@ impl App {
                 match m["do"].as_str().unwrap_or("") {
                     "load" => mine::load(&sh, i),
                     "next" => mine::next(&sh),
-                    "save" => mine::save(&sh, i),
+                    "save" => {
+                        outfit::store(&sh, i);
+                        mine::save(&sh, i);
+                    }
                     "delete" => mine::delete(&sh, i),
                     "rename" => mine::rename(&sh, i, &text("name")),
-                    "done" => mine::done(&sh),
+                    "done" => {
+                        outfit::done(&sh);
+                        mine::done(&sh);
+                    }
                     "back" => mine::back(&sh),
                     "level" => sh.change(|c| c.mine.level = m["v"].as_bool().unwrap_or(false)),
                     _ => return,
@@ -1704,10 +1716,10 @@ impl App {
                 let _ = bar::turn(m["v"].as_bool().unwrap_or(false));
                 self.bar_at = Instant::now();
             }
-            "bar_look" => bar::change(|c| {
+            "bar_look" => outfit::by_hand(&sh, |c| {
                 c.wear(&text("id"));
             }),
-            "bar_set" => bar::change(|c| {
+            "bar_set" => outfit::by_hand(&sh, |c| {
                 c.set(&text("at"), &m["v"]);
             }),
             "taskbar_all" => taskbar::set_everywhere(m["v"].as_bool().unwrap_or(true)),

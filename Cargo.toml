@@ -31,6 +31,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Part of "windows" anyway; named here for its waiting operations.
 windows-future = "0.3.2"
+windows-core = "0.62"
 # Part of "windows" too; named here for the places of things that move.
 windows-numerics = "0.3"
 
@@ -45,6 +46,12 @@ features = [
   "Foundation_Collections",
   "Foundation_Numerics",
   "Networking_Connectivity",
+  "ApplicationModel",
+  "Devices_Enumeration",
+  "Media",
+  "Media_Control",
+  "UI_Notifications",
+  "UI_Notifications_Management",
   "System",
   "UI",
   "UI_Composition",
@@ -53,6 +60,9 @@ features = [
   "Win32_Foundation",
   "Win32_NetworkManagement_IpHelper",
   "Win32_NetworkManagement_Ndis",
+  "Win32_NetworkManagement_WiFi",
+  "Win32_Media_KernelStreaming",
+  "Win32_Devices_FunctionDiscovery",
   "Win32_Networking_WinSock",
   "Win32_Security_Cryptography",
   "Win32_System_Console",

@@ -108,6 +108,10 @@ its Start menu (`SETS`); what the user chose instead is in `sync.looks`, for per
 preset's lies on top, `UiCfg::worn` for the theme and `BarCfg::worn` in `data/bar/bar.json`. So a crash cannot lose it. `ui.theme` is always one's own, `ui.shown()` what is seen;
 in the page `UI.mine` and `UI.theme`. A thread of its own (`outfit::run`) is woken by every `Shared::change`, waits until it is quiet for 50 ms, because a preset goes and comes in several
 steps, and compares. So it does not matter who starts a preset. Changes by hand go into what is worn (`BarCfg::set`, `try_theme`) until the user says what they are for (`keep`).
+A personal place (`mine.places[i].dress`) is never asked about: it takes every change like the lights do. `put_on` gives the bar a `worn` with `takes` and the id of the place even when
+the place only has a copy of the own look, so the bar knows where its changes belong; `take_in` stores them under that id, also when another place is on by then. `outfit::ONE` keeps
+the two programs and the page from writing in between. A place without a look gets one in `begin` at its first use; "no look" is `-`, not empty. `mine::edit` changes one setting of a
+place for the page "Edit" (`mine_set`), which is `drawPreset` with `place`.
 Only glass, roundness, the three drops, the layout and fill of Start may be part of a look. A new preset needs a line in `SETS`; a test misses it otherwise.
 
 `src/presets.rs`: each preset names a light effect and what the cooler plays. A preset's own settings are kept

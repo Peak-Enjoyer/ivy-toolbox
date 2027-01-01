@@ -165,6 +165,7 @@ pub fn load(sh: &Shared, i: usize) {
     if i >= PLACES {
         return;
     }
+    crate::outfit::begin(sh, i);
     let start = {
         let c = sh.cfg.lock().unwrap();
         c.mine.places.get(i).is_some_and(|p| p.look.is_none()).then(|| now(sh, &c))
@@ -202,6 +203,23 @@ pub fn next(sh: &Shared) {
     if let Some(i) = to {
         load(sh, i);
     }
+}
+
+/// One setting of a place, changed on its page. It is put on first if it is not; the rest is what
+/// happens to every change while a place is on. False: this is nothing a place may change.
+pub fn edit(sh: &Shared, i: usize, key: &str, v: &Value) -> bool {
+    const MORE: [&str; 5] = ["/mode", "/on", "/side/when", "/glow/together", "/glow/mode"];
+    let may = crate::presets::allowed(key) || MORE.contains(&key) || key.strip_prefix("/glow/modes/").is_some_and(|m| crate::modes::def(m).is_some());
+    if !may || i >= PLACES {
+        return false;
+    }
+    if sh.cfg.lock().unwrap().mine.at != Some(i) {
+        load(sh, i);
+    }
+    sh.change(|c| {
+        crate::presets::write(c, key, v);
+    });
+    true
 }
 
 /// Overwrites a place with what is on now, and uses it.
@@ -305,6 +323,27 @@ mod tests {
     fn look(sh: &Shared) -> (String, Option<usize>) {
         let c = sh.cfg.lock().unwrap();
         (c.mode.clone(), c.mine.at)
+    }
+
+    #[test]
+    fn a_place_is_edited_like_a_preset() {
+        let sh = setup(|c| c.mode = "solid".into());
+        load(&sh, 1);
+        load(&sh, 2);
+        // Another one is on: it is put on first.
+        assert!(edit(&sh, 1, "/mode", &json!("lava")) && edit(&sh, 1, "/frost/item", &json!("ivy:fire")) && edit(&sh, 1, "/glow/together", &json!(false)) && edit(&sh, 1, "/glow/mode", &json!("ocean")));
+        edit(&sh, 1, "/glow/modes/ocean", &json!({ "vals": { "speed": 12.0 }, "colors": ["#102030"] }));
+        crate::outfit::choose(&sh, "mine:1", "theme", "claude");
+        // Neither what belongs to the PC nor nonsense.
+        assert!(!edit(&sh, 1, "/ui/theme", &json!("x")) && !edit(&sh, 1, "/glow/order", &json!([])) && !edit(&sh, 99, "/mode", &json!("lava")));
+        edit(&sh, 1, "/brightness", &json!("bright"));
+        load(&sh, 2);
+        assert_eq!(look(&sh), ("solid".into(), Some(2)), "the other one is as it was");
+        load(&sh, 1);
+        let c = sh.cfg.lock().unwrap();
+        // All of it is under the one preset.
+        assert_eq!((c.mode.as_str(), c.frost.item.as_str(), c.glow.together, c.glow.mode.as_str(), c.glow.modes["ocean"].vals["speed"]), ("lava", "ivy:fire", false, "ocean", 12.0));
+        assert_eq!((crate::outfit::wanted(&c).theme.as_deref(), c.brightness), (Some("claude"), 100.0));
     }
 
     #[test]

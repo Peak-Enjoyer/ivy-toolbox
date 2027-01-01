@@ -129,7 +129,8 @@ impl StartLook {
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Worn {
-    /// of the preset
+    /// of the preset, "fire" or "mine:3"
+    pub id: String,
     pub name: String,
     pub bar: Option<BarLook>,
     pub start: Option<StartLook>,
@@ -137,6 +138,8 @@ pub struct Worn {
     pub look: String,
     /// changed by hand: it is not decided yet what for
     pub changed: bool,
+    /// A personal place is on. It takes every change by itself, so nobody is asked.
+    pub takes: bool,
     /// the answer, given in the bar: it is for the preset. IVY Toolbox takes it from there.
     pub keep: bool,
 }
@@ -437,7 +440,9 @@ pub fn change(f: impl FnOnce(&mut BarCfg)) {
 /// A sync preset brings a look for the bar, or takes it away again. Nothing is written for somebody
 /// who never used the bar.
 pub fn dress(worn: Option<Worn>) {
-    if file().exists() && BarCfg::load().worn != worn {
+    // What was just changed in the bar and taken over is there already.
+    let plain = |w: &Worn| Worn { look: String::new(), changed: false, keep: false, ..w.clone() };
+    if file().exists() && BarCfg::load().worn.as_ref().map(plain) != worn.as_ref().map(plain) {
         change(|c| c.worn = worn);
     }
 }

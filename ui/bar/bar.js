@@ -137,7 +137,7 @@ function drawLooks() {
   }
   if (c.worn) {
     // A sync preset has its look on. Changes land there, until it is said what they are for.
-    const n = c.worn.name, keep = v => () => say({ cmd: "keep", for: v }); header.after(row(...(c.worn.changed ? [el("span", {}, `Changed while ${n} is on. What is it for?`), chip("For " + n, false, keep("preset")), chip("My own look", false, keep("own")), chip("Only this once", false, keep("once"))] : [el("span", {}, `${n} has its look on. Yours comes back when it ends.`)])));
+    const n = c.worn.name, keep = v => () => say({ cmd: "keep", for: v }); header.after(row(...(c.worn.changed ? [el("span", {}, `Changed while ${n} is on. What is it for?`), chip("For " + n, false, keep("preset")), chip("My own look", false, keep("own")), chip("Only this once", false, keep("once"))] : [el("span", {}, c.worn.takes ? `What you change here is saved into ${n}.` : `${n} has its look on. Yours comes back when it ends.`)])));
   }
   if (pops.looks.open) { pops.looks.w = $("#looks").offsetWidth; pops.looks.h = $("#looks").offsetHeight; }
 }

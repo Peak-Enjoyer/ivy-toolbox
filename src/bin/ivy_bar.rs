@@ -201,7 +201,7 @@ impl App {
 
     fn settings(&self) -> Value {
         let mut c = serde_json::to_value(self.cfg.shown()).unwrap_or_default();
-        c["worn"] = self.cfg.worn.as_ref().map(|w| json!({ "name": w.name, "changed": w.changed })).unwrap_or_default();
+        c["worn"] = self.cfg.worn.as_ref().map(|w| json!({ "name": w.name, "changed": w.changed && !w.takes, "takes": w.takes })).unwrap_or_default();
         // What is pinned the page hears with the programs.
         c.as_object_mut().map(|c| c.remove("pins"));
         c["start"].as_object_mut().map(|c| c.remove("pins"));
@@ -654,7 +654,7 @@ impl App {
         if self.bars.iter().any(|b| b.v.broken()) && self.places.is_none() {
             self.places = Some(Instant::now());
         }
-        if self.save.is_some_and(|t| t.elapsed() > Duration::from_millis(900)) {
+        if self.save.is_some_and(|t| t.elapsed() > Duration::from_millis(300)) {
             self.save = None;
             if !self.seen {
                 let _ = self.cfg.save();

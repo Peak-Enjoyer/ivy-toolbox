@@ -637,11 +637,18 @@ HOW TO USE IT
   "Edit" on a card has the part "Look": choose another theme, another glass
   or another layout for the Start menu, or "Don't change", and tune every
   setting of the glass. All of it is kept for that preset. "Back to the
-  suggested look" undoes it. Your places under My presets have a button
-  "Look" for the same; they begin without one.
-  If you change the theme or the taskbar elsewhere while a preset has its
-  look on, a line at the top asks whether that is for the preset, your own
-  look, or only this once. Icons, their size and distance, hiding and the
+  suggested look" undoes it.
+  Your own places under My presets keep everything together: the lights,
+  the cooler, the PC lights, the theme, the taskbar and the Start menu.
+  While one is on, every change is saved into it by itself, wherever you
+  make it, also in the taskbar's own Customize. "Edit" on its card opens
+  the same page as for the ready-made presets, to set each of them one by
+  one. An empty place starts from what is on now. Starting one changes the
+  whole window with the same wave as a ready-made preset. "Done" stops the
+  saving and leaves everything as it is.
+  If you change the theme or the taskbar elsewhere while a ready-made
+  preset has its look on, a line at the top asks whether that is for the
+  preset, your own look, or only this once. Icons, their size and distance, hiding and the
   monitors are never changed by a preset.
   "Change the look with the sync preset" at the top switches all this off.
 
