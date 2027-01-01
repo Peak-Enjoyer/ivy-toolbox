@@ -722,7 +722,8 @@ fn run() {
             }
         }
         if !ON.load(Relaxed) || !hiding || watches.is_empty() {
-            watches.iter_mut().for_each(Watch::free);
+            // Once, and only what was touched here: switched off means hands off.
+            watches.iter_mut().filter(|w| w.state != State::Rest || w.picture.is_some()).for_each(Watch::free);
             std::thread::sleep(Duration::from_millis(200));
             continue;
         }
