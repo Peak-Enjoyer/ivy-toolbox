@@ -374,7 +374,7 @@ A program of its own, `IVY Bar.exe` (`src/bin/ivy_bar.rs`, `src/bar`, page in `u
 - `data/bar/bar.json` holds the settings and which programs are pinned. **Never put it into `config.json`, that file is public.** The pins are taken over once from the Windows taskbar.
   IVY Toolbox writes that file and sends `reload` (`bar::change`, `WM_COPYDATA` to the window `IvyBarDesk`).
 - A page that fails or never answers is made anew with a new browser part. It happens when the bar is started while another one is just ending.
-- Measured on 2027-01-01 on the 3440 x 1440 monitor with moving pictures behind it: 0.3 % of the processor, 124 MB with the browser part (23 MB its own).
+- Measured on 2027-01-01 with a bar on each of the three monitors: under 0.1 % of the processor for the program itself, also while a picture moves behind the glass, and about 180 MB with the browser part (54 MB its own).
 - To look at it: `cargo build --bin ivy_bar`, then with `IVY_BAR_TEST=1` `--stay` never hides it, `--seen` lets it be photographed (the glass then looks behind itself only once), `--look frost`, `--for 20`,
   `--say "{\"cmd\":\"test\",\"what\":\"looks\"}"` (also `start`, `type calc`, `all`, `looks icons`, `looks start`, `looks place`, `menu`, `peek`, `mouse`). Development builds read `ui/bar` from the project, so the page changes without building.
 - **Always set `IVY_BAR_TEST=1` for tests.** Only one bar runs at a time, and without it the orders of a test go to the one the user has open and change or close it. Orders with `test` go to

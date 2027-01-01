@@ -20,8 +20,9 @@ use windows::Win32::Graphics::Dxgi::*;
 
 /// So many pieces of glass at once: three drops, a name, a menu, previews, the gallery and Start.
 pub const MOST: usize = 8;
-/// Not more often than this is looked at what is behind the glass.
-const BEHIND: Duration = Duration::from_micros(16_000);
+/// So long what is behind the glass is left alone after a look. With the wait for the next picture of the monitor that
+/// makes about sixty looks a second.
+const BEHIND: Duration = Duration::from_micros(10_500);
 /// The softened pictures get half as big so many times.
 const DEEP: usize = 5;
 
@@ -396,7 +397,8 @@ impl Press {
                     many = 1;
                     break;
                 }
-                _ => std::thread::yield_now(),
+                // Asking without a rest cost more than everything else together.
+                _ => std::thread::sleep(Duration::from_micros(250)),
             }
         }
         if first || many != 0 {
@@ -633,7 +635,7 @@ fn work(mut press: Press, wish: Arc<Mutex<Wish>>, told: Arc<Told>, quit: Arc<Ato
                 told.blind.store(dup.is_none(), Relaxed);
             }
             let mut lost = false;
-            // What is behind it is looked at sixty times a second at most, on a fast monitor too. What
+            // What is behind it is looked at about sixty times a second, on a fast monitor too. What
             // changes meanwhile adds up, so nothing is missed. The glass itself moves as fast as it can.
             if let Some(rest) = BEHIND.checked_sub(looked.elapsed()).filter(|_| have && now == before) {
                 std::thread::park_timeout(rest);
