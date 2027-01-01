@@ -4,7 +4,7 @@
 use ivy::config::{self, Config};
 use ivy::engine::{self, Shared};
 use ivy::modes::{self, MODES};
-use ivy::{adb, bright, claude, dock, gear, glow, gpu, halo, heat, keyboard, presets, ram, remap, scroll, side, taskbar, touch};
+use ivy::{adb, bright, claude, dock, gear, glow, gpu, halo, heat, keyboard, presets, ram, remap, scroll, side, taskbar, touch, wear};
 use ivy::strip::Strip;
 use ivy::sys::{self, News};
 use ivy::{audio, capture, frost, icon, media, mine, overlay, page, pictures};
@@ -159,6 +159,7 @@ fn main() {
             let _ = p.lock().unwrap().send_event(Ev::Touch);
         })
     };
+    wear::begin(sh.cfg.lock().unwrap().ai.dress);
     {
         let p = Mutex::new(proxy.clone());
         claude::start(&sh.cfg.lock().unwrap().ai, move |n| {
@@ -1314,6 +1315,14 @@ impl App {
                 "out" => self.claude_in(false),
                 "open" => claude::open(),
                 "start" => sh.aside(|c| c.ai.start = m["v"].as_bool().unwrap_or(true)),
+                // Its colors and glass, for while it is in here.
+                "look" => wear::look(&m["v"]),
+                "dress" => {
+                    let v = m["v"].as_bool().unwrap_or(false);
+                    let done = wear::switch(v).is_ok();
+                    sh.aside(|c| c.ai.dress = v && done);
+                    self.js("claude", &self.claude_state());
+                }
                 "get" => {
                     let _ = std::process::Command::new("explorer.exe").arg("https://claude.com/download").spawn();
                 }

@@ -51,3 +51,6 @@ app/data/pictures/
 
 # IVY Touch: scrcpy (fetched from its makers) and which phone is paired
 app/data/touch/
+
+# IVY AI: what Claude wears right now, made anew all the time
+app/data/claude/

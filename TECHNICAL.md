@@ -374,9 +374,26 @@ programs offer one (code.claude.com/docs/en/legal-and-compliance).
   stop drawing after a moment, and needs about 250 ms to go on, measured with Edge.
 - Claude cannot get smaller than 616 x 408 with its edges (asked with `WM_GETMINMAXINFO`). For less room the page says so.
 - An idle worker has no timer and no hooks. It looks for Claude twice a second only while the page is open and there is no window.
-- `config.json` has two switches about it (`ai`), nothing else. Presets do not carry them.
+- `config.json` has three switches about it (`ai`), nothing else. Presets do not carry them.
 - `IVY_EDGE=<empty folder> cargo test --lib -- --ignored --nocapture lies_in_ours` plays everything with a window of Edge, which is built like Claude's.
   `the_real_one` does it with the real Claude for about three seconds. Tell the user before: it moves their window.
+
+**Claude in the theme ("My theme").** Claude Code lets add-ons ("mods") set a session's theme: colors, a scene behind the whole window, and how its panels frost it.
+That is the official way; the app itself is never changed and nothing is put into it from outside.
+
+- `assets/claude-mod` is the add-on. `src/wear.rs` lays it into `~/.claude/skills/ivy-look` when the switch is turned on (with `where.json`, which says where our files are) and
+  deletes it when it is turned off. New sessions load it by themselves, open ones after a restart. It themes Code sessions; other pages of the app are not reached.
+- Two files in `data/claude` (never uploaded): `look.json`, written when something about the look changed, and `now.json` with `inside`, `rev` and `beat`. The add-on reads the small one every
+  0.6 s. `beat` is renewed every 10 s while Claude is docked; older than 35 s means we crashed, and Claude gets its own look back.
+- `ui/aiglass.js` makes the parcel. `Pen` has the commands of a canvas, but writes down an SVG: the same `paintScene` paints for both. Claude takes 131,072 characters at most (and writes it
+  out longer), so tiny things (stars, rain, windows of a city) become long lines of points, and are thinned out until it is below 88,000. Compared with the canvas for all themes: at most 5 of 255 apart on average.
+- The scene is cut to the place Claude has in the window, so the landscape goes on behind it without a seam. Three stripes at its foot hold the colors of the lights; the water reads them there and never
+  shows them (a mod may send a shader eight numbers only).
+- `hooks/water.ts` is `LOOK` and `WAVES` of `ui/glass.js` in the shader language of Claude Code. Change both together.
+- Our glass is darkened (`dim`) and colored (`a`); Claude's can only be tinted, so `claudeLook` works out one tint with the same result.
+- `hooks/make-colors.js` and `.d.ts` come from Claude Code's skill `plugin-authoring` and stay as they are; copy them anew when Claude changed its design. It lists what is wrong with a theme; "Desktop won't paint
+  this theme" must never appear (checked for all 52 themes, day and night).
+- Checks: `claude plugin validate assets/claude-mod` and `claude plugin test assets/claude-mod`.
 
 ## IVY Frost
 

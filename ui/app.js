@@ -80,7 +80,7 @@ const icon = n => { const t = document.createElement("template"); t.innerHTML = 
 
 // What the window looks like. `UI` is there before the page is, so it opens in the right colors.
 const more = () => (UI.more ||= {});
-const saveUi = () => { clearTimeout(saveUi.t); saveUi.t = setTimeout(() => send("ui", { v: { theme: UI.theme, day: UI.day, back: UI.back, bar: UI.bar, more: UI.more } }), 250); };
+const saveUi = () => { dressClaude(); clearTimeout(saveUi.t); saveUi.t = setTimeout(() => send("ui", { v: { theme: UI.theme, day: UI.day, back: UI.back, bar: UI.bar, more: UI.more } }), 250); };
 const SIZES = { menu: ["--w-menu", 226, 176, 360], side: ["--w-side", 320, 250, 620], cool: ["--w-cool", 316, 200, 560], stage: ["--h-stage", 300, 150, 640] };
 // In a small window the menu shows its pictures only; the button lays it over the page for a moment.
 const narrow = () => { const n = innerWidth <= 980; document.body.classList.toggle("slim", n); if (!n) document.body.classList.remove("menuopen"); document.body.classList.toggle("small", !document.body.classList.contains("menuopen") && (n || !!more().small)); };

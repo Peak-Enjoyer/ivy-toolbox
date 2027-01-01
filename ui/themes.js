@@ -191,7 +191,7 @@ function applyColors(theme, day, to = document.documentElement) {
 /* ---- little drawings, each around its middle, about as big as `s` */
 const TAU = Math.PI * 2;
 const poly = (g, n, r, r2, turn = -Math.PI / 2) => { g.beginPath(); for (let i = 0; i < n * 2; i++) { const a = turn + i * Math.PI / n, d = i % 2 ? r2 : r; g.lineTo(Math.cos(a) * d, Math.sin(a) * d); } g.closePath(); };
-const LEAF = (() => { const p = new Path2D(); for (let i = 0; i <= 120; i++) { const a = -Math.PI + i / 120 * TAU, b = Math.abs(a), r = (.27 + .33 * Math.abs(Math.cos(a * 2.5)) ** .55) * (1 - .32 * (b / Math.PI) ** 2) * (b > 2.75 ? .45 : 1); p.lineTo(Math.sin(a) * r, -.42 - Math.cos(a) * r); } p.closePath(); return p; })();
+const leafLine = p => { for (let i = 0; i <= 120; i++) { const a = -Math.PI + i / 120 * TAU, b = Math.abs(a), r = (.27 + .33 * Math.abs(Math.cos(a * 2.5)) ** .55) * (1 - .32 * (b / Math.PI) ** 2) * (b > 2.75 ? .45 : 1); p.lineTo(Math.sin(a) * r, -.42 - Math.cos(a) * r); } p.closePath(); return p; }, LEAF = leafLine(new Path2D());
 const DRAW = {
   dot(g, s) { g.beginPath(); g.arc(0, 0, s / 2, 0, TAU); g.fill(); },
   star5(g, s) { g.lineJoin = "round"; g.lineWidth = s * .16; poly(g, 5, s * .46, s * .22); g.fill(); g.stroke(); },

@@ -45,3 +45,4 @@ pub mod sys;
 pub mod taskbar;
 pub mod touch;
 pub mod video;
+pub mod wear;

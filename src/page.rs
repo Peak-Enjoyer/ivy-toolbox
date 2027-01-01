@@ -11,12 +11,13 @@ const GLASS_STYLE: &str = include_str!("../ui/glass.css");
 const KEYS: &str = include_str!("../ui/keyboard.js");
 const TOUCH: &str = include_str!("../ui/touch.js");
 const AI: &str = include_str!("../ui/ai.js");
+const AI_GLASS: &str = include_str!("../ui/aiglass.js");
 const AI_STYLE: &str = include_str!("../ui/ai.css");
 const SCRIPT: &str = include_str!("../ui/app.js");
 
 /// The page in one piece.
 pub fn html() -> String {
-    FRAME.replacen("/*STYLE*/", &format!("{STYLE}{AI_STYLE}{GLASS_STYLE}"), 1).replacen("/*SCRIPT*/", &format!("\"use strict\";\n{THEMES}\n{ART}\n{GLASS}\n{KEYS}\n{TOUCH}\n{AI}\n{SCRIPT}"), 1)
+    FRAME.replacen("/*STYLE*/", &format!("{STYLE}{AI_STYLE}{GLASS_STYLE}"), 1).replacen("/*SCRIPT*/", &format!("\"use strict\";\n{THEMES}\n{ART}\n{GLASS}\n{KEYS}\n{TOUCH}\n{AI_GLASS}\n{AI}\n{SCRIPT}"), 1)
 }
 
 /// What the page has to know before it draws anything, so it opens in the right colors.
@@ -38,7 +39,7 @@ mod tests {
         assert!(!h.contains("/*STYLE*/") && !h.contains("/*SCRIPT*/"));
         assert!(h.contains("const THEMES") && h.contains("function drawHome") && h.contains("#menuback"));
         // One of these inside a script would end it in the middle.
-        for part in [THEMES, ART, GLASS, KEYS, TOUCH, AI, SCRIPT] {
+        for part in [THEMES, ART, GLASS, KEYS, TOUCH, AI_GLASS, AI, SCRIPT] {
             assert!(!part.contains("</script"));
         }
         // What the page asks for by name has to be there.
@@ -50,7 +51,7 @@ mod tests {
     /// All parts share one script: the same name twice at its top level would stop the whole page.
     #[test]
     fn no_name_is_used_twice() {
-        let mut names: Vec<&str> = [THEMES, ART, GLASS, KEYS, TOUCH, AI, SCRIPT].iter().flat_map(|p| p.lines()).filter_map(|l| ["const ", "let ", "function ", "class "].iter().find_map(|k| l.strip_prefix(k))).filter_map(|l| l.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '$')).next()).filter(|n| !n.is_empty()).collect();
+        let mut names: Vec<&str> = [THEMES, ART, GLASS, KEYS, TOUCH, AI_GLASS, AI, SCRIPT].iter().flat_map(|p| p.lines()).filter_map(|l| ["const ", "let ", "function ", "class "].iter().find_map(|k| l.strip_prefix(k))).filter_map(|l| l.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '$')).next()).filter(|n| !n.is_empty()).collect();
         let all = names.len();
         names.sort();
         let twice: Vec<_> = names.windows(2).filter(|w| w[0] == w[1]).map(|w| w[0]).collect();

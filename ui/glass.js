@@ -149,6 +149,7 @@ function glassColors(theme, day, to = document.documentElement) {
   const room = mix(q.bg1, "#050507", .55); put("room", thin(room, dark)); put("room2", thin(mix(room, q.bg2, .4), dark)); put("r-panel", thin(q.panel, .5)); put("r-raise", thin(q.text, .1)); put("r-field", thin(q.bg1, .5)); put("r-line", thin(q.text, .16)); put("r-line2", thin(q.text, .36));
   const light9 = 1 - .62 * dim; put("dim", day ? `contrast(${light9.toFixed(3)}) brightness(${(1 / (.5 + .5 * light9)).toFixed(3)})` : `brightness(${(1 - dim).toFixed(3)})`);
   put("clear", glaze.clear / 100); put("thick", glaze.thick / 100); put("frost", (glaze.frost / 100) ** 1.5 * 34 + .4 + "px"); put("shine", (day ? .75 : .42) * (.35 + glaze.thick / 100 * .9)); put("glow", day ? "255,255,255" : rgbOf(mix(p.first, "#ffffff", .62)).join());
+  if (to === document.documentElement) glaze.now = { a, dim }; // for Claude, see aiglass.js
   // The title bar goes on with what lies right below it.
   if (behind) { const top = behind.slice(0, 60), v = [0, 1, 2].map(i => top.reduce((s, c) => s + c[i], 0) / 60); UI.bar = hexOf(v); UI.back = UI.bar; }
 }

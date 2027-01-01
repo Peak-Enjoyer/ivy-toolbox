@@ -18,7 +18,7 @@ One Windows program for the lights, screens and mouse of the PC, the lights of t
 | **IVY Volume** | The mouse wheel at the bottom of a monitor turns the volume |
 | **IVY Gear** | The mouse (IVY Mouse): buttons, DPI, macros, profiles, battery and light. Optional: the keyboard on its cable (IVY Keyboard): light for every key, changed keys, layers, macros, game mode |
 | **IVY Touch** | Your Android phone in a window, over Wi-Fi: tap with the mouse, type with the keyboard. Floats, or snaps into the program |
-| **IVY AI** | The real Claude app inside the window, with your chats and Claude Code. Only its window moves in; nothing in it is read |
+| **IVY AI** | The real Claude app inside the window, with your chats and Claude Code. Only its window moves in; nothing in it is read. If you like, it wears your theme and the liquid glass while it is in there |
 
 **Sync Presets** set the light strip, the PC, the cooler screen and the side monitors together with one click. IVY Halo stands on its own.
 
