@@ -19,6 +19,8 @@ class Spring {
 }
 
 /* ---- programs */
+// A look changes the roundness softly, and the three drops draw apart; `still` is when that is over.
+const roundness = new Spring(-1, 190, 21); let still = 0;
 const items = new Map();
 let mouse = null, drag = null, over = null, last = 0, running = false, said = "";
 function wake() { if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame); } }
@@ -80,7 +82,7 @@ function barMenu(x) {
   const c = S.cfg;
   showMenu(x, line("Customize…", () => openLooks("glass")), el("hr"), el("h4", {}, "Hide the bar"),
     line("By itself, always", () => set("/hide", "always"), c.hide === "always"), line("When a window covers it", () => set("/hide", "overlap"), c.hide === "overlap"), line("Never", () => set("/hide", "never"), c.hide === "never"),
-    el("hr"), line("On every monitor", () => set("/everywhere", !c.everywhere), c.everywhere), line("Close the bar", () => say({ cmd: "quit" })));
+    el("hr"), line("On every monitor", () => set("/everywhere", !c.everywhere), c.everywhere), ...(c.alone ? [line("Windows taskbar for a moment", () => say({ cmd: "tray" }))] : []), line("Close the bar", () => say({ cmd: "quit" })));
 }
 
 /* ---- previews: Windows paints the live pictures into the places kept free here */
@@ -126,13 +128,17 @@ function drawLooks() {
     row(flag("In the middle", "/start/middle", st.middle), flag("Names", "/start/names", st.names), flag("Most used", "/start/used", st.used), flag("Folders", "/start/places", st.places), flag("Power buttons", "/start/power", st.power), el("i", { className: "gap" }), chip("Open it", false, () => { close_(pops.looks); setTimeout(openStart, 120); }), chip("Use the one of Windows", !st.on, () => set("/start/on", !st.on))));
   else if (tab === "place") $("#looks").replaceChildren(header, row(el("span", {}, "Hide the bar"), chip("By itself, always", c.hide === "always", () => set("/hide", "always")), chip("When a window covers it", c.hide === "overlap", () => set("/hide", "overlap")), chip("Never", c.hide === "never", () => set("/hide", "never"))),
     el("div", { className: "knobs" }, knob("Opens this far from the bottom", "/reach", 2, 200, px), knob("Floats this high", "/gap", 0, 160, px), knob("Speed", "/pace", 0, 100), knob("Stays when the mouse leaves", "/linger", 0, 3000, v => (v / 1000).toFixed(1) + " s")),
-    row(flag("On every monitor", "/everywhere", c.everywhere), flag("Show in screenshots", "/shots", c.shots)));
+    row(flag("Hide the Windows taskbar", "/alone", c.alone), flag("On every monitor", "/everywhere", c.everywhere), flag("Show in screenshots", "/shots", c.shots)));
   else {
   $("#looks").replaceChildren(header,
     el("div", { className: "cards" }, ...S.presets.map(p => el("button", { className: "card" + (p.id === c.preset ? " sure" : ""), title: "", onclick: () => say({ cmd: "look", id: p.id }) }, glassSample(p), p.name))),
     el("div", { className: "knobs" }, knob("See-through", "/glass/solid", 0, 100), knob("Blur", "/glass/blur", 0, 100), knob("Bent edge", "/glass/bend", 0, 100), knob("Light on the rim", "/glass/rim", 0, 100), knob("Rainbow in the edge", "/glass/prism", 0, 100), knob("Roundness", "/shape/round", 0, 100)),
     el("div", { className: "row" }, el("span", {}, "Color"), ...DYES.map(d => { const b = el("button", { className: "dye" + (c.glass.tint === d ? " sure" : ""), "aria-label": "Color " + d, onclick: () => { set("/glass/tint", d); set("/glass/tint2", d); } }); b.style.background = d; return b; }),
       el("i", { className: "gap" }), chip("Three drops", c.shape.split, () => set("/shape/split", !c.shape.split)), chip("Full width", c.shape.wide, () => set("/shape/wide", !c.shape.wide))));
+  }
+  if (c.worn) {
+    // A sync preset has its look on. Changes land there, until it is said what they are for.
+    const n = c.worn.name, keep = v => () => say({ cmd: "keep", for: v }); header.after(row(...(c.worn.changed ? [el("span", {}, `Changed while ${n} is on. What is it for?`), chip("For " + n, false, keep("preset")), chip("My own look", false, keep("own")), chip("Only this once", false, keep("once"))] : [el("span", {}, `${n} has its look on. Yours comes back when it ends.`)])));
   }
   if (pops.looks.open) { pops.looks.w = $("#looks").offsetWidth; pops.looks.h = $("#looks").offsetHeight; }
 }
@@ -171,18 +177,20 @@ function frame(t) {
     it.pic.style.transform = `translateY(${-it.hop.x}px) scale(${it.size.x * (.4 + .6 * k)})`;
     if (it.gone && k < .01) { it.e.remove(); items.delete(it.key); moves = true; }
   });
-  const pieces = [], solid = [], bar = $("#bar").getBoundingClientRect(), r = bar.height / 2 * c.shape.round / 100, put = (b, k = {}) => pieces.push({ x: b.left, y: b.top, w: b.width, h: b.height, r, a: 1, bar: true, ...k });
+  if (roundness.x < 0) roundness.x = c.shape.round; roundness.to = c.shape.round; moves = roundness.step(dt) || moves;
+  const pieces = [], solid = [], bar = $("#bar").getBoundingClientRect(), r = bar.height / 2 * Math.max(0, Math.min(100, roundness.x)) / 100, put = (b, k = {}) => pieces.push({ x: b.left, y: b.top, w: b.width, h: b.height, r, a: 1, bar: true, ...k });
   if (c.shape.split) for (const id of ["#left", "#apps", "#right"]) { const b = $(id).getBoundingClientRect(); if (b.width > 4) put(b); } else put(bar);
   if (mouse && grow) solid.push({ x: apps.left, y: bar.top - pic * grow * .9, w: apps.width, h: pic * grow * .9 });
   solid.push({ x: bar.left, y: bar.top - 4, w: bar.width, h: bar.height + 8 });
   let busy = !!drag;
+  if (t < still) moves = true;
   for (const p of Object.values(pops)) {
     moves = p.grow.step(dt) || moves; const k = p.grow.x; p.e.style.opacity = Math.max(0, Math.min(1, (k - .35) * 1.9)); if (k <= .01 && !p.open) { p.e.style.transform = "translateY(-9999px)"; continue; }
     // It comes out of the bar like a drop and stays above the button it belongs to.
     const w = p.w, h = p.h, x = Math.max(10, Math.min(innerWidth - w - 10, p.flush ? bar.left : p.at - w / 2)), lift = p === pops.tip ? pic * grow * .62 : 0, y = bar.top - p.gap - lift - h, ox = Math.min(Math.max(p.at - x, 24), w - 24);
     p.e.style.transformOrigin = `${ox}px 100%`; const sx = .25 + .75 * k, sy = Math.max(.05, k), sink = (1 - k) * (p.gap + lift + 6);
     p.e.style.transform = `translate(${x}px,${y + sink}px) scale(${sx},${sy})`;
-    pieces.push({ x: x + ox * (1 - sx), y: y + sink + h * (1 - sy), w: w * sx, h: h * sy, r: p === pops.tip ? h / 2 : 12 + 18 * c.shape.round / 100, a: Math.max(0, Math.min(1, k * 2.2)), bar: false, fill: p.fill * Math.max(0, Math.min(1, k)) });
+    pieces.push({ x: x + ox * (1 - sx), y: y + sink + h * (1 - sy), w: w * sx, h: h * sy, r: p === pops.tip ? h / 2 : 12 + 18 * Math.max(0, roundness.x) / 100, a: Math.max(0, Math.min(1, k * 2.2)), bar: false, fill: p.fill * Math.max(0, Math.min(1, k)) });
     if (p === pops.peek && p.open) solid.push({ x, y: y + h - 2, w, h: p.gap + 4 });
     if (p.open && p !== pops.tip) busy = true;
   }
@@ -206,7 +214,7 @@ addEventListener("pointermove", e => {
   if (key !== over) { over = key; clearTimeout(peek.timer);
     if (it && !drag) { const go = () => { if (over !== it) return; it.data.wins.length ? showPeek(it) : (hidePeek(), tipFor(it, it.data.name, middle(it.e))); };
       if (peek.open) go(); else { tipFor(it, it.data.name, middle(it.e)); if (it.data.wins.length) peek.timer = setTimeout(go, 420); } }
-    else if (t) { hidePeek(); const w = { start: "Start", search: "Search", quick: S.sense ? volumeWords() : "", clock: new Intl.DateTimeFormat(undefined, { dateStyle: "full" }).format(new Date()) }[t.id]; if (w) { tipFor(t, w, middle(t)); if (t.id === "quick") tip = "volume"; } }
+    else if (t) { hidePeek(); const w = { start: "Start", search: "Search", tray: "Icons next to the Windows clock", quick: S.sense ? volumeWords() : "", clock: new Intl.DateTimeFormat(undefined, { dateStyle: "full" }).format(new Date()) }[t.id]; if (w) { tipFor(t, w, middle(t)); if (t.id === "quick") tip = "volume"; } }
     else { close_(pops.tip); tip = null; peek.timer = setTimeout(() => { if (!over) hidePeek(); }, 220); } }
 });
 addEventListener("pointerup", () => { if (!drag) return; const d = drag; setTimeout(() => { drag = null; wake(); }, 0); if (d.moved) { d.it.slide.to = 0; d.it.e.classList.remove("drag"); say({ cmd: "order", keys: [...$("#apps").children].map(e => e.dataset.key) }); } });
@@ -214,7 +222,7 @@ document.documentElement.addEventListener("pointerleave", () => { mouse = null; 
 addEventListener("pointerdown", e => { const out = (p, id) => p.open && !e.target.closest(id); if (out(pops.menu, "#menu")) close_(pops.menu); if (out(pops.looks, "#looks") && !e.target.closest("#menu")) close_(pops.looks); }, true);
 addEventListener("contextmenu", e => { e.preventDefault(); if (!e.target.closest(".app") && e.target.closest("#bar")) barMenu(e.clientX); });
 addEventListener("wheel", e => { if (e.target.closest("#bar")) { say({ cmd: "volume", by: e.deltaY < 0 ? 2 : -2 }); if (S.sense) { tip = "volume"; hidePeek(); tipFor("volume", volumeWords(), middle($("#quick").offsetWidth ? $("#quick") : $("#bar"))); } } }, { passive: true });
-$("#quick").onclick = () => say({ cmd: "quick" }); $("#clock").onclick = () => say({ cmd: "notes" });
+$("#quick").onclick = () => say({ cmd: "quick" }); $("#tray").onclick = () => say({ cmd: "tray" }); $("#clock").onclick = () => say({ cmd: "notes" });
 $("#quick").onauxclick = e => { if (e.button === 1) say({ cmd: "volume", mute: true }); };
 addEventListener("resize", wake);
 
@@ -223,7 +231,7 @@ window.chrome.webview.addEventListener("message", e => {
   const m = e.data; Object.assign(S.icons, m.icons || {});
   for (const k of ["presets", "sense", "apps"]) if (k in m) S[k] = m[k];
   if (m.ink) ["#left", "body", "#right"].forEach((q, i) => { const c = $(q).classList; c.toggle("day", m.ink[i]); c.toggle("night", !m.ink[i]); });
-  if (m.cfg) { S.cfg = m.cfg; const s = S.cfg.shape, b = document.body.classList; b.toggle("wide", s.wide); b.toggle("split", s.split); b.toggle("slim", s.slim); for (const [k, v] of [["tall", s.tall + "px"], ["ends", s.ends + "px"], ["dots", s.dots + "px"], ["clock", s.clock / 100]]) document.documentElement.style.setProperty("--" + k, v); $("#bar").style.bottom = S.cfg.gap + "px"; if (pops.looks.open && !document.querySelector(".rail:active")) drawLooks(); }
+  if (m.cfg) { S.cfg = m.cfg; still = performance.now() + 700; const s = S.cfg.shape, b = document.body.classList; b.toggle("wide", s.wide); b.toggle("split", s.split); b.toggle("slim", s.slim); b.toggle("both", !S.cfg.alone); for (const [k, v] of [["tall", s.tall + "px"], ["ends", s.ends + "px"], ["dots", s.dots + "px"], ["clock", s.clock / 100]]) document.documentElement.style.setProperty("--" + k, v); $("#bar").style.bottom = S.cfg.gap + "px"; if (pops.looks.open && !document.querySelector(".rail:active")) drawLooks(); }
   if (!S.cfg) return;
   if (m.apps) { for (const k of Object.keys(S.icons)) if (!S.apps.some(a => a.key === k)) delete S.icons[k]; drawApps(); }
   if (m.sense) drawSense(); wake();

@@ -92,6 +92,54 @@ impl Default for Shape {
     }
 }
 
+/// What a look changes of the bar: never the size of the icons, their places or when it hides.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BarLook {
+    pub glass: Glass,
+    pub round: f32,
+    pub split: bool,
+}
+
+impl BarLook {
+    pub fn tidy(self) -> BarLook {
+        let c = BarCfg { glass: self.glass, shape: Shape { round: self.round, split: self.split, ..Default::default() }, ..Default::default() }.tidy();
+        BarLook { glass: c.glass, round: c.shape.round, split: c.shape.split }
+    }
+}
+
+/// The same for the Start menu.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StartLook {
+    pub style: String,
+    pub fill: f32,
+}
+
+impl StartLook {
+    pub fn tidy(self) -> StartLook {
+        let mut c = start::StartCfg { style: self.style, fill: self.fill, ..Default::default() };
+        c.tidy();
+        StartLook { style: c.style, fill: c.fill }
+    }
+}
+
+/// A look that lies over the own one for a while, because a sync preset brought it.
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Worn {
+    /// of the preset
+    pub name: String,
+    pub bar: Option<BarLook>,
+    pub start: Option<StartLook>,
+    /// the ready-made glass look that was put on over it by hand
+    pub look: String,
+    /// changed by hand: it is not decided yet what for
+    pub changed: bool,
+    /// the answer, given in the bar: it is for the preset. IVY Toolbox takes it from there.
+    pub keep: bool,
+}
+
 /// A ready-made look.
 #[derive(Clone, Serialize)]
 pub struct Preset {
@@ -157,6 +205,10 @@ pub struct BarCfg {
     /// so long it stays after the pointer left it, in milliseconds
     pub linger: f32,
     pub start: start::StartCfg,
+    /// What a sync preset puts over `glass`, the shape and the Start menu. See `outfit.rs`.
+    pub worn: Option<Worn>,
+    /// The taskbars of Windows stay out of sight as long as this one is there.
+    pub alone: bool,
     /// Can be seen in screenshots. Real glass has to look past itself, so it cannot then.
     pub shots: bool,
     pub pins: Vec<Pin>,
@@ -166,7 +218,7 @@ pub struct BarCfg {
 
 impl Default for BarCfg {
     fn default() -> Self {
-        BarCfg { on: false, preset: "liquid".into(), glass: Glass::default(), shape: Shape::default(), everywhere: true, hide: "always".into(), reach: 44.0, gap: 64.0, pace: 50.0, linger: 400.0, start: Default::default(), shots: false, pins: vec![], asked: false }
+        BarCfg { on: false, preset: "liquid".into(), glass: Glass::default(), shape: Shape::default(), everywhere: true, hide: "always".into(), reach: 44.0, gap: 64.0, pace: 50.0, linger: 400.0, start: Default::default(), worn: None, alone: true, shots: false, pins: vec![], asked: false }
     }
 }
 
@@ -186,14 +238,45 @@ impl BarCfg {
             self.hide = "always".into();
         }
         self.start.tidy();
+        if let Some(w) = self.worn.take() {
+            self.worn = Some(Worn { bar: w.bar.map(BarLook::tidy), start: w.start.map(StartLook::tidy), ..w });
+        }
         self.pins.retain(|p| !p.key.is_empty());
         self.pins.truncate(60);
         self
     }
 
+    /// As it is to be seen: what is worn lies over one's own.
+    pub fn shown(&self) -> BarCfg {
+        let mut c = self.clone();
+        let Some(w) = c.worn.take() else { return c };
+        if let Some(b) = w.bar {
+            (c.glass, c.shape.round, c.shape.split, c.preset) = (b.glass, b.round, b.split, w.look);
+        }
+        if let Some(s) = w.start {
+            (c.start.style, c.start.fill) = (s.style, s.fill);
+        }
+        c
+    }
+
+    /// It was decided what the changes are for. `mine`: they are the own look from now on.
+    pub fn settle(&mut self, mine: bool) {
+        if mine {
+            let (c, worn) = (self.shown(), self.worn.take());
+            *self = BarCfg { worn, ..c };
+        }
+        if let Some(w) = &mut self.worn {
+            (w.changed, w.keep) = (false, false);
+        }
+    }
+
     /// Puts a ready-made look on. False if there is no such look.
     pub fn wear(&mut self, id: &str) -> bool {
         let Some(p) = presets().into_iter().find(|p| p.id == id) else { return false };
+        if let Some(w) = self.worn.as_mut().filter(|w| w.bar.is_some()) {
+            (w.bar, w.look, w.changed) = (Some(BarLook { glass: p.glass, round: p.shape.round, split: p.shape.split }), id.into(), true);
+            return true;
+        }
         (self.preset, self.glass, self.shape) = (id.into(), p.glass, p.shape);
         true
     }
@@ -201,7 +284,24 @@ impl BarCfg {
     /// Changes one setting by its place, such as "/glass/blur". Only what is there already can
     /// be changed, and only to something of the same kind.
     pub fn set(&mut self, at: &str, v: &serde_json::Value) -> bool {
-        let allowed = at.starts_with("/glass/") || at.starts_with("/shape/") || at.starts_with("/start/") && at != "/start/pins" || ["/everywhere", "/hide", "/shots", "/on", "/reach", "/gap", "/pace", "/linger"].contains(&at);
+        let allowed = at.starts_with("/glass/") || at.starts_with("/shape/") || at.starts_with("/start/") && at != "/start/pins" || ["/everywhere", "/hide", "/alone", "/shots", "/on", "/reach", "/gap", "/pace", "/linger"].contains(&at);
+        // What a preset brought is changed there, not in one's own look.
+        let of_bar = at.starts_with("/glass/") || ["/shape/round", "/shape/split"].contains(&at);
+        let of_start = ["/start/style", "/start/fill"].contains(&at);
+        if self.worn.as_ref().is_some_and(|w| of_bar && w.bar.is_some() || of_start && w.start.is_some()) {
+            let mut c = self.shown();
+            if !c.set(at, v) {
+                return false;
+            }
+            let w = self.worn.as_mut().unwrap();
+            if of_bar {
+                w.bar = Some(BarLook { glass: c.glass, round: c.shape.round, split: c.shape.split });
+            } else {
+                w.start = Some(StartLook { style: c.start.style, fill: c.start.fill });
+            }
+            w.changed = true;
+            return true;
+        }
         let Ok(mut all) = serde_json::to_value(&*self) else { return false };
         let Some(old) = all.pointer_mut(at).filter(|_| allowed) else { return false };
         if std::mem::discriminant(old) != std::mem::discriminant(v) {
@@ -254,6 +354,40 @@ pub fn desk() -> Option<HWND> {
     unsafe { FindWindowW(desk_name(), None).ok().filter(|h| !h.is_invalid()) }
 }
 
+/// On that window while the taskbars of Windows are kept out of sight.
+pub const HOLDS: PCWSTR = w!("IvyHolds");
+
+/// Does the floating taskbar stand in for the ones of Windows right now?
+pub fn stands_in() -> bool {
+    desk().is_some_and(|h| unsafe { !GetPropW(h, HOLDS).is_invalid() })
+}
+
+/// The watchdog: a second copy of the program without a window. It waits for the bar `pid` to end, in
+/// whatever way, and gives the taskbars of Windows back. Also when the bar does not answer any more.
+pub fn guard(pid: u32) {
+    use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+    let Ok(p) = (unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) }) else { return crate::taskbar::Curtain::lift() };
+    let mut deaf = 0;
+    loop {
+        if unsafe { WaitForSingleObject(p, 1000) } != WAIT_TIMEOUT {
+            break;
+        }
+        let answers = desk().is_none_or(|h| unsafe { SendMessageTimeoutW(h, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 1500, None).0 != 0 });
+        deaf = if answers { 0 } else { deaf + 1 };
+        // Frozen for good. If it comes round after all, it takes them again.
+        if deaf >= 3 {
+            crate::taskbar::Curtain::lift();
+        }
+    }
+    unsafe {
+        let _ = CloseHandle(p);
+    }
+    // Another one may have taken its place already, as after an update.
+    if !stands_in() {
+        crate::taskbar::Curtain::lift();
+    }
+}
+
 /// Hands an order to the running bar. False if none runs or it does not answer.
 pub fn tell(order: &serde_json::Value) -> bool {
     let Some(h) = desk() else { return false };
@@ -293,6 +427,19 @@ pub fn change(f: impl FnOnce(&mut BarCfg)) {
     }
 }
 
+/// A sync preset brings a look for the bar, or takes it away again. Nothing is written for somebody
+/// who never used the bar.
+pub fn dress(worn: Option<Worn>) {
+    if file().exists() && BarCfg::load().worn != worn {
+        change(|c| c.worn = worn);
+    }
+}
+
+/// Tells IVY Toolbox that something about the look was changed or decided in the bar.
+pub fn call_toolbox() {
+    crate::sys::bar_calls();
+}
+
 /// The switch in IVY Toolbox.
 pub fn turn(on: bool) -> std::io::Result<()> {
     change(|c| c.on = on);
@@ -306,7 +453,8 @@ pub fn turn(on: bool) -> std::io::Result<()> {
 /// What the page of IVY Toolbox has to know.
 pub fn about() -> serde_json::Value {
     let there = std::env::current_exe().is_ok_and(|e| e.with_file_name(EXE).exists());
-    serde_json::json!({ "there": there, "runs": desk().is_some(), "cfg": BarCfg::load(), "presets": presets() })
+    let c = BarCfg::load();
+    serde_json::json!({ "there": there, "runs": desk().is_some(), "cfg": c.shown(), "worn": c.worn.map(|w| serde_json::json!({ "name": w.name, "changed": w.changed })), "presets": presets() })
 }
 
 #[cfg(test)]
@@ -339,11 +487,37 @@ mod tests {
         assert!(c.set("/glass/tint", &json!("#102030")) && c.glass.tint == "#102030");
         assert!(c.set("/glass/tint", &json!("red")) && c.glass.tint == "#ffffff");
         assert!(c.set("/hide", &json!("sideways")) && c.hide == "always");
+        assert!(c.alone && c.set("/alone", &json!(false)) && !c.alone);
         assert!(c.set("/reach", &json!(120)) && c.reach == 120.0 && c.set("/gap", &json!(-9)) && c.gap == 0.0);
         assert!(c.set("/start/style", &json!("slim")) && c.start.style == "slim" && c.set("/start/cols", &json!(7)) && c.start.cols == 7.0);
         assert!(!c.set("/start/pins", &json!([])));
         // Not what it is, not there, or none of the page's business.
         assert!(!c.set("/glass/blur", &json!("much")) && !c.set("/glass/nothing", &json!(1)) && !c.set("/pins", &json!([])));
+    }
+
+    #[test]
+    fn a_worn_look_lies_over_ones_own() {
+        let mut c = BarCfg::default();
+        c.shape.icon = 50.0;
+        c.wear("neon");
+        c.shape.icon = 50.0;
+        let own = c.clone();
+        let fire = BarLook { glass: Glass { blur: 77.0, ..Default::default() }, round: 20.0, split: true };
+        c.worn = Some(Worn { name: "Fireplace".into(), bar: Some(fire.clone()), ..Default::default() });
+        let s = c.shown();
+        // Glass and shape change; icons, layout and what hides it do not.
+        assert!(s.glass == fire.glass && s.shape.split && s.shape.icon == 50.0 && s.start == own.start && s.hide == own.hide);
+        // A change by hand lands in what is worn.
+        assert!(c.set("/glass/blur", &json!(10.0)) && c.glass == own.glass && c.shown().glass.blur == 10.0 && c.worn.as_ref().unwrap().changed);
+        // The Start menu is not worn, so that is the own one.
+        assert!(c.set("/start/style", &json!("slim")) && c.start.style == "slim");
+        assert!(c.wear("aurora") && c.preset == "neon" && c.shown().preset == "aurora");
+        let mut mine = c.clone();
+        mine.settle(true);
+        assert!(mine.glass == c.shown().glass && mine.preset == "aurora" && !mine.worn.as_ref().unwrap().changed && mine.shape.icon == 50.0);
+        c.settle(false);
+        c.worn = None;
+        assert!(c.glass == own.glass && c.shape == own.shape && c.preset == "neon");
     }
 
     #[test]

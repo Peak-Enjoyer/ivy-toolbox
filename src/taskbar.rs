@@ -332,9 +332,9 @@ fn home(r: &RECT, screens: impl Iterator<Item = RECT>) -> Option<usize> {
 }
 
 impl Bar {
-    /// Windows leaves a taskbar out of its list of windows for some seconds after it was opened,
-    /// so they are looked for in two ways, and the `known` ones stay as long as they exist.
-    fn all(known: &[HWND]) -> Vec<Bar> {
+    /// Every taskbar there is. Windows leaves one out of its list of windows for some seconds after
+    /// it was opened, so they are looked for in two ways, and the `known` ones stay as long as they exist.
+    fn handles(known: &[HWND]) -> Vec<HWND> {
         let Some(chief) = (unsafe { FindWindowW(w!("Shell_TrayWnd"), None).ok().filter(|h| !h.is_invalid()) }) else { return vec![] };
         const OTHER: windows::core::PCWSTR = w!("Shell_SecondaryTrayWnd");
         let mut seen = vec![chief];
@@ -358,6 +358,13 @@ impl Bar {
                 found.push(h);
             }
         }
+        found
+    }
+
+    /// Those that lie at the bottom of a monitor, the first one of Explorer in front.
+    fn all(known: &[HWND]) -> Vec<Bar> {
+        let found = Bar::handles(known);
+        let Some(&chief) = found.first() else { return vec![] };
         let screens = monitors();
         found
             .into_iter()
@@ -447,6 +454,77 @@ impl Bar {
         if self.veiled() {
             self.unveil();
             self.close();
+        }
+    }
+}
+
+/// Keeps the taskbars of Windows out of sight while the floating one stands in for them. They go on
+/// working unseen, so the Windows key, Win+X and the like do what they always do; clicks go through
+/// them. Nothing of this outlives the floating bar: it lifts the curtain when it ends, its watchdog
+/// does when it crashed, and so does `run` here when it finds one that nobody holds.
+#[derive(Default)]
+pub struct Curtain {
+    known: Vec<HWND>,
+    /// The main taskbar is shown for a moment, on request. Since when nobody uses it.
+    peek: Option<Instant>,
+}
+
+impl Curtain {
+    fn one(h: HWND) -> Bar {
+        Bar { h, chief: h, monitor: HMONITOR::default(), screen: RECT::default(), dpi: 96 }
+    }
+
+    /// To be called again and again: Explorer makes taskbars anew when it restarts or a monitor comes.
+    /// `search`: look for new ones, too.
+    pub fn hold(&mut self, search: bool) {
+        if search || self.known.is_empty() {
+            self.known = Bar::handles(&self.known);
+        }
+        if self.peeking() {
+            return;
+        }
+        for b in self.known.iter().map(|h| Curtain::one(*h)) {
+            if !b.veiled() || b.style() & WS_EX_TRANSPARENT.0 == 0 {
+                b.veil();
+            }
+        }
+    }
+
+    /// Shows the main taskbar with the icons next to its clock, until the pointer has left it.
+    pub fn peek(&mut self) {
+        if let Some(b) = Bar::all(&self.known).into_iter().find(Bar::main) {
+            b.unveil();
+            b.layer(HWND_TOPMOST);
+            b.open();
+            // Time to get there with the pointer.
+            self.peek = Some(Instant::now() + Duration::from_millis(2500));
+        }
+    }
+
+    fn peeking(&mut self) -> bool {
+        let Some(since) = self.peek else { return false };
+        let Some(b) = Bar::all(&self.known).into_iter().find(Bar::main) else {
+            self.peek = None;
+            return false;
+        };
+        let (x, y) = sys::pointer();
+        let p = POINT { x, y };
+        let used = rect_of(b.h).is_some_and(|r| x >= r.left && x < r.right && y >= r.top - 4 && y < r.bottom) || shell_busy(p, &b);
+        if used {
+            self.peek = Some(Instant::now());
+        } else if since.elapsed() > Duration::from_millis(700) {
+            self.peek = None;
+            b.close();
+        }
+        self.peek.is_some()
+    }
+
+    /// Gives all of them back.
+    pub fn lift() {
+        for b in Bar::handles(&[]).into_iter().map(Curtain::one) {
+            if b.veiled() {
+                b.unveil();
+            }
         }
     }
 }
@@ -899,10 +977,23 @@ impl Watch {
 fn run() {
     let begin = Instant::now();
     // Left unseen by a program that was ended in the middle of it.
-    Bar::all(&[]).iter().for_each(Bar::free);
+    if !crate::bar::stands_in() {
+        Bar::all(&[]).iter().for_each(Bar::free);
+    }
+    let (mut stands_in, mut looked) = (false, None::<Instant>);
     let mut watches: Vec<Watch> = vec![];
     let (mut asked, mut hiding) = (None::<Instant>, false);
     while !QUIT.load(Relaxed) {
+        // While the floating taskbar stands in for them, nothing is done here: only one of the two.
+        if looked.is_none_or(|t| t.elapsed() > Duration::from_millis(150)) {
+            (stands_in, looked) = (crate::bar::stands_in(), Some(Instant::now()));
+        }
+        if stands_in {
+            watches.iter_mut().filter(|w| w.state != State::Rest || w.picture.is_some() || w.dressed).for_each(Watch::free);
+            (watches, asked) = (vec![], None);
+            std::thread::sleep(Duration::from_millis(100));
+            continue;
+        }
         // All this changes only when somebody changes the settings of Windows or plugs in a monitor.
         let idle = watches.iter().all(|w| w.state == State::Rest && w.picture.is_none());
         if asked.is_none_or(|t| t.elapsed() > Duration::from_secs(if idle { 1 } else { 10 })) {
@@ -917,6 +1008,11 @@ fn run() {
             });
             for b in now {
                 match watches.iter_mut().find(|w| w.bar.h == b.h) {
+                    // Unseen although nobody here did that: left over from a floating bar that crashed.
+                    Some(w) if w.state == State::Rest && w.picture.is_none() && b.veiled() => {
+                        w.bar = b;
+                        b.free();
+                    }
                     Some(w) => w.bar = b,
                     None => watches.push(Watch::new(b)),
                 }
@@ -966,7 +1062,9 @@ pub fn start() {
 pub fn stop() {
     QUIT.store(true, Relaxed);
     std::thread::sleep(Duration::from_millis(25));
-    Bar::all(&[]).iter().for_each(Bar::free);
+    if !crate::bar::stands_in() {
+        Bar::all(&[]).iter().for_each(Bar::free);
+    }
 }
 
 #[cfg(test)]

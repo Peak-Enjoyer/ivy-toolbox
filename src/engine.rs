@@ -55,6 +55,8 @@ pub struct Shared {
     pub gpu: Mutex<Option<Card>>,
     pub temp: Mutex<Option<f32>>,
     pub quit: AtomicBool,
+    /// who changes the looks along with the presets, to be woken by every change
+    pub dresser: std::sync::OnceLock<std::thread::Thread>,
     /// goes up when a monitor is plugged in, turned or resized
     pub screens: AtomicU64,
     /// the side monitors need the picture of the main one
@@ -162,6 +164,9 @@ impl Shared {
             crate::mine::keep(&mut c);
         }
         self.rev.fetch_add(1, Relaxed);
+        if let Some(t) = self.dresser.get() {
+            t.unpark();
+        }
     }
 }
 

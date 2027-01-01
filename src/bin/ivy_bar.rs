@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 //! The floating taskbar as a program of its own. It reads which windows are open, tells its page,
-//! and does what is clicked there. The Windows taskbar is never touched here.
+//! and does what is clicked there. While it runs the taskbars of Windows are out of sight; a second
+//! copy of it (`--guard`) watches over that and gives them back if this one crashes.
 //!
 //! `--quit` ends the running one. Always set `IVY_BAR_TEST=1` for tests, or the orders go to the
 //! bar that is in use. for tests: `--stay` never hides it, `--seen` lets the bar be photographed, `--for 20`
@@ -12,6 +13,7 @@ use ivy::bar::start::{self, Clerk, Job, Used};
 use ivy::bar::view::{self, Place, Stage, View};
 use ivy::bar::{self, BarCfg};
 use ivy::sys;
+use ivy::taskbar::Curtain;
 use serde_json::{json, Value};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -41,6 +43,8 @@ thread_local! {
     static MOVED: Cell<bool> = const { Cell::new(false) };
     static DESK: Cell<isize> = const { Cell::new(0) };
     static HOOK: Cell<u32> = const { Cell::new(0) };
+    /// Explorer says this when it has made its taskbars, also after a restart
+    static MADE: Cell<u32> = const { Cell::new(0) };
     static FLASH: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(vec![]) };
 }
 
@@ -158,6 +162,10 @@ struct App {
     save: Option<Instant>,
     fast: bool,
     places: Option<Instant>,
+    /// keeps the taskbars of Windows out of sight, and who watches over that
+    curtain: Option<Curtain>,
+    guard: Option<std::process::Child>,
+    turns: u32,
     /// a page is gone, so its browser part has to be new as well
     anew: bool,
     quit: bool,
@@ -176,7 +184,7 @@ impl App {
             }
         }
         for p in view::places().into_iter().filter(|p| p.main || self.cfg.everywhere) {
-            match View::open(&self.stage, &p, &self.cfg, self.seen) {
+            match View::open(&self.stage, &p, &self.cfg.shown(), self.seen) {
                 Ok(v) => self.bars.push(Bar { v, ready: false, icons: HashSet::new(), busy: false, hull: None, on: false, left: Instant::now(), sinking: None, ink: [false; 3], born: Instant::now(), moved: 0 }),
                 Err(e) => {
                     eprintln!("{}: {e}", p.name);
@@ -187,7 +195,8 @@ impl App {
     }
 
     fn settings(&self) -> Value {
-        let mut c = serde_json::to_value(&self.cfg).unwrap_or_default();
+        let mut c = serde_json::to_value(self.cfg.shown()).unwrap_or_default();
+        c["worn"] = self.cfg.worn.as_ref().map(|w| json!({ "name": w.name, "changed": w.changed })).unwrap_or_default();
         // What is pinned the page hears with the programs.
         c.as_object_mut().map(|c| c.remove("pins"));
         c["start"].as_object_mut().map(|c| c.remove("pins"));
@@ -264,8 +273,9 @@ impl App {
     }
 
     fn changed(&mut self) {
+        let shown = self.cfg.shown();
         for b in &self.bars {
-            b.v.wear(&self.cfg, self.seen);
+            b.v.wear(&shown, self.seen);
             b.v.tell(&json!({ "cfg": self.settings() }));
         }
         self.save = Some(Instant::now());
@@ -337,6 +347,12 @@ impl App {
                 self.cfg.pins.sort_by_key(|p| at(&p.key));
                 self.save = Some(Instant::now());
                 self.refresh();
+            }
+            // The icons next to the clock of Windows: its own taskbar, for a moment.
+            "tray" => {
+                if let Some(c) = &mut self.curtain {
+                    c.peek();
+                }
             }
             "start" => chord(&[VK_LWIN]),
             "power_menu" => chord(&[VK_LWIN, VK_X]),
@@ -455,6 +471,25 @@ impl App {
                     self.places = Some(Instant::now());
                 }
             }
+            // What was changed by hand while a sync preset has its look on: for that preset, which
+            // IVY Toolbox keeps, for oneself, or only until the next one.
+            "keep" => {
+                match m["for"].as_str() {
+                    Some("own") => self.cfg.settle(true),
+                    Some("preset") => {
+                        if let Some(w) = &mut self.cfg.worn {
+                            (w.keep, w.changed) = (true, false);
+                        }
+                    }
+                    _ => self.cfg.settle(false),
+                }
+                self.changed();
+                if !self.seen {
+                    self.save = None;
+                    let _ = self.cfg.save();
+                    bar::call_toolbox();
+                }
+            }
             "quit" => {
                 // Closed by its own menu it stays closed; IVY Toolbox only sends it home.
                 if from != 0 {
@@ -542,10 +577,44 @@ impl App {
         })
     }
 
+    /// Stands in for the taskbars of Windows, or gives them back.
+    fn stand_in(&mut self) {
+        // Never for a test: there it would be the one in use that loses its curtain afterwards.
+        let want = self.cfg.alone && !self.quit && std::env::var_os("IVY_BAR_TEST").is_none();
+        if !want {
+            if self.curtain.take().is_some() {
+                let _ = unsafe { RemovePropW(self.desk, bar::HOLDS) };
+                Curtain::lift();
+            }
+            return;
+        }
+        // Somebody has to be there who gives them back if this program cannot.
+        if self.guard.as_mut().is_none_or(|g| !matches!(g.try_wait(), Ok(None))) {
+            self.guard = std::env::current_exe().ok().and_then(|e| std::process::Command::new(e).args(["--guard", &std::process::id().to_string()]).spawn().ok());
+            if self.guard.is_none() {
+                return;
+            }
+        }
+        let search = self.turns % 4 == 0;
+        match &mut self.curtain {
+            Some(c) => c.hold(search),
+            // First it is only announced: Taskbar Fix has to let go of them before.
+            None => {
+                if unsafe { SetPropW(self.desk, bar::HOLDS, Some(HANDLE(1 as *mut _))) }.is_ok() {
+                    std::thread::sleep(Duration::from_millis(380));
+                    self.curtain = Some(Curtain::default());
+                }
+            }
+        }
+    }
+
     /// Four times a second: what can wait.
     fn turn(&mut self) {
+        self.turns = self.turns.wrapping_add(1);
+        self.stand_in();
+        let shown = self.cfg.shown().glass;
         for b in self.bars.iter_mut().filter(|b| b.ready) {
-            let g = &self.cfg.glass;
+            let g = &shown;
             let light = if g.live && !self.cfg.shots { b.v.bright() } else { [seen_light(0.45, g); 3] };
             // Between the two it stays as it is, so the writing does not flicker.
             let ink = std::array::from_fn(|i| if light[i] > 0.62 { true } else if light[i] < 0.52 { false } else { b.ink[i] });
@@ -567,6 +636,9 @@ impl App {
             self.save = None;
             if !self.seen {
                 let _ = self.cfg.save();
+                if self.cfg.worn.as_ref().is_some_and(|w| w.changed) {
+                    bar::call_toolbox();
+                }
             }
         }
         if MOVED.take() {
@@ -594,6 +666,9 @@ unsafe extern "system" fn desk(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             None => return LRESULT(0),
         },
         WM_DISPLAYCHANGE | WM_DPICHANGED => MOVED.set(true),
+        m if m == MADE.get() && m != 0 => {
+            let _ = PostMessageW(Some(h), WM_TIMER, WPARAM(TURN), LPARAM(0));
+        }
         WM_ENDSESSION if wp.0 != 0 => PostQuitMessage(0),
         // HSHELL_FLASH: a program wants to be looked at.
         m if m == HOOK.get() && m != 0 && wp.0 == 0x8006 => {
@@ -616,6 +691,10 @@ fn main() -> windows::core::Result<()> {
     sys::real_pixels();
     let args: Vec<String> = std::env::args().collect();
     let after = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned();
+    if let Some(pid) = after("--guard").and_then(|p| p.parse().ok()) {
+        bar::guard(pid);
+        return Ok(());
+    }
     if args.iter().any(|a| a == "--quit") {
         bar::stop();
         return Ok(());
@@ -658,12 +737,13 @@ fn main() -> windows::core::Result<()> {
         let h = CreateWindowExW(WS_EX_TOOLWINDOW, bar::desk_name(), PCWSTR::null(), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst), None)?;
         DESK.set(h.0 as isize);
         HOOK.set(RegisterWindowMessageW(w!("SHELLHOOK")));
+        MADE.set(RegisterWindowMessageW(w!("TaskbarCreated")));
         let _ = RegisterShellHookWindow(h);
         for (a, z) in [(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND), (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND), (EVENT_OBJECT_CREATE, EVENT_OBJECT_HIDE), (EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE), (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED)] {
             SetWinEventHook(a, z, None, Some(event), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         }
         let stage = Stage::new()?;
-        let mut app = App { desk: h, cfg, stage, bars: vec![], known: Known::default(), wins: vec![], front: 0, last: HashMap::new(), ears: Ears::start(h.0 as isize), clerk: Clerk::start(h.0 as isize, LOOKED_UP), all: Value::Null, all_at: Some(Instant::now()), used: Used::load(), before: 0, seen, save: None, fast: false, places: None, anew: false, quit: false };
+        let mut app = App { desk: h, cfg, stage, bars: vec![], known: Known::default(), wins: vec![], front: 0, last: HashMap::new(), ears: Ears::start(h.0 as isize), clerk: Clerk::start(h.0 as isize, LOOKED_UP), all: Value::Null, all_at: Some(Instant::now()), used: Used::load(), before: 0, seen, save: None, fast: false, places: None, curtain: None, guard: None, turns: 0, anew: false, quit: false };
         // So the Start menu is filled when it is opened for the first time.
         app.clerk.ask(Job::All);
         app.open_bars();
@@ -709,6 +789,8 @@ fn main() -> windows::core::Result<()> {
         if !app.seen && app.save.is_some() {
             let _ = app.cfg.save();
         }
+        app.quit = true;
+        app.stand_in();
         for b in app.bars.drain(..) {
             let (all, fresh) = b.v.drawn();
             eprintln!("{}: the glass was drawn {all} times, {fresh} of them for what is behind it; the page moved it {} times", b.v.place.name, b.moved);

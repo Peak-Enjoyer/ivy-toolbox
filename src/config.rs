@@ -18,6 +18,10 @@ pub const ZOOM: (f32, f32) = (0.5, 2.5);
 #[serde(default)]
 pub struct UiCfg {
     pub theme: String,
+    /// The theme a sync preset put over it, empty = none. See `outfit.rs`.
+    pub worn: String,
+    /// that one was changed by hand, and it is not decided yet what for
+    pub tried: bool,
     pub day: bool,
     /// size of everything, 1 is 100 %
     pub zoom: f32,
@@ -33,11 +37,16 @@ pub struct UiCfg {
 
 impl Default for UiCfg {
     fn default() -> Self {
-        UiCfg { theme: "trixie".into(), day: false, zoom: 1.0, back: "#191237".into(), bar: "#4a3596".into(), w: 1280.0, h: 860.0, max: false, more: Default::default() }
+        UiCfg { theme: "trixie".into(), worn: String::new(), tried: false, day: false, zoom: 1.0, back: "#191237".into(), bar: "#4a3596".into(), w: 1280.0, h: 860.0, max: false, more: Default::default() }
     }
 }
 
 impl UiCfg {
+    /// The theme that is to be seen.
+    pub fn shown(&self) -> &str {
+        if self.worn.is_empty() { &self.theme } else { &self.worn }
+    }
+
     /// What the page sends when its look was changed.
     pub fn take(&mut self, v: &serde_json::Value) {
         for (to, key) in [(&mut self.theme, "theme"), (&mut self.back, "back"), (&mut self.bar, "bar")] {
@@ -56,6 +65,9 @@ impl UiCfg {
         let plain = |s: &str| !s.is_empty() && s.len() <= 24 && s.bytes().all(|b| b.is_ascii_alphanumeric());
         if !plain(&self.theme) {
             self.theme = d.theme;
+        }
+        if !plain(&self.worn) {
+            (self.worn, self.tried) = (String::new(), false);
         }
         if rgb(&self.back).is_none() || rgb(&self.bar).is_none() {
             (self.back, self.bar) = (d.back, d.bar);
@@ -280,6 +292,7 @@ impl Config {
         self.taskbar.tidy();
         self.screen.level = self.screen.level.min(100);
         self.mine.tidy();
+        self.sync.looks.values_mut().for_each(|k| k.tidy());
         // Settings a preset may no longer bring along.
         self.sync.tweaks.values_mut().for_each(|t| t.retain(|k, _| crate::presets::allowed(k)));
         // What the running preset has to give back: also the microphone, which no setting of a

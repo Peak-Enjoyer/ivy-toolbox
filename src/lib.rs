@@ -31,6 +31,7 @@ pub mod media;
 pub mod mine;
 pub mod modes;
 pub mod mouse;
+pub mod outfit;
 pub mod output;
 pub mod overlay;
 pub mod page;

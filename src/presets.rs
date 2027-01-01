@@ -94,6 +94,10 @@ pub struct SyncCfg {
     pub before: Option<Before>,
     /// what was changed for each preset in its own settings
     pub tweaks: BTreeMap<String, Tweaks>,
+    /// The window and the taskbar keep their own look, whatever preset runs.
+    pub own_look: bool,
+    /// what the user chose for presets instead of the suggested look, see `outfit.rs`
+    pub looks: BTreeMap<String, crate::outfit::Choice>,
 }
 
 impl SyncCfg {

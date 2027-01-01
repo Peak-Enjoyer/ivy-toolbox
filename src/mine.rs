@@ -44,6 +44,8 @@ pub struct Place {
     /// empty = "My preset" and its number
     pub name: String,
     pub look: Option<Look>,
+    /// the theme and the taskbar that go with it
+    pub dress: crate::outfit::Choice,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -66,6 +68,7 @@ impl Default for MineCfg {
 impl MineCfg {
     pub fn tidy(&mut self) {
         self.places.resize_with(PLACES, Default::default);
+        self.places.iter_mut().for_each(|p| p.dress.tidy());
         self.at = self.at.filter(|&i| i < PLACES && self.places[i].look.is_some());
     }
 }
@@ -275,12 +278,12 @@ pub fn summary(c: &Config) -> Value {
         .places
         .iter()
         .map(|p| match &p.look {
-            None => json!({ "name": p.name }),
+            None => json!({ "name": p.name, "dress": p.dress }),
             Some(l) => {
                 let def = crate::modes::def(&l.mode);
                 let own = l.modes.get(&l.mode).map(|m| m.colors.clone()).filter(|c| !c.is_empty());
                 let colors = own.unwrap_or_else(|| def.map(|d| d.colors.iter().map(|c| c.to_string()).collect()).unwrap_or_default());
-                json!({ "name": p.name, "used": true, "effect": def.map(|d| d.name), "colors": colors, "cooler": l.frost.on.then_some(&l.frost.item) })
+                json!({ "name": p.name, "dress": p.dress, "used": true, "effect": def.map(|d| d.name), "colors": colors, "cooler": l.frost.on.then_some(&l.frost.item) })
             }
         })
         .collect();

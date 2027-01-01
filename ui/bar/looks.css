@@ -2,3 +2,7 @@
 .gscene u { position: absolute; bottom: 9px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; align-items: center; text-decoration: none; }
 .gscene s { height: 20px; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 7px; text-decoration: none; border: 1px solid; box-sizing: border-box; }
 .gscene s i { width: 9px; height: 9px; border-radius: 3px; background: linear-gradient(140deg, #fff, rgba(255,255,255,.55)); }
+.ofit s i { width: 7px; height: 7px; } .ofit s { padding: 0 6px; } .ofit u { bottom: 7px; }
+.ostart { position: absolute; left: 50%; bottom: 33px; transform: translateX(-50%); display: grid; gap: 2.5px; padding: 4px; border: 1px solid rgba(255,255,255,.45); border-radius: 6px; background: rgba(20,22,34,.5); box-sizing: border-box; font-style: normal; }
+.ostart i { height: 5px; border-radius: 2px; background: rgba(255,255,255,.75); } .ostart.tiles { width: 46px; grid-template-columns: repeat(4, 1fr); } .ostart.spot { width: 54px; grid-template-columns: repeat(5, 1fr); } .ostart.slim { width: 26px; grid-template-columns: 1fr; gap: 2px; } .ostart.slim i { height: 3px; }
+.ostart.classic { width: 58px; grid-template-columns: 2fr 1fr 1fr; } .ostart.classic i:nth-child(3n + 1) { opacity: .55; }

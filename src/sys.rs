@@ -290,6 +290,8 @@ pub enum News {
     /// a mouse button that needs this program, by its carrier
     Mouse(usize),
     ScreensChanged,
+    /// the floating taskbar: its look was changed by hand, or it was decided what for
+    Bar,
 }
 
 type Handler = Box<dyn Fn(News) + Send + Sync>;
@@ -304,6 +306,7 @@ const WM_MAIN: u32 = WM_APP + 5;
 const WM_HALO: u32 = WM_APP + 6;
 const WM_CARRIERS: u32 = WM_APP + 7;
 const WM_TOUCH: u32 = WM_APP + 8;
+const WM_BAR: u32 = WM_APP + 9;
 const CARRIER: usize = 20;
 /// False while another program holds one of the media keys the mouse buttons use.
 pub static CARRIERS_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -424,6 +427,15 @@ pub fn first_copy() -> bool {
     }
 }
 
+/// Called by the floating taskbar, which is a program of its own. Nothing happens if this one does not run.
+pub fn bar_calls() {
+    unsafe {
+        if let Ok(h) = FindWindowW(CLASS, PCWSTR::null()) {
+            let _ = PostMessageW(Some(h), WM_BAR, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
 pub fn listen(h: Handler) {
     let _ = HANDLER.set(h);
     std::thread::Builder::new()
@@ -490,6 +502,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
         WM_ENDSESSION if wp.0 != 0 => tell(News::Ending),
         WM_DISPLAYCHANGE => tell(News::ScreensChanged),
         WM_SHOW => tell(News::Show),
+        WM_BAR => tell(News::Bar),
         WM_HOTKEY if wp.0 >= CARRIER => tell(News::Mouse(wp.0 - CARRIER)),
         WM_HOTKEY => tell(News::Key(wp.0)),
         WM_CARRIERS => {

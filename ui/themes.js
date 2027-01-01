@@ -140,6 +140,22 @@ const THEMES = [
     n: "#3f2359 #241236 #0f0818 #1d1029 #281838 #fdeede #ff8f2e #a6e05a #b27cf0", d: "#5b3480 #3e205c #fdf9f4 #f6e6d6 #ffffff #2c1642 #c85a08 #4f7a14 #ffb04a" },
   { id: "cabin", name: "Winter Cabin", about: "Deep snow and one lit window", motif: "snow", pic: "ivy:snow",
     n: "#274463 #162a41 #0b1522 #142335 #1d2f45 #eef5fd #ffc06a #8fc4f0 #e07a6a", d: "#3f688f #2b4c6e #f7fbff #dce9f5 #ffffff #18304a #a35f0c #2c6fa8 #ffcf8a" },
+
+  ["moods", "Made for the sync presets"],
+  { id: "storm", name: "Thunderstorm", about: "Heavy clouds and lightning over the city", motif: "rain", pic: "ivy:ripples",
+    n: "#333a6b #1a1e3d #0c0f1f #1b2038 #232a49 #eef0ff #8f9bff #f4f1a8 #7d63c8", d: "#5a629e #3d4378 #f5f6fc #dfe3f3 #ffffff #1c2140 #4a55c4 #8a7a10 #7d63c8" },
+  { id: "lava", name: "Lava Lamp", about: "Warm wax that rises, sinks and melts together", motif: "wax", pic: "ivy:lava",
+    n: "#7a1560 #420a3c #1a0524 #34103a #421848 #ffeef0 #ff6a2f #ffb000 #c93ad8", d: "#a8208a #74125e #fff7f8 #fbe0ea #ffffff #43103c #d6420c #a3189a #ffb347" },
+  { id: "hyper", name: "Hyperspace", about: "Every star a streak of light", motif: "shooting", pic: "ivy:warp",
+    n: "#16264f #0a1330 #02040a #081022 #101b36 #eef5ff #8fc0ff #ffffff #2f6bff", d: "#2f4f9a #1c3470 #f6f9ff #dce7fb #ffffff #0f1d42 #1f55d0 #4a6ab0 #8fc0ff" },
+  { id: "hole", name: "Black Hole", about: "Glowing dust on its last round", motif: "embers", pic: "ivy:blackhole",
+    n: "#3a1a0c #1c0c06 #060304 #120806 #1f110b #fff0e4 #ff8a2a #ffb347 #a83a10", d: "#8a3d12 #5c270b #fffaf5 #fbe6d6 #ffffff #35170a #c4520a #8f5a06 #ffb347" },
+  { id: "matrix", name: "Code Rain", about: "Green characters, falling all night", motif: "code", pic: "ivy:code",
+    n: "#0c3a20 #061f11 #020805 #06140c #0b2014 #e4ffee #2bff7a #b6ffce #00a844", d: "#1c6b3e #114a29 #f4fcf7 #d9f3e3 #ffffff #0c3019 #0a8a42 #3f6a4e #6fe09a" },
+  { id: "reactor", name: "Reactor", about: "A blue core that hums and breathes", motif: "spin", pic: "ivy:reactor",
+    n: "#0b3a66 #06203c #030b16 #07182b #0c2440 #e6f7ff #22ddff #6aa8ff #0057ff", d: "#125f9e #0b4272 #f3fafe #d5ebf8 #ffffff #0a2c4a #0579a8 #2a5ccc #45d6f5" },
+  { id: "heart", name: "Heartbeat", about: "Two beats and a pause", motif: "hearts", pic: "ivy:pulse",
+    n: "#7a1028 #440815 #1a0509 #310b13 #3e121b #ffecef #ff5a72 #ffb3bd #c01636", d: "#b01c3c #7c1028 #fff7f8 #fbdfe4 #ffffff #44101c #cc1f42 #a0405a #ff9aa8" },
 ];
 const THEME = id => id === "own" ? ownTheme() : THEMES.find(t => t.id === id) || THEMES.find(t => t.id === "trixie");
 
@@ -244,7 +260,7 @@ const MOTIF = {
   petals: [["petal", 26, 11, 22, "fall", .55]], snow: [["flake", 14, 11, 24, "fall", .45], ["dot", 44, 2, 5, "fall", .5]],
   leaves: [["leaf", 16, 18, 36, "fall", .5]], spark: [["star4", 18, 10, 30, "shine", .5], ["dot", 26, 2, 5, "rise", .5]],
   pages: [["page", 9, 20, 40, "float", .3], ["dot", 24, 1.5, 3.5, "float", .5]], code: [["code", 26, 11, 19, "rise", .4], ["dot", 20, 1.5, 3, "shine", .5]], rain: [["drop", 60, 10, 24, "rain", .45]], sand: [["dot", 50, 1.2, 3.4, "float", .6], ["star4", 5, 8, 14, "shine", .5]],
-  spin: [["dot", 30, 1.5, 4, "float", .7]], ivy: [["butterfly", 4, 26, 46, "flutter", .95], ["dot", 26, 2, 5, "float", .5]],
+  spin: [["dot", 30, 1.5, 4, "float", .7]], wax: [["dot", 9, 26, 68, "rise", .26], ["dot", 16, 6, 18, "rise", .4]], shooting: [["dot", 80, 1.2, 3, "shine", .8], ["star4", 8, 12, 24, "shoot", .85]], ivy: [["butterfly", 4, 26, 46, "flutter", .95], ["dot", 26, 2, 5, "float", .5]],
 };
 const MOTIF_NAMES = [["none", "Nothing"], ["sparkle", "Sparkles"], ["magic", "Magic stars"], ["night", "Night sky"], ["party", "Balloons and confetti"], ["clouds", "Clouds"], ["meadow", "Butterflies and flowers"], ["ivy", "Ivy and butterflies"], ["gems", "Gems"], ["hearts", "Hearts"], ["petals", "Petals"], ["leaves", "Leaves"], ["bubbles", "Bubbles"], ["snow", "Snow"], ["rain", "Rain"], ["code", "Code"], ["pages", "Pages"], ["embers", "Embers"], ["beat", "Music"], ["spin", "Turning light"]];
 

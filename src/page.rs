@@ -21,9 +21,17 @@ pub fn html() -> String {
     FRAME.replacen("/*STYLE*/", &format!("{STYLE}{AI_STYLE}{GLASS_STYLE}{LOOKS_STYLE}"), 1).replacen("/*SCRIPT*/", &format!("\"use strict\";\n{LOOKS}{THEMES}\n{ART}\n{GLASS}\n{KEYS}\n{TOUCH}\n{AI_GLASS}\n{AI}\n{SCRIPT}"), 1)
 }
 
+/// The colors of the window and of its title bar before the page is there, out of the list of themes.
+/// The page works them out more finely once it runs.
+pub fn first_colors(theme: &str, day: bool) -> Option<(String, String)> {
+    let t = THEMES.split_once(&format!("{{ id: \"{theme}\""))?.1;
+    let c: Vec<&str> = t.split_once(if day { " d: \"" } else { " n: \"" })?.1.split('"').next()?.split(' ').collect();
+    (c.len() == 9).then(|| (c[2].into(), c[0].into()))
+}
+
 /// What the page has to know before it draws anything, so it opens in the right colors.
 pub fn look(u: &UiCfg, version: &str) -> String {
-    let v = json!({ "theme": u.theme, "day": u.day, "zoom": u.zoom, "back": u.back, "bar": u.bar, "more": u.more, "version": version });
+    let v = json!({ "theme": u.shown(), "mine": u.theme, "day": u.day, "zoom": u.zoom, "back": u.back, "bar": u.bar, "more": u.more, "version": version });
     format!("window.UI={v}")
 }
 
@@ -123,7 +131,7 @@ mod tests {
     }
 
     #[test]
-    fn no_preset_carries_the_look() {
+    fn no_preset_changes_ones_own_look() {
         let sh = Shared::default();
         sh.change(|c| c.mine.tidy());
         crate::mine::load(&sh, 0);
@@ -131,6 +139,9 @@ mod tests {
         crate::mine::load(&sh, 1);
         crate::mine::load(&sh, 0);
         crate::presets::apply(&sh, "fire");
+        // What a preset brings lies over it (outfit.rs).
         assert_eq!(sh.cfg.lock().unwrap().ui.theme, "luna");
+        assert_eq!(first_colors("trixie", false), Some(("#191237".into(), "#4a3596".into())));
+        assert_eq!((first_colors("cotton", true), first_colors("own", true)), (Some(("#fff7fc".into(), "#ffcbe6".into())), None));
     }
 }

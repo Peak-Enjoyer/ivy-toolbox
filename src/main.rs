@@ -7,7 +7,7 @@ use ivy::modes::{self, MODES};
 use ivy::{adb, bar, bright, claude, dock, gear, glow, gpu, halo, heat, keyboard, presets, ram, remap, scroll, side, taskbar, touch, wear};
 use ivy::strip::Strip;
 use ivy::sys::{self, News};
-use ivy::{audio, capture, frost, icon, media, mine, overlay, page, pictures};
+use ivy::{audio, capture, frost, icon, media, mine, outfit, overlay, page, pictures};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
@@ -28,6 +28,8 @@ enum Ev {
     /// files dropped on the window or chosen
     Files(Vec<std::path::PathBuf>),
     Library(Vec<String>, Vec<String>),
+    /// another sync preset: the looks changed along with it
+    Dress,
     /// A theme has a new picture, or what went wrong
     ThemePic(String, Option<String>),
     Menu(String),
@@ -112,6 +114,8 @@ fn main() {
     sys::halo_key(&cfg.halo.key);
     sys::touch_key(&cfg.touch.key);
     let sh = Arc::new(Shared { cfg: Mutex::new(cfg), ..Default::default() });
+    // Before the window opens, so it opens in the theme of the preset that runs.
+    outfit::at_start(&sh);
     sh.other_app.store(!sys::find_processes("SyncLight.exe").is_empty(), Relaxed);
     // The ambience shortcut or a preset was on when the program closed: the side monitors are
     // part of those, unless they were switched off for that preset.
@@ -150,6 +154,10 @@ fn main() {
 
     let ev = EventLoopBuilder::<Ev>::with_user_event().build();
     let proxy = ev.create_proxy();
+    {
+        let (sh, p) = (sh.clone(), proxy.clone());
+        std::thread::Builder::new().name("looks".into()).spawn(move || outfit::run(sh, move || { let _ = p.send_event(Ev::Dress); })).unwrap();
+    }
     let gear = {
         let p = Mutex::new(proxy.clone());
         gear::Gear::start(sh.clone(), move |a| {
@@ -290,6 +298,7 @@ fn main() {
                     app.js("go", &json!("ai"));
                 }
             },
+            Event::UserEvent(Ev::Dress) => app.dressed(),
             Event::UserEvent(Ev::Files(f)) => app.bring(f),
             Event::UserEvent(Ev::Library(good, bad)) => app.brought(good, bad),
             Event::UserEvent(Ev::ThemePic(id, wrong)) => app.js("pics", &json!([pictures::list(), id, wrong])),
@@ -777,6 +786,16 @@ impl App {
     }
 
     /// Everything the page needs, after a change that did not come from the page.
+    /// Another look is on, or something about it was decided.
+    fn dressed(&mut self) {
+        let c = self.sh.cfg.lock().unwrap().clone();
+        if let Some(w) = &self.win {
+            sys::frame_color(w.hwnd() as isize, &c.ui.bar, c.ui.day);
+        }
+        self.touch.send(touch::Cmd::Changed);
+        self.js("dress", &outfit::state(&c));
+    }
+
     fn push(&mut self) {
         let c = self.sh.cfg.lock().unwrap().clone();
         if let Some(p) = &self.power {
@@ -797,7 +816,7 @@ impl App {
         let mine = mine::summary(&c);
         // The window needs the names and little pictures, not all that each place keeps.
         let c = Config { mine: Default::default(), ..c };
-        let v = json!({ "presets_sync": presets::PRESETS, "halo": halo::about(), "room": self.room_state(), "gear": gear::about(), "macros": self.gear.macros.lock().unwrap().list(), "mouse": *self.gear.state.lock().unwrap(), "keyboard": keyboard::about(), "board": self.board_state(), "screens": bright::monitors(), "taskbar": taskbar::about(), "bar": bar::about(), "touch": self.touch_state(), "claude": self.claude, "touch_about": touch::about(), "mine": mine, "cfg": c, "modes": modes::about(), "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
+        let v = json!({ "presets_sync": presets::PRESETS, "halo": halo::about(), "room": self.room_state(), "gear": gear::about(), "macros": self.gear.macros.lock().unwrap().list(), "mouse": *self.gear.state.lock().unwrap(), "keyboard": keyboard::about(), "board": self.board_state(), "screens": bright::monitors(), "taskbar": taskbar::about(), "bar": bar::about(), "dress": outfit::state(&c), "outfits": outfit::about(), "touch": self.touch_state(), "claude": self.claude, "touch_about": touch::about(), "mine": mine, "cfg": c, "modes": modes::about(), "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
             "theirs": sys::run_entry(sys::THEIRS).is_some(), "strip": self.strip_state(), "view": self.view, "library": frost::library(), "frames": frost::frames(),
             "presets": overlay::PRESETS.iter().map(|p| json!({ "id": p.0, "name": p.1, "items": overlay::preset(p.0) })).collect::<Vec<_>>(),
             "fonts": overlay::FONTS.iter().map(|f| json!([f.0, f.1])).collect::<Vec<_>>(), "cool": self.cool_state(),
@@ -1024,6 +1043,13 @@ impl App {
 
     fn news(&mut self, n: News) {
         match n {
+            News::Bar => {
+                // Decided in the bar that it is for the preset: only here is that kept.
+                if bar::BarCfg::load().worn.is_some_and(|w| w.keep) {
+                    outfit::keep(&self.sh, "preset");
+                }
+                return self.dressed();
+            }
             News::Key(1) => self.sh.change(|c| c.on = !c.on),
             News::Key(2) => self.sh.change(|c| {
                 let list: Vec<String> = if c.favs.is_empty() { MODES.iter().map(|m| m.id.to_string()).collect() } else { c.favs.clone() };
@@ -1655,6 +1681,24 @@ impl App {
                     taskbar::apply(&v);
                     sh.change(|c| c.taskbar = v);
                 }
+            }
+            "dress" => {
+                let (id, v) = (text("id"), text("v"));
+                match text("do").as_str() {
+                    "off" => sh.change(|c| c.sync.own_look = m["v"].as_bool().unwrap_or(false)),
+                    "choose" => outfit::choose(&sh, &id, &text("what"), &v),
+                    "reset" => outfit::reset(&sh, &id),
+                    // The page knows what it pulled; the rest follows by itself.
+                    "tune" => return outfit::tune(&sh, &id, &text("at"), &m["v"]),
+                    "keep" => outfit::keep(&sh, &v),
+                    "theme" => {
+                        if !outfit::try_theme(&sh, &v) {
+                            sh.look(|u| u.theme = v.clone());
+                        }
+                    }
+                    _ => return,
+                }
+                self.dressed();
             }
             "bar" => {
                 let _ = bar::turn(m["v"].as_bool().unwrap_or(false));

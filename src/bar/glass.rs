@@ -290,6 +290,10 @@ struct Press {
     peeking: Option<Instant>,
     back: ID3D11RenderTargetView,
     begun: Instant,
+    /// Another look does not jump: these are on their way to what is wished for.
+    eased: Option<(Num, f32)>,
+    settled: bool,
+    drawn: Instant,
 }
 
 /// The graphics card a monitor is plugged into.
@@ -356,7 +360,7 @@ impl Press {
             dev.CreateTexture2D(&D3D11_TEXTURE2D_DESC { Width: last.w, Height: last.h, MipLevels: 1, ArraySize: 1, Format: DXGI_FORMAT_B8G8R8A8_UNORM, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, Usage: D3D11_USAGE_STAGING, CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32, ..Default::default() }, None, Some(&mut peek))?;
             let mut back = None;
             dev.CreateRenderTargetView(&chain.GetBuffer::<ID3D11Texture2D>(0)?, None, Some(&mut back))?;
-            Ok(Press { card, chain, area, screen, num, copy, down, up, glass, differ, count: count.unwrap(), behind, next, downs, ups, peek: peek.unwrap(), peeking: None, back: back.unwrap(), begun: Instant::now() })
+            Ok(Press { card, chain, area, screen, num, copy, down, up, glass, differ, count: count.unwrap(), behind, next, downs, ups, peek: peek.unwrap(), peeking: None, back: back.unwrap(), begun: Instant::now(), eased: None, settled: true, drawn: Instant::now() })
         }
     }
 
@@ -437,12 +441,48 @@ impl Press {
         n
     }
 
+    /// The numbers of the glass for this picture: a part of the way from the last look to the new one.
+    fn glide(&mut self, w: &Wish) -> (Num, f32) {
+        let (mut n, mut blur) = (self.num(w), w.glass.blur);
+        let dt = self.drawn.elapsed().as_secs_f32().min(0.05);
+        self.drawn = Instant::now();
+        let mut far = 0.0f32;
+        if let Some((was, b)) = self.eased.filter(|_| w.shown) {
+            let k = 1.0 - (-dt / 0.13).exp();
+            let mut go = |from: f32, to: &mut f32, size: f32| {
+                let d = *to - from;
+                far = far.max(d.abs() / size);
+                *to = from + d * k;
+            };
+            go(b, &mut blur, 100.0);
+            for i in 0..4 {
+                go(was.tint[i], &mut n.tint[i], 1.0);
+                go(was.neon[i], &mut n.neon[i], 1.0);
+                go(was.look[i], &mut n.look[i], 1.0);
+                go(was.lens[i], &mut n.lens[i], if i < 2 { 40.0 } else { 1.0 });
+            }
+            // The fourth one is no color but says whether the writing is dark.
+            for i in 0..3 {
+                go(was.tint2[i], &mut n.tint2[i], 1.0);
+            }
+            go(was.rest[0], &mut n.rest[0], 1.0);
+            go(was.rest[3], &mut n.rest[3], 1.0);
+        }
+        self.settled = far < 0.004;
+        if self.settled {
+            (n, blur) = (self.num(w), w.glass.blur);
+        }
+        n.look[0] = (blur / 10.0).min(1.0);
+        self.eased = Some((n, blur));
+        (n, blur)
+    }
+
     unsafe fn draw(&mut self, w: &Wish, fresh: bool) -> Result<()> {
-        let mut n = self.num(w);
+        let (mut n, blur) = self.glide(w);
         let (sw, sh) = (self.behind.w, self.behind.h);
         let cut = around(&w.pieces, 70.0 * w.scale.max(0.5), sw as i32, sh as i32);
-        let (deep, spread) = depth(w.glass.blur * w.scale.max(0.5));
-        if w.glass.live && fresh {
+        let (deep, spread) = depth(blur * w.scale.max(0.5));
+        if w.glass.live && (fresh || !self.settled) {
             // All the way down, because the smallest one also tells how bright it is.
             let mut from = (self.behind.view.clone(), sw, sh);
             for (k, d) in self.downs.iter().enumerate() {
@@ -627,6 +667,8 @@ fn work(mut press: Press, wish: Arc<Mutex<Wish>>, told: Arc<Told>, quit: Arc<Ato
                 (dup, have) = (None, false);
             }
             before = now;
+            // When it comes back it has its new look at once.
+            press.eased = None;
             std::thread::park_timeout(Duration::from_secs(5));
             continue;
         }
@@ -640,14 +682,14 @@ fn work(mut press: Press, wish: Arc<Mutex<Wish>>, told: Arc<Told>, quit: Arc<Ato
             let mut lost = false;
             // What is behind it is looked at about sixty times a second, on a fast monitor too. What
             // changes meanwhile adds up, so nothing is missed. The glass itself moves as fast as it can.
-            if let Some(rest) = (if same > 40 { CALM } else { BEHIND }).checked_sub(looked.elapsed()).filter(|_| have && now == before) {
+            if let Some(rest) = (if same > 40 { CALM } else { BEHIND }).checked_sub(looked.elapsed()).filter(|_| have && now == before && press.settled) {
                 std::thread::park_timeout(rest);
                 continue;
             }
             if let Some((d, turned)) = &dup {
                 let (mut info, mut res) = (DXGI_OUTDUPL_FRAME_INFO::default(), None);
                 // While the glass moves nobody waits for the monitor.
-                let wait = if now != before { 0 } else { 15 };
+                let wait = if now != before || !press.settled { 0 } else { 15 };
                 match unsafe { d.AcquireNextFrame(wait, &mut info, &mut res) } {
                     Ok(()) => {
                         let cut = around(&now.pieces, 70.0 * now.scale.max(0.5), press.behind.w as i32, press.behind.h as i32);
@@ -677,11 +719,11 @@ fn work(mut press: Press, wish: Arc<Mutex<Wish>>, told: Arc<Told>, quit: Arc<Ato
             if lost {
                 dup = None;
             }
-        } else if now == before {
+        } else if now == before && press.settled {
             std::thread::park_timeout(Duration::from_millis(if now.glass.flow > 0.0 { 30 } else { 400 }));
         }
         let drifts = now.glass.flow > 0.0 && flowed.elapsed() > Duration::from_millis(33);
-        if fresh || drifts || now != before {
+        if fresh || drifts || now != before || !press.settled {
             let mut see = now.clone();
             // Nothing to look through yet: let the acrylic below show.
             see.glass.live = now.glass.live && have && !told.blind.load(Relaxed);
@@ -694,6 +736,10 @@ fn work(mut press: Press, wish: Arc<Mutex<Wish>>, told: Arc<Told>, quit: Arc<Ato
             told.fresh.fetch_add(fresh as u32, Relaxed);
             flowed = Instant::now();
             before = now.clone();
+            if !press.settled {
+                // One step for each picture of this monitor.
+                let _ = unsafe { press.card.out.WaitForVBlank() };
+            }
         }
         if now.glass.live && have {
             unsafe { press.brightness(&now, &told) };

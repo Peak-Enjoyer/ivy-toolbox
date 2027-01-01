@@ -11,3 +11,13 @@ function glassSample(p) {
   if (s.split) { one(1); one(3); one(1); } else one(s.slim ? 3 : 5, s.wide);
   return scene;
 }
+// A whole look in small: the colors of the theme, the bar in its glass, and the layout of the Start menu above it.
+function outfitSample(colors, bar, start) {
+  const shape = bar ? { round: bar.round, split: bar.split, tall: 58 } : null, e = bar ? glassSample({ glass: bar.glass, shape }) : document.createElement("div"); e.className = "gscene ofit";
+  const [menu, , back, back2, , , a, b, c] = colors; e.style.background = `radial-gradient(70% 90% at 12% 100%, ${a}cc, transparent 70%), radial-gradient(60% 80% at 92% 8%, ${b}99, transparent 70%), radial-gradient(50% 60% at 75% 100%, ${c}88, transparent 70%), linear-gradient(160deg, ${menu}, ${back2} 55%, ${back})`;
+  if (start) {
+    const m = document.createElement("em"), n = { tiles: 8, classic: 9, spot: 5, slim: 4 }[start.style] || 8, g = bar ? bar.glass : null; m.className = "ostart " + start.style; for (let i = 0; i < n; i++) m.append(document.createElement("i"));
+    if (g) { m.style.borderColor = g.neon ? g.neon_color : "rgba(255,255,255,.45)"; m.style.background = `linear-gradient(90deg,${glassColor(g.tint, .35 + start.fill / 250)},${glassColor(g.tint2, .35 + start.fill / 250)})`; if (g.neon) m.style.boxShadow = "0 0 7px " + g.neon_color; } e.append(m);
+  }
+  return e;
+}
