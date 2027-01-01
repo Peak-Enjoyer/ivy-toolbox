@@ -862,6 +862,9 @@ impl Worker {
     fn shown(&mut self, id: u64) {
         let Some(r) = self.run.as_mut().filter(|r| r.id == id) else { return };
         (r.shown, r.since) = (true, Instant::now());
+        if self.cfg.dark {
+            r.line.guard();
+        }
         self.back = (self.fails == 0 && self.again).then(Instant::now).or(self.back);
         self.again = false;
         // The window before this one puts the phone's screen on again when it goes, a moment after this one put it out.
@@ -1022,15 +1025,21 @@ impl Worker {
             self.level = None;
             self.tell(|s| (s.lowered, s.slow) = (false, false));
         }
-        let Some(r) = &self.run else { return };
         if self.cfg.needs_restart(&was) {
             return self.again();
         }
+        let Some(r) = &mut self.run else { return };
         if was.top != self.cfg.top {
             r.dock.on_top(self.cfg.top);
         }
         if was.dark != self.cfg.dark {
+            if self.cfg.dark {
+                r.line.guard();
+            }
             r.dock.dark(self.cfg.dark, &self.cfg.hold);
+            if !self.cfg.dark {
+                r.line.light();
+            }
             self.darken = None;
         }
         let (bar, top, calm) = (self.cfg.bar, self.cfg.top, ui.more.get("still").and_then(|v| v.as_bool()).unwrap_or(false));

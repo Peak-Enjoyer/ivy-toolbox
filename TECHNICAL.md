@@ -274,7 +274,11 @@ explains. The connection is Android's wireless debugging only; `--one-device` wi
   it was dry in 5 of 9 seconds, with 200 ms only 33 ms were missing in 29 seconds, at 1920 pixels and 15 Mbit/s with the whole picture moving. To look at it: `-Vverbose`, lines `[Audio] Buffering`.
 - "Its own screen stays dark" is switched while the picture runs, with scrcpy's own shortcuts sent to its window (`Dock::dark`): hold + O for dark, hold + Shift + O for on. So scrcpy knows and puts the screen on
   again in the end. SDL drops a Shift that Windows does not know to be down, so it is set in the shared key state for 60 ms. **Do not use `cmd display power-off`:** it switches off one level deeper, scrcpy does
-  not undo it, and the phone stays black until `cmd display power-reset 0`. When a window is opened anew, the old one puts the screen on a moment after the new one put it out, so dark is said once more after 1.8 seconds.
+  not undo it, and the phone stays black until `cmd display power-reset 0`.
+  **"On" for Android is not light:** scrcpy's command switches the display on past Android's brightness control, and on phones by Xiaomi, OPPO and vivo the backlight then stays at 0 until the brightness changes
+  (scrcpy issue 6570). `dumpsys SurfaceFlinger` says `powerMode=On` all the same. So the brightness goes one step up and back half a second later (`light` in `adb.rs`), and a small watcher on the phone does it when the
+  line to the PC ends, also when the connection is lost. Use `settings put system screen_brightness`, whole numbers: `cmd display set-brightness` does not give the old value back on HyperOS. To see real light on a Xiaomi:
+  `logcat | grep MI_DISP_EVENT_51_BRIGHTNESS`. Switching the display holds the picture for 0.2 to 0.3 seconds; that is the phone's hardware. When a window is opened anew, the old one puts the screen on a moment after the new one put it out, so dark is said once more after 1.8 seconds.
 - Keeping the phone's Wi-Fi from napping (`cmd wifi force-hi-perf-mode`) is refused without root.
 - The page draws the settings anew only when something in them changed, and nothing while a mouse button is down: otherwise clicks land on a switch that is just being replaced.
 - To measure: run scrcpy by hand with `-Vverbose --print-fps` while the notification shade goes up and down. Single runs differ a lot; compare several in turn, and read what the phone answers to every command.

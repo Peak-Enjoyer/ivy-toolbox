@@ -261,6 +261,19 @@ pub fn end(pid: u32) {
     }
 }
 
+/// Brings the light back after the phone's own screen was dark. Android switches the display on, but on phones by Xiaomi, OPPO
+/// and vivo its light stays at nothing until the brightness changes, and Android does not know. So it is changed by one step
+/// and put back. When the display is on is not asked: the service that knows also draws the picture, and every question
+/// holds that up for 40 ms. Switching takes 0.2 to 0.3 seconds, so waiting half a second is enough.
+const STEP: &str = "b=$(settings get system screen_brightness); case $b in \"\"|*[!0-9]*) ;; *) if [ $b -gt 100 ]; then n=$((b-1)); else n=$((b+1)); fi; \
+settings put system screen_brightness $n; sleep 0.15; settings put system screen_brightness $b;; esac";
+
+/// One at a time, or the second would take the step for the user's own brightness.
+fn light(rests: &[&str]) -> String {
+    let steps: Vec<String> = rests.iter().map(|r| format!("sleep {r}; {STEP}")).collect();
+    format!("( flock 9; {} ) 9>/data/local/tmp/ivy_touch.lock", steps.join("; "))
+}
+
 /// A line to the phone that stays open: what is said into it happens at once, and how long an
 /// answer takes tells how the connection is doing.
 pub struct Line {
@@ -271,6 +284,7 @@ pub struct Line {
     /// number of the last answer, and how long it took in ms
     heard: Arc<(AtomicU64, AtomicU64)>,
     sent: Arc<std::sync::Mutex<Vec<(u64, Instant)>>>,
+    guarded: bool,
 }
 
 impl Line {
@@ -293,7 +307,7 @@ impl Line {
                 }
             });
         }
-        Some(Line { child, to, asked: 0, at: Instant::now(), heard, sent })
+        Some(Line { child, to, asked: 0, at: Instant::now(), heard, sent, guarded: false })
     }
 
     pub fn say(&mut self, what: &str) -> bool {
@@ -303,6 +317,19 @@ impl Line {
     /// Presses a key on the phone, by its Android name.
     pub fn key(&mut self, name: &str) -> bool {
         self.say(&format!("input keyevent {name} >/dev/null 2>&1"))
+    }
+
+    /// The phone's own screen was just switched on again: its light, too.
+    pub fn light(&mut self) {
+        self.say(&format!("{} >/dev/null 2>&1 &", light(&["0.5"])));
+    }
+
+    /// The phone's own screen is about to go dark. When this line ends, in good order or because the connection is lost, scrcpy
+    /// switches the screen on again, and nobody on the PC can help with the light. So the phone watches for that itself.
+    pub fn guard(&mut self) {
+        if !std::mem::replace(&mut self.guarded, true) {
+            self.say(&format!("setsid nohup sh -c 'while [ -d /proc/$0 ]; do sleep 1; done; {}' $$ >/dev/null 2>&1 </dev/null &", light(&["1.5", "3"])));
+        }
     }
 
     /// Asks for a sign of life. The answer goes into `delay`.
@@ -357,6 +384,17 @@ pub fn place() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_light_can_be_said_in_one_line() {
+        let l = light(&["0.5", "3"]);
+        // It goes to the phone as one line, and once more inside single quotes.
+        assert!(!l.contains('\n') && !l.contains('\''));
+        assert_eq!(l.matches("screen_brightness $b;;").count(), 2);
+        // Two of them belong to the cases, in each of the two steps.
+        assert_eq!(l.matches('(').count() + 4, l.matches(')').count());
+        assert!(!l.contains("dumpsys"), "that holds up the picture");
+    }
 
     #[test]
     fn the_fingerprint_is_right() {
