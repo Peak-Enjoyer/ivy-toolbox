@@ -46,5 +46,8 @@ app/data/mouse.json
 # A logo of one's own. The one here is made from a picture by the artist Lollipony: not ours to upload
 app/data/logo/
 
+# Pictures of one's own for the themes: often the work of others, not ours to upload
+app/data/pictures/
+
 # IVY Touch: scrcpy (fetched from its makers) and which phone is paired
 app/data/touch/

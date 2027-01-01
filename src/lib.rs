@@ -32,6 +32,7 @@ pub mod mouse;
 pub mod output;
 pub mod overlay;
 pub mod page;
+pub mod pictures;
 pub mod player;
 pub mod presets;
 pub mod ram;

@@ -21,7 +21,7 @@ One Windows program for the lights, screens and mouse of the PC, the lights of t
 
 **Sync Presets** set the light strip, the PC, the cooler screen and the side monitors together with one click. IVY Halo stands on its own.
 
-The window has 34 themes (ponies, pastels, classics), each for day and night, a zoom, parts you can pull to any size, and a search for everything.
+The window has 52 themes (ponies, Claude, places, pastels, classics), each for day and night and with its own landscape, a picture of your choice for each, a zoom, parts you can pull to any size, and a search for everything.
 
 ## What you need
 

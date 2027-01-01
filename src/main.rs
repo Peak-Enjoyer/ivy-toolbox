@@ -7,7 +7,7 @@ use ivy::modes::{self, MODES};
 use ivy::{adb, bright, dock, gear, glow, gpu, halo, heat, keyboard, presets, ram, remap, scroll, side, taskbar, touch};
 use ivy::strip::Strip;
 use ivy::sys::{self, News};
-use ivy::{audio, capture, frost, icon, media, mine, overlay, page};
+use ivy::{audio, capture, frost, icon, media, mine, overlay, page, pictures};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
@@ -28,6 +28,8 @@ enum Ev {
     /// files dropped on the window or chosen
     Files(Vec<std::path::PathBuf>),
     Library(Vec<String>, Vec<String>),
+    /// A theme has a new picture, or what went wrong
+    ThemePic(String, Option<String>),
     Menu(String),
     TrayClick,
     /// the brightness of the monitors changed
@@ -261,6 +263,7 @@ fn main() {
             }
             Event::UserEvent(Ev::Files(f)) => app.bring(f),
             Event::UserEvent(Ev::Library(good, bad)) => app.brought(good, bad),
+            Event::UserEvent(Ev::ThemePic(id, wrong)) => app.js("pics", &json!([pictures::list(), id, wrong])),
             Event::UserEvent(Ev::TrayClick) | Event::UserEvent(Ev::News(News::Show)) => app.open(target),
             Event::UserEvent(Ev::Menu(id)) => match id.as_str() {
                 "open" => app.open(target),
@@ -386,10 +389,10 @@ const SCREEN_CARD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320
 <rect width="320" height="320" fill="#231a5c"/><rect width="320" height="320" fill="url(#a)"/><rect width="320" height="320" fill="url(#b)"/><rect width="320" height="320" fill="url(#c)"/>
 <g fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><rect x="76" y="98" width="168" height="104" rx="10"/><path d="M160 204v24M126 230h68"/></g></svg>"##;
 
-/// A logo of one's own for the page, if there is one.
+/// A logo of one's own for the page, if there is one, and which themes have a picture of one's own.
 fn logo() -> String {
     let p = |n: u32| std::fs::read(config::dir().join(format!("logo/logo-{n}.png"))).ok().map(|b| format!("data:image/png;base64,{}", base64(&b)));
-    format!("window.LOGO={}", json!([p(96).unwrap_or_default(), p(256).unwrap_or_default()]))
+    format!("window.LOGO={};window.PICS={}", json!([p(96).unwrap_or_default(), p(256).unwrap_or_default()]), pictures::list())
 }
 
 /// Pictures and videos of the library for the page: ivy://thumb/<id> and ivy://play/<id>.
@@ -425,11 +428,12 @@ fn serve(r: wry::http::Request<Vec<u8>>) -> wry::http::Response<std::borrow::Cow
         };
         return wry::http::Response::builder().header("Content-Type", "image/svg+xml").header("Access-Control-Allow-Origin", "*").body(std::borrow::Cow::from(card.as_bytes())).unwrap();
     }
-    let Some(file) = (if what == "play" { frost::path(id) } else { frost::thumb(id) }) else { return none() };
+    let Some(file) = (match what { "play" => frost::path(id), "theme" => pictures::file(id), _ => frost::thumb(id) }) else { return none() };
     let Ok(data) = std::fs::read(&file) else { return none() };
     let kind = match file.extension().and_then(|e| e.to_str()) {
         Some("mp4") => "video/mp4",
         Some("png") => "image/png",
+        Some("gif") => "image/gif",
         _ => "image/jpeg",
     };
     let out = wry::http::Response::builder().header("Content-Type", kind).header("Accept-Ranges", "bytes").header("Access-Control-Allow-Origin", "*").header("Cache-Control", if id.starts_with("mine") { "no-cache" } else { "max-age=3600" });
@@ -813,6 +817,11 @@ impl App {
     /// Brings files into the library, one after the other, without holding up the window.
     fn bring(&mut self, files: Vec<std::path::PathBuf>) {
         let files: Vec<_> = files.into_iter().filter(|f| f.is_file()).collect();
+        // On the page of the themes, a picture is meant for the theme in use.
+        if let ("themes", Some(f)) = (self.view.as_str(), files.first().cloned()) {
+            let id = self.sh.cfg.lock().unwrap().ui.theme.clone();
+            return self.theme_pic(id, move || Some(f));
+        }
         if files.is_empty() || self.busy.lock().unwrap().is_some() {
             return;
         }
@@ -823,6 +832,17 @@ impl App {
             let (good, bad) = frost::add(files, &|name, k| *busy.lock().unwrap() = Some((name, k)));
             *busy.lock().unwrap() = None;
             let _ = p.send_event(Ev::Library(good, bad));
+        });
+    }
+
+    /// Gives a theme a picture of one's own. Reading it takes a moment, so not on the window's thread.
+    fn theme_pic(&self, id: String, which: impl FnOnce() -> Option<std::path::PathBuf> + Send + 'static) {
+        let p = self.proxy.clone();
+        std::thread::spawn(move || {
+            if let Some(f) = which() {
+                let wrong = pictures::set(&id, &f).err();
+                let _ = p.send_event(Ev::ThemePic(id, wrong));
+            }
         });
     }
 
@@ -1453,6 +1473,11 @@ impl App {
                     sys::frame_color(w.hwnd() as isize, &u.bar, u.day);
                 }
                 self.touch.send(touch::Cmd::Changed);
+            }
+            "theme_pick" => self.theme_pic(text("id"), || sys::pick_file("Picture for this theme", "Pictures", media::PICTURES)),
+            "theme_unpick" => {
+                pictures::remove(&text("id"));
+                self.js("pics", &json!([pictures::list(), text("id"), null]));
             }
             "zoom" => {
                 let z = (m["v"].as_f64().unwrap_or(1.0) as f32).clamp(config::ZOOM.0, config::ZOOM.1);

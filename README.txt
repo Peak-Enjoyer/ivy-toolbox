@@ -34,6 +34,24 @@ with ten apps in it:
 Sync Presets sets the strip, the PC and the cooler screen together.
 
 
+NEW SINCE 4.2 (not in a download yet)
+-------------------------------------
+
+  - 18 new themes, 52 in all. Nine belong to Claude: Clay, Claude Ivory,
+    Claude Code, Claude Thinking, Opus, Sonnet, Haiku, Fable and Claude at
+    Night. Ten are places: Northern Lights, Galaxy, Synthwave, Coral Reef,
+    Autumn, Tropical Evening, Rainy City, Desert, Pumpkin Night and Winter
+    Cabin.
+  - Every theme has a landscape of its own, by day and by night, on the home
+    page and at the top of every page.
+  - Every theme can have a picture: on the home page, beside the name of
+    every page and on its card under Themes. Many come with a loop. For the
+    ponies, click the + on the card, or drop a picture on the page Themes.
+    PNG, JPG, WebP and GIF work, and so do your pictures in IVY Frost. Your
+    own files stay on this PC, in data\pictures.
+  - "Landscapes and pictures" under Themes, Movement switches it all off.
+
+
 NEW IN 4.2
 ----------
 

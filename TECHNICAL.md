@@ -55,10 +55,14 @@ One page, built into the program: `ui/index.html` (the frame), `ui/style.css`, `
   lights or the personal presets. Commands: `ui` (look) and `zoom`.
 - A theme is nine colors for night and nine for day: menu top and bottom, background top and bottom, panel, text,
   first, second and third color. `palette()` works out the rest and moves colors until text can be read: at least
-  4.5 : 1 for text on buttons and in the menu, 7 : 1 for the main text. To add a theme, add a line to `THEMES`.
+  4.5 : 1 for text on buttons and in the menu, 7 : 1 for the main text. To add a theme, add a line to `THEMES` and its landscape to `SCENES` in `ui/art.js`; the test `every_theme_is_whole` says what is missing.
 - Pictures of lights stay on dark ground by day too (class `room`), or their colors could not be judged.
 - The background (`Deco`) is drawn thirty times a second from ready-made stamps, and only while the window is in
   front. The drawings are our own; from the ponies come names and colors only.
+- `ui/art.js` paints the landscapes: `SCENES` names the things from back to front, `THINGS` paints them in the colors of the theme. All of it is our own
+  (landscapes and rooms, no characters). `sceneOn` paints only when theme, day or size changed.
+- The picture of a theme (`picOf` in `ui/app.js`): `ui.more.pics[theme]` is an id of the IVY Frost library, `own`, or empty for none; without it the user's own
+  file, then `pic` of the theme. Own files are in `data/pictures` (`src/pictures.rs`, `ivy://theme/<id>`) and are **never uploaded**. Commands: `theme_pick`, `theme_unpick`.
 - A logo of one's own: pictures `logo-<size>.png` in `data/logo` are used for the window, the taskbar, the tray and the page (`icon::own`). The one on the user's PC is made from a picture by the artist Lollipony
   and is **never uploaded**; the program file and the releases keep the built-in logo from `icon.rs`.
 - The title bar takes the color of the theme through `DwmSetWindowAttribute` (`sys::frame_color`).

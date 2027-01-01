@@ -54,12 +54,30 @@ const THEMES = [
     n: "#1f3e7d #122449 #090e1b #101a30 #17233f #ffffe8 #05ece6 #3167cc #cb4db6", d: "#3167cc #1f3e7d #fdfdee #f0ebdc #fffffb #16264a #3167cc #cb4db6 #05ece6" },
 
   ["special", "Made for you"],
-  { id: "spin", name: "Purple Spin", about: "Your Spin purple preset, turning light and all", motif: "spin",
+  { id: "spin", name: "Purple Spin", about: "Your Spin purple preset, turning light and all", motif: "spin", pic: "ivy:tunnel",
     n: "#2c0b57 #14052b #0b0416 #190831 #220d42 #f0e4ff #9742ff #cfa8ff #7300ff", d: "#7300ff #4e00b3 #f8f2ff #e4d0ff #ffffff #2a0a52 #7300ff #9742ff #cfa8ff" },
-  { id: "ivy", name: "Ivy & Butterflies", about: "The loop from your water cooler, grown around the window", motif: "ivy",
+  { id: "ivy", name: "Ivy & Butterflies", about: "The loop from your water cooler, grown around the window", motif: "ivy", pic: "ivy:ivy",
     n: "#10382c #0a231b #071714 #0d2a22 #123429 #e9f8ea #7ddc84 #ff9bdc #8fdcff", d: "#2c7339 #1c532b #f3fbf1 #d6efd4 #fbfffa #143a22 #2f8a3c #d9489f #2f8fc4" },
-  { id: "claude", name: "Clay", about: "Warm orange, like your claude preset", motif: "spark",
+
+  ["claude", "Claude"],
+  { id: "claude", name: "Clay", about: "Warm orange, like your claude preset", motif: "spark", pic: "ivy:claude-surf",
     n: "#8a4027 #542817 #1d1411 #2e1f19 #392821 #faf0e6 #e08560 #f0b08c #e8d5b7", d: "#b4552f #8f4024 #fbf7ef #f0e6d6 #fffefa #3d2a20 #c15f3c #6d7842 #e8b08a" },
+  { id: "ivory", name: "Claude Ivory", about: "Cream paper, ink and a little terracotta", motif: "pages", pic: "ivy:claude-coder",
+    n: "#3b3833 #282622 #1a1917 #24221f #2e2b27 #f5f0e6 #d97757 #c9b99a #8fa3b8", d: "#ebe4d3 #ddd3bd #faf9f5 #f0eee6 #ffffff #1f1e1b #c9623f #5f7285 #c8b68f" },
+  { id: "clcode", name: "Claude Code", about: "A terminal late at night", motif: "code", pic: "ivy:claude-coder",
+    n: "#26201d #171311 #0d0b0a #16120f #1d1815 #f3ece6 #e07a4f #7fc8a0 #f2c078", d: "#3a2f2a #251d19 #f8f5f1 #ebe3db #ffffff #241c18 #c85f36 #2f7d57 #d99a3f" },
+  { id: "thinking", name: "Claude Thinking", about: "One spark after another until it connects", motif: "spark", pic: "ivy:claude-spark",
+    n: "#4b2f5e #2a1a3a #140d1e #21162f #2b1e3c #f8eefb #f08a62 #b79cf0 #ffd9a0", d: "#6b4685 #4b2f5e #fbf7fc #eee2f3 #ffffff #2e1c3c #cc5c36 #7c5bc4 #ffc27a" },
+  { id: "opus", name: "Opus", about: "A concert hall: deep red, black and gold", motif: "beat", pic: "ivy:claude-spark",
+    n: "#5c1a22 #330d13 #160709 #240d11 #301419 #fbeee6 #e2674a #e0b25c #a8404c", d: "#7c2430 #571720 #fdf8f4 #f3e3da #ffffff #3a1218 #b8432f #8f6a12 #e0b25c" },
+  { id: "sonnet", name: "Sonnet", about: "Roses, an evening and a letter", motif: "petals", pic: "ivy:claude-ivy",
+    n: "#34406e #1f2747 #10142a #1b2140 #242b50 #f3eefb #f0907c #a9b8f5 #f2c5b5", d: "#4c5c96 #36447a #f8f8fd #e4e6f6 #ffffff #1f2747 #c8543f #4f5fae #f2b5a5" },
+  { id: "haiku", name: "Haiku", about: "Bamboo, still water, very little else", motif: "leaves", pic: "ivy:claude-diver",
+    n: "#2c4a40 #1a2f28 #0e1a16 #172822 #20342d #eef6ee #e8946a #9ccfae #dcd9a6", d: "#dfe8d6 #c9d8c0 #fbfcf7 #edf2e6 #ffffff #20342b #b9572f #3d7a5c #b6c98e" },
+  { id: "fable", name: "Fable", about: "Lanterns over a forest from a storybook", motif: "embers", pic: "ivy:claude-ivy",
+    n: "#1f4752 #122c34 #0a181d #12262d #1a323a #f6efdc #f0a35a #8fd0c0 #e8806a", d: "#2b6170 #1c4653 #fbf9f0 #e9eadb #fffefa #15333c #b85c1c #24776a #f0b56a" },
+  { id: "clnight", name: "Claude at Night", about: "Slate blue dark, and one warm light left on", motif: "night", pic: "ivy:claude-spark",
+    n: "#2b3038 #1b1f25 #101317 #191d23 #22272e #eef0f2 #e58a66 #93a9c4 #f0cfa0", d: "#3d4550 #2a3038 #f6f7f8 #e3e7eb #ffffff #1f242a #bf5a36 #48648a #eec28c" },
 
   ["pastel", "Pastel"],
   { id: "cotton", name: "Cotton Candy", about: "Pink that melts into sky blue", motif: "bubbles",
@@ -80,26 +98,48 @@ const THEMES = [
     d: "#f9d0dd #cfe8c9 #fffcf9 #efeafc #ffffff #4a3f52 #b9608b #5f9157 #f2c879", n: "#564257 #3c4f44 #1f1b22 #2a2a33 #35313d #faf2f7 #f5bcd0 #bfe0b6 #f5d692" },
 
   ["colors", "Classic"],
-  { id: "graphite", name: "Graphite", about: "The look until now, and paper by day", motif: "none",
+  { id: "graphite", name: "Graphite", about: "The look until now, and paper by day", motif: "none", pic: "ivy:hex",
     n: "#1b1c1f #17181b #141517 #141517 #1c1d20 #f1f1ee #f1f1ee #a9abb1 #7d8087", d: "#e9e9e6 #e1e1dd #f8f8f6 #f1f1ee #ffffff #1d1e21 #2a2b2f #6b6e76 #b9bbc1" },
-  { id: "black", name: "Pure Black", about: "For OLED monitors and dark rooms", motif: "none",
+  { id: "black", name: "Pure Black", about: "For OLED monitors and dark rooms", motif: "none", pic: "ivy:blackhole",
     n: "#000000 #000000 #000000 #000000 #0c0c0e #f4f4f4 #4da3ff #9cc9ff #5c5c66", d: "#ffffff #f4f4f4 #ffffff #ffffff #ffffff #0a0a0a #0058d0 #3a3a3a #a0a0a0" },
-  { id: "midnight", name: "Midnight Blue", about: "Deep blue with a little gold", motif: "night",
+  { id: "midnight", name: "Midnight Blue", about: "Deep blue with a little gold", motif: "night", pic: "ivy:galaxy",
     n: "#17274a #0d1730 #091021 #101a33 #16223f #e5edff #5b8def #8fb4ff #ffd166", d: "#1f3a6e #16294f #f3f7fd #dfe8f8 #ffffff #14213d #2f62c9 #a87400 #8fb4ff" },
-  { id: "ocean", name: "Ocean", about: "Teal water and bubbles", motif: "bubbles",
+  { id: "ocean", name: "Ocean", about: "Teal water and bubbles", motif: "bubbles", pic: "ivy:water",
     n: "#0c4a58 #072f3a #051a21 #0a2a34 #0f3742 #e0f7fa #3fd0d8 #6ee7b7 #f9c784", d: "#0f6f7c #0b525c #f3fbfc #d2eff2 #ffffff #0b3a43 #0f8b9a #c0682a #7fd6de" },
-  { id: "forest", name: "Forest", about: "Moss, bark and falling leaves", motif: "leaves",
+  { id: "forest", name: "Forest", about: "Moss, bark and falling leaves", motif: "leaves", pic: "ivy:ridges",
     n: "#24432f #172c1f #0e1812 #16261b #1d3124 #eaf5ec #7fcf8f #d9c27a #b98b5e", d: "#3c6b49 #2a4f35 #f6faf4 #dfeddc #ffffff #1d3325 #3c8451 #98690f #b9d8a8" },
-  { id: "ember", name: "Ember", about: "Glowing coals", motif: "embers",
+  { id: "ember", name: "Ember", about: "Glowing coals", motif: "embers", pic: "ivy:fire",
     n: "#612216 #35110b #170b09 #281310 #341a15 #ffece3 #ff7a45 #ffb547 #ff4d5e", d: "#b9421f #8f2f17 #fff9f5 #fde4d8 #ffffff #4b1c10 #d4502c #a36a00 #ffb547" },
   { id: "rose", name: "Rosé", about: "Wine red and dusty pink", motif: "petals",
     n: "#50283a #311823 #1a1014 #2a1921 #35212b #fbeaf0 #f28ca9 #e9b872 #b48ead", d: "#8f3c57 #6f2b42 #fdf7f9 #f6e1e7 #ffffff #42182a #b8446a #96671a #e8a9bb" },
-  { id: "mocha", name: "Mocha", about: "Coffee, milk and caramel", motif: "none",
+  { id: "mocha", name: "Mocha", about: "Coffee, milk and caramel", motif: "none", pic: "ivy:lava",
     n: "#4f3d31 #33271f #1b1612 #2a211b #352a22 #f5ebe0 #d4a373 #e6ccb2 #a3b18a", d: "#77583f #5a4231 #fbf8f3 #eee3d6 #fffefb #3a2a1f #9a6a3f #5f7a45 #d4a373" },
-  { id: "glacier", name: "Glacier", about: "Cool grey-blue and snow", motif: "snow",
+  { id: "glacier", name: "Glacier", about: "Cool grey-blue and snow", motif: "snow", pic: "ivy:frost",
     n: "#2f4059 #1f2b3c #141b26 #1f2937 #273445 #e6eef7 #88c0d0 #b5a4d8 #e5e9f0", d: "#4c6a8c #38516d #f7f9fc #e2e9f2 #ffffff #223246 #3d7ea6 #7a62ad #c5d6e8" },
-  { id: "neon", name: "Neon City", about: "Pink, cyan and very late", motif: "beat",
+  { id: "neon", name: "Neon City", about: "Pink, cyan and very late", motif: "beat", pic: "ivy:synth",
     n: "#210d38 #0d0618 #090410 #150a24 #1d1030 #f7eaff #ff2bd6 #00e5ff #ffe600", d: "#7a1fa8 #4d0f73 #fdf7ff #efdcfb #ffffff #2b0b40 #c4139f #007f99 #ffe600" },
+
+  ["places", "Places"],
+  { id: "aurora", name: "Northern Lights", about: "Green and violet curtains over the snow", motif: "snow", pic: "ivy:aurora",
+    n: "#14424a #0b262e #07131b #0e222c #152e39 #e6fbf6 #4fe3a8 #b48cff #6fd6ff", d: "#1d6b70 #124a50 #f4fcfa #d9f1ec #ffffff #0f343b #0f8a66 #7a4fd0 #7fe0c4" },
+  { id: "galaxy", name: "Galaxy", about: "Dust, a ringed planet and a lot of room", motif: "sparkle", pic: "ivy:galaxy",
+    n: "#33215f #1c1139 #0c0719 #180f2c #22173c #f0eaff #a877ff #ff77c8 #62c8ff", d: "#4a3190 #30206a #f8f6ff #e5defa #ffffff #24174a #7040d8 #c23a8c #7fb8ff" },
+  { id: "synthwave", name: "Synthwave", about: "A striped sun and a road made of light", motif: "sparkle", pic: "ivy:synth",
+    n: "#47136b #260a3f #11051f #1f0b36 #2a1246 #ffeafc #ff4fa8 #35e0ff #ffc04a", d: "#7a24a8 #511478 #fff7fd #f8dff2 #ffffff #350f52 #d01f80 #0a7f9c #ffb04a" },
+  { id: "reef", name: "Coral Reef", about: "Warm water, coral and small fish", motif: "bubbles", pic: "ivy:water",
+    n: "#0b4f6c #07324a #04182a #08273e #0e334d #e4f8ff #ff8b6e #4fd8d0 #ffd166", d: "#0f7c9c #0a5c78 #f2fcfe #cdeef4 #ffffff #083a4e #d6492c #087f88 #ffc24d" },
+  { id: "autumn", name: "Autumn", about: "Red maples and dry leaves", motif: "leaves", pic: "ivy:liquid",
+    n: "#6b331a #3f1d10 #1c0f0a #2e1a11 #392217 #fdefe0 #f08a3c #e0524a #e8c15a", d: "#9c4a1f #743313 #fdf8f1 #f6e3cf #ffffff #44210f #bd5414 #a8322c #e8b04a" },
+  { id: "lagoon", name: "Tropical Evening", about: "Palms, warm sea and the last sun", motif: "sparkle", pic: "ivy:ripples",
+    n: "#8a2f5a #4a1a44 #1e0c24 #351638 #421f45 #ffeee6 #ff8a5c #ff6fa0 #ffd37a", d: "#d9577a #a53a68 #fff8f3 #ffe2d6 #ffffff #4a1a3c #cf4a52 #b0407e #ffb870" },
+  { id: "rainy", name: "Rainy City", about: "Wet windows and lights below", motif: "rain", pic: "ivy:coolant",
+    n: "#2b3f55 #1a2838 #0d151f #16222f #1f2d3c #e6eef6 #6fb4e8 #f2b66a #9fb2c8", d: "#46627f #314a63 #f5f8fb #dbe5ee #ffffff #1b2b3b #2c6fa8 #a0620f #9cc0dd" },
+  { id: "dunes", name: "Desert", about: "Sand, rock and a wide sky", motif: "sand", pic: "ivy:lava",
+    n: "#6e3f2c #43251b #1d110d #302018 #3b281f #fcefdf #f0a35e #d96c5a #7fc4c0", d: "#c98a52 #a86a38 #fefaf3 #f7e6cd #ffffff #4a2c18 #b55a1e #1f7a78 #f0c070" },
+  { id: "pumpkin", name: "Pumpkin Night", about: "A big moon and glowing grins", motif: "embers", pic: "ivy:fire",
+    n: "#3f2359 #241236 #0f0818 #1d1029 #281838 #fdeede #ff8f2e #a6e05a #b27cf0", d: "#5b3480 #3e205c #fdf9f4 #f6e6d6 #ffffff #2c1642 #c85a08 #4f7a14 #ffb04a" },
+  { id: "cabin", name: "Winter Cabin", about: "Deep snow and one lit window", motif: "snow", pic: "ivy:snow",
+    n: "#274463 #162a41 #0b1522 #142335 #1d2f45 #eef5fd #ffc06a #8fc4f0 #e07a6a", d: "#3f688f #2b4c6e #f7fbff #dce9f5 #ffffff #18304a #a35f0c #2c6fa8 #ffcf8a" },
 ];
 const THEME = id => id === "own" ? ownTheme() : THEMES.find(t => t.id === id) || THEMES.find(t => t.id === "trixie");
 
@@ -179,6 +219,9 @@ const DRAW = {
   moon(g, s) { g.beginPath(); g.arc(0, 0, s * .5, .65, 4.95); g.quadraticCurveTo(-s * .12, s * .02, s * .4, s * .3); g.fill(); },
   flake(g, s) { g.lineWidth = Math.max(1, s * .08); g.lineCap = "round"; g.beginPath(); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU, x = Math.cos(a), y = Math.sin(a); g.moveTo(0, 0); g.lineTo(x * s * .5, y * s * .5); for (const m of [-.6, .6]) { g.moveTo(x * s * .3, y * s * .3); g.lineTo(x * s * .3 + Math.cos(a + m) * s * .16, y * s * .3 + Math.sin(a + m) * s * .16); } } g.stroke(); },
   leaf(g, s) { g.save(); g.scale(s, s); g.translate(0, .45); g.fill(LEAF); g.globalAlpha *= .5; g.strokeStyle = "#ffffff"; g.lineWidth = .035; g.lineCap = "round"; g.beginPath(); for (const v of [0, 1.25, -1.25]) { g.moveTo(0, -.3); g.lineTo(Math.sin(v) * .4, -.42 - Math.cos(v) * .42); } g.stroke(); g.restore(); },
+  page(g, s) { const a = g.globalAlpha; g.beginPath(); g.roundRect(-s * .36, -s * .48, s * .72, s * .96, s * .06); g.fill(); g.globalAlpha = a * .5; g.fillStyle = "#1f1e1b"; for (let i = 0; i < 5; i++) g.fillRect(-s * .24, -s * .3 + i * s * .14, s * (i % 2 ? .36 : .48), s * .035); },
+  code(g, s) { g.font = `600 ${s}px Consolas, monospace`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(["{ }", "</>", "fn", "=>", "//", "[ ]"][Math.round(s * 10) % 6], 0, 0); },
+  drop(g, s) { g.lineWidth = 1.5; g.lineCap = "round"; g.beginPath(); g.moveTo(s * .1, -s * .5); g.lineTo(-s * .1, s * .5); g.stroke(); },
   bar(g, s, t) { const h = s * (.35 + .65 * Math.abs(Math.sin(t * 2.2))); g.beginPath(); g.roundRect(-s * .11, -h, s * .22, h, s * .08); g.fill(); },
 };
 
@@ -200,9 +243,10 @@ const MOTIF = {
   bubbles: [["ring", 20, 12, 54, "rise", .5], ["dot", 16, 3, 8, "rise", .4]],
   petals: [["petal", 26, 11, 22, "fall", .55]], snow: [["flake", 14, 11, 24, "fall", .45], ["dot", 44, 2, 5, "fall", .5]],
   leaves: [["leaf", 16, 18, 36, "fall", .5]], spark: [["star4", 18, 10, 30, "shine", .5], ["dot", 26, 2, 5, "rise", .5]],
+  pages: [["page", 9, 20, 40, "float", .3], ["dot", 24, 1.5, 3.5, "float", .5]], code: [["code", 26, 11, 19, "rise", .4], ["dot", 20, 1.5, 3, "shine", .5]], rain: [["drop", 60, 10, 24, "rain", .45]], sand: [["dot", 50, 1.2, 3.4, "float", .6], ["star4", 5, 8, 14, "shine", .5]],
   spin: [["dot", 30, 1.5, 4, "float", .7]], ivy: [["butterfly", 4, 26, 46, "flutter", .95], ["dot", 26, 2, 5, "float", .5]],
 };
-const MOTIF_NAMES = [["none", "Nothing"], ["sparkle", "Sparkles"], ["magic", "Magic stars"], ["night", "Night sky"], ["party", "Balloons and confetti"], ["clouds", "Clouds"], ["meadow", "Butterflies and flowers"], ["ivy", "Ivy and butterflies"], ["gems", "Gems"], ["hearts", "Hearts"], ["petals", "Petals"], ["leaves", "Leaves"], ["bubbles", "Bubbles"], ["snow", "Snow"], ["embers", "Embers"], ["beat", "Music"], ["spin", "Turning light"]];
+const MOTIF_NAMES = [["none", "Nothing"], ["sparkle", "Sparkles"], ["magic", "Magic stars"], ["night", "Night sky"], ["party", "Balloons and confetti"], ["clouds", "Clouds"], ["meadow", "Butterflies and flowers"], ["ivy", "Ivy and butterflies"], ["gems", "Gems"], ["hearts", "Hearts"], ["petals", "Petals"], ["leaves", "Leaves"], ["bubbles", "Bubbles"], ["snow", "Snow"], ["rain", "Rain"], ["code", "Code"], ["pages", "Pages"], ["embers", "Embers"], ["beat", "Music"], ["spin", "Turning light"]];
 
 /* One surface with drawings on it. `edge` is where the menu ends: left of it, the menu's colors count. */
 class Deco {
@@ -260,6 +304,7 @@ class Deco {
         case "float": x += Math.sin(tt * .16 * o.v) * 22; y += Math.cos(tt * .13 * o.v) * 18; turn = Math.sin(tt * .2 * o.v) * .5 + o.q * 6; a *= .65 + .35 * Math.sin(tt * .6); break;
         case "sway": turn = Math.sin(tt * .8) * .25 + o.q * 6; break;
         case "fall": y = wrap(y + t * 15 * o.v, H + m * 2) - m; x += Math.sin(tt * .5 * o.v) * 24; turn = tt * .5 * (o.i % 2 ? 1 : -1) * o.v; break;
+        case "rain": y = wrap(y + t * 210 * o.v, H + m * 2) - m; x = wrap(x - t * 42 * o.v, W + m); break;
         case "rise": y = H + m * 1.4 - wrap((1 - o.y) * H + t * 13 * o.v, H + m * 2.8); x += Math.sin(tt * .45) * 14; turn = Math.sin(tt * .5) * .12; a *= Math.min(1, (y + m) / 140 + .15); break;
         case "drift": x = wrap(x + t * 5 * o.v, W + o.s * 2) - o.s; break;
         case "beat": x = (o.i + .5) / this.list.filter(p => p.how === "beat").length * W; y = H + 2; tt = t * .8 + Math.sin(o.i * 1.7) * 3; break;
@@ -305,10 +350,11 @@ function themePicture(cv, theme) {
     g.setTransform(d, 0, 0, d, 0, 0); g.save(); g.beginPath(); g.rect(x0, 0, w, H); g.clip(); g.translate(x0, 0);
     let f = g.createLinearGradient(0, 0, w, H); f.addColorStop(0, p.bg1); f.addColorStop(1, p.bg2); g.fillStyle = f; g.fillRect(0, 0, w, H);
     f = g.createLinearGradient(0, 0, 0, H); f.addColorStop(0, p.menu1); f.addColorStop(1, p.menu2); g.fillStyle = f; g.fillRect(0, 0, menu, H);
-    deco.set(theme, day, menu); deco.draw(12); g.drawImage(layer, 0, 0, w, H);
+    const pw0 = w - menu, art = document.createElement("canvas"); art.width = pw0 * d; art.height = H * d; const ag = art.getContext("2d"); ag.scale(d, d); paintScene(ag, pw0, H * .78, theme, day);
+    g.drawImage(art, menu, 0, pw0, H); deco.set(theme, day, menu); deco.draw(12); g.drawImage(layer, 0, 0, w, H);
     const box = (x, y, a, b, r, c) => { g.fillStyle = c; g.beginPath(); g.roundRect(x, y, a, b, r); g.fill(); };
     box(5, 9, menu - 10, 9, 3, p.menusel); for (let i = 1; i < 5; i++) { g.globalAlpha = .75; box(9, 12 + i * 13, (menu - 18) * (.9 - (i % 3) * .16), 3, 1.5, p.ink); g.globalAlpha = 1; } box(9, 12, (menu - 18) * .8, 3, 1.5, p.menuicon);
-    const x = menu + 9, pw = w - menu - 18; box(x, 22, pw, H - 46, 6, p.panel);
+    const x = menu + 9, pw = w - menu - 18; if (H > 110) g.translate(0, H - 90); box(x, 22, pw, 62, 6, p.panel);
     box(x + 8, 31, pw * .46, 5, 2.5, p.text); box(x + 8, 41, pw * .66, 3, 1.5, p.soft); box(x + 8, 52, pw - 16, 3, 1.5, p.line); box(x + 8, 52, (pw - 16) * .62, 3, 1.5, p.accent);
     g.fillStyle = p.accent; g.beginPath(); g.arc(x + 8 + (pw - 16) * .62, 53.5, 4, 0, TAU); g.fill();
     if (H > 90) { box(x + 8, 64, 30, 11, 4, p.accent); [p.first, p.second, p.third].forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.arc(x + 50 + i * 12, 69.5, 4, 0, TAU); g.fill(); }); }

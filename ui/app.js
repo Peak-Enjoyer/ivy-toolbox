@@ -90,6 +90,30 @@ function applySizes() {
   narrow(); document.body.classList.toggle("noside", !!m.noside);
   document.documentElement.classList.toggle("still", !!m.still);
 }
+/* ---- the picture of a theme: one's own file, one out of the library of IVY Frost, or a loop that came with it */
+let PICS = window.PICS || {}, choosing = null;
+const picOf = t => { const v = (more().pics || {})[t.id]; return v !== undefined && (v !== "own" || PICS[t.id]) ? v : PICS[t.id] ? "own" : t.pic || ""; };
+// `calm`: a small still one, for lists.
+function picEl(t, calm, id = picOf(t)) {
+  if (!id) return null; const gone = e => () => { const b = e.closest(".tpic"); if (b) b.classList.add("gone"); };
+  const img = src => { const i = el("img", { src, alt: "", draggable: false }); i.onerror = gone(i); return i; }, box = (...k) => el("span", { className: "tpic" }, ...k);
+  if (id === "own") return box(img(url("theme", t.id) + "?" + PICS[t.id]));
+  const e = S && S.library.find(x => x.id === id);
+  if (calm || more().still) return box(img(url("thumb", id)));
+  if (e && e.still) return box(img(url("play", id)));
+  const v = el("video", { src: url("play", id), poster: url("thumb", id), muted: true, loop: true, playsInline: true, disablePictureInPicture: true }); v.onerror = () => v.replaceWith(img(url("thumb", id)));
+  v.onloadeddata = films; return box(v);
+}
+// Films rest together with the drawings: when you look elsewhere, nothing moves.
+function films() { const on = !more().still && document.hasFocus() && !document.hidden; for (const v of document.querySelectorAll(".tpic video")) on && v.offsetWidth ? v.play().catch(() => {}) : v.pause(); }
+for (const e of ["focus", "blur"]) addEventListener(e, () => films()); document.addEventListener("visibilitychange", () => films());
+function drawArt() {
+  const t = THEME(UI.theme), art = !more().noart, id = art ? picOf(t) : "", key = [t.id, id, PICS[t.id], more().still, !!S].join();
+  document.body.classList.toggle("noart", !art); document.body.classList.toggle("haspic", !!id);
+  for (const [n, calm] of [["#heropic", false], ["#headpic", false]]) { const b = $(n); if (b.dataset.key === key) continue; b.dataset.key = key; const p = picEl(t, calm); b.replaceChildren(...(p ? [p] : [])); }
+  if (art) { sceneOn($("#heroart"), t, UI.day); sceneOn($("#headart"), t, UI.day); }
+  films();
+}
 let deco, heroDeco, fresh = 0;
 function applyTheme() {
   const t = THEME(UI.theme), p = applyColors(t, UI.day);
@@ -101,7 +125,7 @@ function sizeDeco() {
   const t = THEME(UI.theme), quiet = more().plain ? { ...t, motif: "none" } : t;
   deco ||= new Deco($("#deco"), {}); heroDeco ||= new Deco($("#herodeco"), { dense: 2.1, least: .16, size: 1.05, big: 1.25, frame: true });
   deco.set(quiet, UI.day, edgeOf()); if (view === "home") { heroDeco.set(quiet, UI.day, 1e5); heroDeco.edge = 0; heroDeco.pageColors = heroDeco.menuColors; }
-  fresh = 1;
+  drawArt(); fresh = 1;
 }
 // The drawings move thirty times a second, however fast the monitor is, and only while you look at this window.
 const moving = () => !more().still && !more().plain && document.hasFocus() && !document.hidden && deco && deco.motif !== "none";
@@ -235,7 +259,7 @@ function go(v, back) {
   send("view", { v }); drawAdjust(); if (!S) return;
   tab = v === "side" ? SIDE : lightTab; notice(null);
   drawHead(); PAGES[v](); drawDots(); sendSlot();
-  if (v === "home") { sizeDeco(); wake(); }
+  if (v === "home") { sizeDeco(); wake(); } else drawArt();
 }
 // Everything on the open page once more, after a change.
 function again() { drawHead(); PAGES[view](); drawDots(); drawSaving(); }
@@ -1554,17 +1578,34 @@ function drawThemes() {
   // The page itself grows with it, so the size changes once the slider is let go.
   zs.id = "zoomslider"; zs.step = 5; zs.oninput = () => { zs.style.setProperty("--v", (zs.value - 50) / 2 + "%"); out.textContent = zs.value + "%"; }; zs.oninput.show = zs.oninput; zs.onchange = () => { zs.blur(); setZoom(zs.value / 100, true); };
   const own = { ...OWN, ...(m.own || {}) }, ownColor = (k, label) => { const i = el("input", { type: "color", value: own[k], "aria-label": label }); i.oninput = () => { own[k] = i.value; m.own = { ...own }; if (UI.theme === "own") applyTheme(), wake(); saveUi(); drawThemePictures("own"); }; return el("label", {}, el("div", { className: "sw" }, i), label); };
+  const face = t => { const p = picEl(t, true), b = el("button", { className: "face" + (p ? "" : " none"), title: p ? "Another picture for " + t.name : "Add a picture of " + t.name, "aria-label": "Picture for " + t.name, onclick: () => choosePic(t.id) }); b.append(p || icon("plus")); return b; };
   const card = t => { const half = (day, name) => { const b = el("button", { className: "half", "aria-label": t.name + ", " + name, "aria-pressed": UI.theme === t.id && !!UI.day === day, onclick: () => setTheme(t.id, day) }), s = el("span"); s.append(icon(day ? "sun" : "moon"), name); s.firstChild.style.width = "14px"; b.append(s); return b; };
-    return el("article", { className: "theme" + (UI.theme === t.id ? " on" : "") }, el("canvas", { "data-theme": t.id }), half(true, "Day"), half(false, "Night"), el("div", { className: "words" }, el("b", {}, t.name), el("small", {}, t.about))); };
-  const kids = [el("div", { className: "boxes" },
-    setBox("Day or night", el("div", { className: "two", role: "tablist", style: "margin:4px 0 6px" }, ...[[true, "Day"], [false, "Night"]].map(([d, n]) => el("button", { role: "tab", "aria-selected": !!UI.day === d, onclick: () => setTheme(UI.theme, d) }, n))), el("p", { className: "hint" }, "Every theme has both. Click the left half of a picture for its day, the right half for its night.")),
+    return el("article", { className: "theme" + (UI.theme === t.id ? " on" : "") }, el("canvas", { "data-theme": t.id }), half(true, "Day"), half(false, "Night"), face(t), el("div", { className: "words" }, el("b", {}, t.name), el("small", {}, t.about))); };
+  const kids = [...(choosing ? [chooser()] : []), el("div", { className: "boxes" },
+    el("div", { className: "stack" }, pictureBox(), setBox("Day or night", el("div", { className: "two", role: "tablist", style: "margin:4px 0 6px" }, ...[[true, "Day"], [false, "Night"]].map(([d, n]) => el("button", { role: "tab", "aria-selected": !!UI.day === d, onclick: () => setTheme(UI.theme, d) }, n))), el("p", { className: "hint" }, "Every theme has both. Click the left half of a picture for its day, the right half for its night."))),
     setBox("Sizes", size, slider("Size of cards and pictures", 70, 160, Math.round((m.card || 1) * 100), v => v + "%", v => put("card", v / 100)), slider("Round corners", 0, 180, Math.round((m.round ?? 1) * 100), v => v + "%", v => put("round", v / 100)),
       el("p", { className: "hint" }, "Ctrl + mouse wheel works everywhere. Pull the edges between the parts of the window to give each one more room."), el("div", { className: "tools" }, button("Usual sizes", () => { delete m.card; delete m.round; delete m.sizes; applySizes(); setZoom(1); sizeDeco(); wake(); saveUi(); drawThemes(); }))),
-    setBox("Movement", flip("Drawings in the background", !m.plain, v => { put("plain", v ? undefined : true); sizeDeco(); wake(); }, "Stars, petals, bubbles: whatever belongs to the theme."), flip("Let everything move", !m.still, v => { put("still", v ? undefined : true); fresh = 1; wake(); }, "It rests by itself while you use another program.")))];
+    setBox("Movement", flip("Drawings in the background", !m.plain, v => { put("plain", v ? undefined : true); sizeDeco(); wake(); }, "Stars, petals, bubbles: whatever belongs to the theme."), flip("Landscapes and pictures", !m.noart, v => { put("noart", v ? undefined : true); sizeDeco(); wake(); drawThemes(); }, "On the home page and at the top of every page."), flip("Let everything move", !m.still, v => { put("still", v ? undefined : true); fresh = 1; wake(); }, "It rests by itself while you use another program.")))];
   for (const t of THEMES) if (Array.isArray(t)) kids.push(el("h2", { className: "group" }, t[1]), el("div", { className: "themes" })); else kids[kids.length - 1].append(card(t));
   kids.push(el("h2", { className: "group" }, "My own"), el("div", { className: "themes" }, card(ownTheme()), el("section", { className: "box" }, el("div", { className: "sides", style: "margin-top:0" }, ownColor("base", "Mood"), ownColor("first", "Buttons"), ownColor("second", "Sparkle")),
     field("Drawings", MOTIF_NAMES, own.motif, v => { own.motif = v; m.own = { ...own }; if (UI.theme === "own") applyTheme(), wake(); saveUi(); drawThemePictures("own"); }))));
   box.replaceChildren(...kids); box.scrollTop = y; drawThemePictures();
+}
+/* The picture of the theme in use, and where to get another one */
+const setPic = (id, v) => { const m = more(), p = { ...(m.pics || {}) }; v === undefined ? delete p[id] : p[id] = v; m.pics = p; if (!Object.keys(p).length) delete m.pics; saveUi(); drawArt(); if (view === "themes") drawThemes(); };
+function choosePic(id) { choosing = id; drawThemes(); $("#pthemes").scrollTop = 0; }
+function pictureBox() {
+  const t = THEME(UI.theme), p = picEl(t, false), pony = THEMES.findIndex(x => x.id === t.id) < THEMES.findIndex(x => x[0] === "special") && t.id !== "own";
+  setTimeout(films);
+  return setBox("Picture for " + t.name, el("div", { className: "picrow" }, p || el("span", { className: "tpic blank" }, icon("plus")), el("div", {}, el("p", { className: "hint", style: "margin-top:0" }, p ? "It shows on the home page and at the top of every page." : pony ? "No picture of " + t.name + " yet. Choose one from your PC, or drop it on this page." : "No picture yet. Choose one from your PC, or drop it on this page."),
+    el("div", { className: "tools" }, button(p ? "Change" : "Choose a picture", () => choosePic(t.id), p ? "btn" : "btn main"), ...(p ? [button("None", () => setPic(t.id, ""))] : [])))));
+}
+function chooser() {
+  const t = THEME(choosing), now = picOf(t), done = v => { choosing = null; setPic(t.id, v); }, one = e => el("button", { className: "pictile", title: e.name, "aria-label": e.name, "aria-pressed": now === e.id, onclick: () => done(e.id) }, el("img", { src: url("thumb", e.id), alt: "", loading: "lazy", draggable: false }), el("small", {}, e.name));
+  const rows = [["My Files", "From your pictures in IVY Frost"], ["Claude", "Claude"], ["IVY Loops", "Loops"]].map(([g, name]) => [name, S.library.filter(e => e.group === g && !e.id.startsWith("screen:"))]).filter(r => r[1].length);
+  return el("section", { className: "box chooser" }, el("h2", {}, "Picture for " + t.name), el("p", { className: "hint", style: "margin-top:0" }, "Pictures and GIFs from your PC stay on this PC. Cut-out pictures with a see-through background look best."),
+    el("div", { className: "tools" }, button("From my PC…", () => send("theme_pick", { id: t.id }), "btn main"), ...(PICS[t.id] && now !== "own" ? [button("My own one", () => done("own"))] : []), ...(PICS[t.id] ? [button("Remove my own one", () => send("theme_unpick", { id: t.id }))] : []), ...(t.pic && now !== t.pic ? [button("The usual one", () => done(t.pic))] : []), ...(now ? [button("None", () => done(""))] : []), button("Close", () => { choosing = null; drawThemes(); })),
+    ...rows.flatMap(([name, list]) => [el("h3", {}, name), el("div", { className: "pictiles" }, ...list.map(one))]));
 }
 // Painted when they come into sight, a few at a time.
 let watcher;
@@ -1950,6 +1991,7 @@ window.ivy = {
     const im = new ImageData(w, h); for (let i = 0; i < w * h; i++) { im.data.set(p.subarray(i * 3, i * 3 + 3), i * 4); im.data[i * 4 + 3] = 255; } cv.getContext("2d").putImageData(im, 0, 0); } },
   frame(s) { frame = bytes(s); if (view === "light") drawGlow(); else if (view === "home" && S) drawHomeGlow(); else if (view === "glow" && S) drawMonitor(); },
   mic(m) { if (!S) return; const was = S.mic || {}; S.mic = m; const bar = $("#miclevel"); if (bar) bar.style.width = m.level + "%"; if ((was.error !== m.error || was.gone !== m.gone) && $("#micnote")) $("#micnote").textContent = micWords(); },
+  pics([list, id, wrong]) { PICS = list; if (wrong) { toast("That picture cannot be read"); return; } if (list[id]) choosing = null; const m = more(); if (m.pics && (m.pics[id] === "own" || list[id])) { delete m.pics[id]; saveUi(); } drawArt(); if (view === "themes" && S) drawThemes(); },
   mics(l) { if (!S) return; S.mics = l; if (view === "sync" && editing === "mic" && !busyField()) drawSync(); },
   thumbs(o) { for (const id in o) if (thumbs[id]) drawThumb(thumbs[id], bytes(o[id])); },
 };

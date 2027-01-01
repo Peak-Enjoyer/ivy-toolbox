@@ -5,13 +5,14 @@ use serde_json::json;
 const FRAME: &str = include_str!("../ui/index.html");
 const STYLE: &str = include_str!("../ui/style.css");
 const THEMES: &str = include_str!("../ui/themes.js");
+const ART: &str = include_str!("../ui/art.js");
 const KEYS: &str = include_str!("../ui/keyboard.js");
 const TOUCH: &str = include_str!("../ui/touch.js");
 const SCRIPT: &str = include_str!("../ui/app.js");
 
 /// The page in one piece.
 pub fn html() -> String {
-    FRAME.replacen("/*STYLE*/", STYLE, 1).replacen("/*SCRIPT*/", &format!("\"use strict\";\n{THEMES}\n{KEYS}\n{TOUCH}\n{SCRIPT}"), 1)
+    FRAME.replacen("/*STYLE*/", STYLE, 1).replacen("/*SCRIPT*/", &format!("\"use strict\";\n{THEMES}\n{ART}\n{KEYS}\n{TOUCH}\n{SCRIPT}"), 1)
 }
 
 /// What the page has to know before it draws anything, so it opens in the right colors.
@@ -33,7 +34,7 @@ mod tests {
         assert!(!h.contains("/*STYLE*/") && !h.contains("/*SCRIPT*/"));
         assert!(h.contains("const THEMES") && h.contains("function drawHome") && h.contains("#menuback"));
         // One of these inside a script would end it in the middle.
-        for part in [THEMES, KEYS, TOUCH, SCRIPT] {
+        for part in [THEMES, ART, KEYS, TOUCH, SCRIPT] {
             assert!(!part.contains("</script"));
         }
         // What the page asks for by name has to be there.
@@ -47,6 +48,37 @@ mod tests {
         let u = UiCfg::default();
         assert!(THEMES.contains(&format!("id: \"{}\"", u.theme)));
         assert!(look(&u, "4.0.0").starts_with("window.UI={"));
+    }
+
+    /// Every theme has colors, drawings and a landscape that exist, and a name of its own.
+    #[test]
+    fn every_theme_is_whole() {
+        let after = |l: &str, key: &str| l.split_once(&format!("{key}: \"")).and_then(|(_, r)| r.split_once('"')).map(|(v, _)| v.to_string());
+        let list = THEMES.split_once("const THEMES = [").unwrap().1.split_once("\n];").unwrap().0;
+        let motifs = THEMES.split_once("const MOTIF = {").unwrap().1.split_once("\n};").unwrap().0;
+        let scenes = ART.split_once("const SCENES = {").unwrap().1.split_once("\n};").unwrap().0;
+        let things = ART.split_once("const THINGS = {").unwrap().1;
+        let mut ids = vec![];
+        for t in list.split("{ id: ").skip(1).map(|t| format!("id: {t}")) {
+            let id = after(&t, "id").unwrap();
+            for k in ["n", "d"] {
+                let c = after(&t, &format!(" {k}")).unwrap();
+                assert_eq!(c.split(' ').filter(|c| crate::config::rgb(c).is_some()).count(), 9, "{id}: {c}");
+            }
+            assert!(motifs.contains(&format!("{}: [", after(&t, "motif").unwrap())), "{id}: no such drawings");
+            if let Some(p) = after(&t, "pic") {
+                assert!(crate::loops::LOOPS.iter().any(|l| p == format!("ivy:{}", l.id)), "{id}: no loop {p}");
+            }
+            let scene = after(scenes, &format!(" {id}")).unwrap_or_else(|| panic!("{id} has no landscape"));
+            for w in scene.split(' ') {
+                assert!(things.contains(&format!("\n  {}(g", w.split(':').next().unwrap())), "{id}: nobody paints {w}");
+            }
+            ids.push(id);
+        }
+        assert!(ids.len() >= 50);
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), list.matches("{ id: ").count());
     }
 
     #[test]

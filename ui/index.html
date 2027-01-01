@@ -22,7 +22,7 @@
 </nav>
 <button class="grip" id="menugrip" data-pull="menu" aria-label="Width of the menu"></button>
 <div id="main">
-  <header id="head">
+  <header id="head"><canvas id="headart" aria-hidden="true"></canvas><div id="headpic"></div>
     <div class="who"><h1 id="hname"></h1><div class="state" id="hstate" role="status"><i class="dot"></i><span></span></div></div>
     <label class="level" id="hlevel" title="Brightness"></label>
     <label class="power" id="hpower"><span></span><input type="checkbox"></label>
@@ -31,7 +31,7 @@
   <div id="alert" role="alert"></div>
   <div id="pages">
     <section class="page flow" id="home" data-page="home" aria-label="Home">
-      <div id="hero"><canvas id="herodeco"></canvas><div class="line" id="now"></div><div id="places"></div></div>
+      <div id="hero"><canvas id="heroart"></canvas><canvas id="herodeco"></canvas><div id="heropic"></div><div class="line" id="now"></div><div id="places"></div></div>
       <div id="levels"></div>
       <div id="tiles"></div>
     </section>
