@@ -1,0 +1,79 @@
+
+/* ---- liquid glass (glass.js). Everything here counts only while it is switched on. */
+body.glass { --r: calc(17px * var(--round, 1)); --rs: calc(12px * var(--round, 1)); --spring: linear(0, .009, .035 2.1%, .141, .281 6.7%, .723 12.9%, .938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, .991, .977 51%, .974 53.8%, .975 57.1%, .997 69.8%, 1.003 76.9%, 1);
+  --white: rgba(255,255,255,var(--shine));
+  /* The rim: bright where it faces the lamp (--lx, --ly: where the pointer is), a fainter echo across, and a soft inner glow for the thickness. */
+  --rim: inset calc(var(--lx, -.5) * -1.6px) calc(var(--ly, -.9) * -1.6px) 1.5px -.3px var(--white), inset calc(var(--lx, -.5) * 1.5px) calc(var(--ly, -.9) * 1.5px) 1.5px -.5px rgba(255,255,255,calc(var(--shine) * .55)), inset 0 0 calc(6px + 18px * var(--thick)) rgba(255,255,255,calc(.05 + .11 * var(--thick)));
+  --under: 0 10px 34px -6px var(--shade), 0 2px 8px -2px var(--shade);
+  --lit: radial-gradient(260px circle at var(--gx, 50%) var(--gy, 0), rgba(var(--glow), calc(var(--near, 0) * .2)), transparent 70%); }
+#water { display: none; } body.glass #water { display: block; position: absolute; inset: 0; width: 100%; height: 100%; } body.glass.dry #water { display: none; }
+body.glass #menuback { opacity: 0; } #bends { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* The glass itself */
+body.glass :is(#menu, #hero, #levels, #finder, #alert, #toast, .who, .level, .power, #adjust, .aside, .box, .tile, .app, .preset, .theme, .pick, .tabs, .group, .room:not(.see), #tkeys, .mlist button, .stages > div, .steps > div, .recbox, .mark > div, .adder) {
+  background-color: var(--panel); background-image: var(--lit), linear-gradient(155deg, rgba(255,255,255,calc(.1 * var(--shine) + .02)), transparent 42%, rgba(255,255,255,calc(.05 * var(--shine)))); border: 0; box-shadow: var(--rim), var(--under);
+  backdrop-filter: blur(var(--frost)) var(--bend,) saturate(1.4) var(--dim,); }
+/* Glass in glass has nothing behind it to bend. */
+body.glass :is(.box, .aside, .app, .tile, #menu, #hero, #finder, .room) :is(.box, .preset, .pick, .tabs, .group, .app, .room, .mlist button, .stages > div, .steps > div, .recbox, .mark > div, .adder) { backdrop-filter: none; box-shadow: var(--rim); background-color: var(--raise); }
+/* Where pictures reach up to the edge, the rim lies on top of them. */
+body.glass :is(.tile, .preset, .theme, .pick, #stage, #pcstage, #hroom, #hero)::after { content: ""; position: absolute; inset: 0; z-index: 3; border-radius: inherit; pointer-events: none; box-shadow: var(--rim); }
+body.glass :is(.preset, .pick) { position: relative; } body.glass .room:not(.see) { background-color: var(--room); --shine: .34; } body.glass .tile .see.room { background: linear-gradient(170deg, var(--room2), var(--room)); }
+body.glass :is(.tile, .preset, .theme, .pick) { transition: transform .7s var(--spring), box-shadow .2s; } body.glass :is(.tile, .cards .preset, .theme):hover { transform: translateY(-4px) scale(1.018); box-shadow: var(--rim), 0 22px 46px -12px var(--shade), 0 4px 12px var(--shade); }
+body.glass :is(.preset[aria-pressed=true], .theme.on, :is(.card, .pic1).sel > .pick) { box-shadow: var(--rim), 0 0 0 2px var(--accent), 0 0 30px -4px color-mix(in srgb, var(--accent) 70%, transparent); }
+
+body.glass :is(#aiplace, #tplace) { border-color: transparent; background: var(--panel); box-shadow: var(--rim); } body.glass #aiplace { border-radius: 14px; }
+
+/* The menu floats, and is rounded all around */
+body.glass #menu { margin: 10px 0 10px 10px; border-radius: calc(var(--r) * 1.25); padding-top: 12px; } body.glass.menuopen #menu { inset: 10px auto 10px 10px; margin: 0; background-color: color-mix(in srgb, var(--solid) 78%, transparent); }
+body.glass.small #menu { padding-left: 6px; padding-right: 6px; } body.glass #find { border-radius: 99px; background: var(--field) !important; box-shadow: inset 0 1px 4px rgba(0,0,0,.16), inset 0 -1px 0 rgba(255,255,255,calc(.3 * var(--shine))); }
+body.glass #main { padding-top: 4px; } body.glass #head { min-height: 0 !important; margin-bottom: 0 !important; padding: 12px 20px 14px; } body.glass #headart { display: none; }
+body.glass #head .who { flex: 0 1 auto; margin-right: auto; border-radius: 99px; padding: 8px 24px 9px 22px; } body.glass :is(.level, .power) { height: 44px; border-radius: 99px; } body.glass #adjust { width: 44px; height: 44px; }
+body.glass #headpic { width: 52px !important; height: 52px !important; } body.glass #alert:not(.show) { display: none; }
+body.glass .group { width: fit-content; padding: 7px 16px 8px; margin: 20px 0 12px; border-radius: 99px; font-size: 14px; }
+body.glass .tabs { width: fit-content; max-width: 100%; padding: 4px; border-radius: 23px; margin: 0 0 12px; } body.glass :is(#tabs, #shelves) { padding: 4px; flex: none; }
+body.glass .page.open { animation: none; } body.glass #hero { border-radius: calc(var(--r) * 1.4); } body.glass #heroart { opacity: .8; }
+
+/* The drop: what is chosen in a row */
+body.glass :is(.go, .tabs button, .two button, #places button) { position: relative; isolation: isolate; } body.glass :is(.tabs, .two, #places) button { border-radius: 99px; } body.glass .two { border: 0; border-radius: 99px; box-shadow: inset 0 1px 5px rgba(0,0,0,.2), inset 0 -1px 0 rgba(255,255,255,calc(.4 * var(--shine))); } body.glass .go { border-radius: 99px; }
+body.glass :is(.go[aria-current=page], .tabs button[aria-selected=true], .two button[aria-selected=true], #places button[aria-pressed=true]) { background: none !important; border-color: transparent !important; }
+body.glass :is(.go[aria-current=page], .tabs button[aria-selected=true], .two button[aria-selected=true], #places button[aria-pressed=true])::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; transform-origin: 0 0; background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 86%, #fff), var(--accent) 55%); box-shadow: inset 0 1.5px 1px -.5px rgba(255,255,255,.75), inset 0 -6px 10px -6px rgba(255,255,255,.4), 0 4px 16px -3px color-mix(in srgb, var(--accent) 65%, transparent); }
+body.glass :is(#menu .go[aria-current=page], #menu .go[aria-current=page] svg.i, #places button[aria-pressed=true]) { color: var(--onaccent); } body.glass .go[aria-current=page] i.ok { background: var(--onaccent); }
+
+/* Buttons */
+body.glass :is(.btn, .chips button, .pickone button, .pbox .edit) { border: 0; border-radius: 99px; background-color: var(--raise); background-image: linear-gradient(180deg, rgba(255,255,255,calc(.22 * var(--shine))), transparent 55%); box-shadow: inset 0 1.2px .8px -.4px var(--white), inset 0 -1px 1px -.3px rgba(255,255,255,calc(.5 * var(--shine))), 0 3px 10px -4px var(--shade); transition: transform .6s var(--spring), background-color .15s, box-shadow .2s; }
+body.glass .pickone button { border-radius: var(--rs); } body.glass #hero .btn { background-color: color-mix(in srgb, var(--solid) 46%, transparent); color: var(--text); }
+body.glass :is(.btn, .chips button, .pickone button, .pbox .edit):hover { transform: scale(1.045); background-color: color-mix(in srgb, var(--text) 18%, transparent); } body.glass .pickone button:hover { transform: scale(1.015); } body.glass #hero .btn:hover { background-color: color-mix(in srgb, var(--solid) 66%, transparent); }
+body.glass :is(.btn.main, .chips button[aria-pressed=true], .pickone button[aria-checked=true]) { background-color: var(--accent); } body.glass :is(.btn.main, .chips button[aria-pressed=true]):hover { background-color: color-mix(in srgb, var(--accent) 88%, var(--text)); } body.glass .pickone button[aria-checked=true] { background-color: color-mix(in srgb, var(--accent) 24%, transparent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+body.glass .pbox .edit { background-color: #101014a8; } body.glass :is(.btn, .tile, .preset, .pickone button):active { transform: none; }
+
+/* Switches and sliders: the knob is a bead of glass that swells when it is taken hold of */
+body.glass input[type=checkbox] { width: 48px; height: 27px; border-radius: 99px; box-shadow: inset 0 1px 5px rgba(0,0,0,.28), inset 0 -1px 0 rgba(255,255,255,calc(.5 * var(--shine))); transition: background .3s; }
+body.glass input[type=checkbox]::after { left: 3px; top: 3px; width: 25px; height: 21px; border-radius: 99px; background: linear-gradient(180deg, #fff, rgba(255,255,255,.82)); box-shadow: 0 2px 7px rgba(0,0,0,.34), inset 0 -3px 5px -2px rgba(0,0,0,.12); transition: transform .62s var(--spring), width .25s, background .2s; }
+body.glass input[type=checkbox]:checked::after { transform: translateX(17px); } body.glass input[type=checkbox]:active::after { width: 31px; background: rgba(255,255,255,.55); } body.glass input[type=checkbox]:checked:active::after { transform: translateX(11px); }
+body.glass input[type=range] { height: 28px; } body.glass input[type=range]::-webkit-slider-runnable-track { height: 8px; border-radius: 99px; box-shadow: inset 0 1px 3px rgba(0,0,0,.28), inset 0 -1px 0 rgba(255,255,255,calc(.35 * var(--shine))); }
+body.glass input[type=range]::-webkit-slider-thumb { width: 28px; height: 20px; margin-top: -6px; border: 0; border-radius: 99px; background: linear-gradient(180deg, #fff, rgba(255,255,255,.84)); box-shadow: 0 2px 8px rgba(0,0,0,.36), inset 0 -3px 5px -2px rgba(0,0,0,.12); transition: transform .5s var(--spring), background .2s, box-shadow .2s; }
+body.glass input[type=range]:hover::-webkit-slider-thumb { transform: scale(1.08); } body.glass input[type=range]:active::-webkit-slider-thumb { transform: scale(1.42); background: rgba(255,255,255,.3); box-shadow: inset 0 1.5px 1px -.4px #fff, inset 0 -1.5px 1px -.5px rgba(255,255,255,.9), inset 0 0 8px rgba(255,255,255,.5), 0 4px 14px rgba(0,0,0,.34); }
+body.glass .vert input[type=range]::-webkit-slider-thumb { width: 20px; }
+body.glass :is(.text, .nums input, select) { border: 0; border-radius: calc(var(--rs) * .9); box-shadow: inset 0 1px 4px rgba(0,0,0,.2), inset 0 -1px 0 rgba(255,255,255,calc(.4 * var(--shine))); } body.glass :is(select option, select optgroup) { background: var(--solid); color: var(--text); }
+@supports (appearance: base-select) {
+  body.glass select, body.glass select::picker(select) { appearance: base-select; } body.glass select { display: inline-flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 14px; } body.glass .field select { display: flex; } body.glass select::picker-icon { transition: rotate .5s var(--spring); opacity: .7; } body.glass select:open::picker-icon { rotate: 180deg; }
+  body.glass select::picker(select) { border: 0; margin: 6px 0; padding: 6px; border-radius: calc(var(--rs) * 1.3); max-height: min(420px, 60vh); background: color-mix(in srgb, var(--solid) 72%, transparent); color: var(--text); backdrop-filter: blur(calc(14px + var(--frost))) saturate(1.7); box-shadow: inset 0 1.5px 1px -.4px var(--white), inset 0 0 20px rgba(255,255,255,.08), 0 24px 60px rgba(0,0,0,.38); scrollbar-width: thin; transform-origin: 50% 0; }
+  body.glass select:open::picker(select) { animation: unfold .55s var(--spring); } body.glass select option { background: none; padding: 8px 12px; border-radius: 99px; } body.glass select option:is(:hover, :focus-visible) { background: var(--menusel, rgba(127,127,127,.2)); outline: none; } body.glass select option:checked { background: var(--accent); color: var(--onaccent); } body.glass select optgroup { background: none; font-weight: 600; } body.glass select optgroup option { font-weight: 400; } body.glass select optgroup::first-line { color: var(--soft); }
+}
+@keyframes unfold { from { transform: scale(.82, .5); opacity: 0; } 30% { opacity: 1; } }
+
+/* The search, little messages, pictures */
+body.glass #finder { background-color: color-mix(in srgb, var(--solid) 62%, transparent); backdrop-filter: blur(calc(10px + var(--frost))) var(--bend,) saturate(1.7); border-radius: calc(var(--r) * 1.3); } body.glass #finder[open] { animation: unfold .6s var(--spring); } body.glass #finder::backdrop { background: rgba(8,6,14,.2); } body.glass #found button { border-radius: 99px; }
+body.glass #toast { color: var(--text); background-color: color-mix(in srgb, var(--solid) 66%, transparent); transition: opacity .16s, transform .7s var(--spring); transform: translate(-50%, 26px) scale(.7); } body.glass #toast.show { transform: translate(-50%, 0); }
+body.glass .tpic { border-color: rgba(255,255,255,.5); box-shadow: 0 8px 26px rgba(0,0,0,.3); } body.glass .tpic::after { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; background: radial-gradient(60% 34% at 34% 13%, rgba(255,255,255,.62), transparent), radial-gradient(70% 30% at 62% 96%, rgba(255,255,255,.32), transparent); box-shadow: inset 0 0 16px rgba(255,255,255,.34), inset 0 -3px 8px rgba(0,0,0,.18); }
+body.glass #heropic { animation: bob 7s ease-in-out infinite; } @keyframes bob { 0%, 100% { transform: translate(0, 0) scale(1, 1); } 30% { transform: translate(-3px, -6px) scale(1.02, .985); } 65% { transform: translate(3px, 4px) scale(.985, 1.02); } }
+body.glass .theme .face { transition: transform .7s var(--spring); } body.glass .theme .face:hover { transform: scale(1.16); }
+.splash { position: fixed; z-index: 50; width: 0; height: 0; pointer-events: none; } .splash::before { content: ""; position: absolute; width: 90px; height: 90px; margin: -45px; border-radius: 50%; border: 2px solid rgba(255,255,255,.75); box-shadow: inset 0 0 18px rgba(255,255,255,.5), 0 0 18px rgba(255,255,255,.25); animation: splash .62s cubic-bezier(.1, .7, .3, 1) forwards; } .splash { animation: gone .64s; } @keyframes gone { to { visibility: visible; } } @keyframes splash { from { transform: scale(.08); opacity: .9; } to { transform: scale(1); opacity: 0; } }
+/* A streak of light wanders over the big panes. */
+body.glass :is(#hero, #menu)::before { content: ""; position: absolute; inset: 0; z-index: 2; border-radius: inherit; pointer-events: none; overflow: hidden; background: linear-gradient(105deg, transparent 42%, rgba(255,255,255,calc(.2 * var(--shine))) 49%, rgba(255,255,255,calc(.34 * var(--shine))) 50.5%, transparent 58%) no-repeat 0 0 / 300% 100%; background-position: 160% 0; animation: streak 11s ease-in-out infinite; } body.glass #menu::before { animation-delay: 1.6s; } @keyframes streak { 0%, 62% { background-position: 130% 0; } 100% { background-position: -60% 0; } }
+/* The window goes over into another theme from where it was clicked, like a drop that spreads. */
+html.glassy::view-transition-old(root) { animation: none; z-index: 0; } html.glassy::view-transition-new(root) { animation: spread .95s cubic-bezier(.3, .1, .2, 1); z-index: 1; mix-blend-mode: normal; } @keyframes spread { from { clip-path: circle(0 at var(--vx, 50%) var(--vy, 50%)); } to { clip-path: circle(150vmax at var(--vx, 50%) var(--vy, 50%)); } }
+body.glass :is(#psettings, #pthemes) .boxes { align-items: stretch; } .glassbox .chips { margin-bottom: 2px; }
+.still .splash, .still #heropic, .still :is(#hero, #menu)::before { animation: none !important; }
+@media (max-width: 980px) { body.glass .page > .aside { background-color: color-mix(in srgb, var(--solid) 80%, transparent); } }
+@media (max-width: 620px) { body.glass #head { padding: 8px 12px 10px; } body.glass #head .who { padding: 5px 16px 6px; } body.glass #headpic { width: 40px !important; height: 40px !important; } }

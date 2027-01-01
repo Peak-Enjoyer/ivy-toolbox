@@ -45,6 +45,18 @@ NEW SINCE 4.2 (not in a download yet)
   - IVY AI: the Claude app in the window of IVY Toolbox. It is the real one,
     with the same chats, Claude Code, sign-in and settings; only its window
     moves in. Pull it out again at any time.
+  - Liquid glass: the whole window out of glass, over every theme. Switch it
+    on under Themes. The landscape of the theme lies under moving water that
+    ripples where you point and click; the panels bend what is behind them
+    at their edges and catch the light of the pointer. What is chosen is a
+    drop that flows from place to place, and pages, lists, switches and
+    sliders move like drops too.
+  - Its sliders: Transparency, Glassiness (how much the glass bends and
+    shines), Frost (how milky it is) and Liquid (how lively the water is).
+    Or pick a ready-made look: Water, Liquid glass, Frosted, Crystal, Calm.
+    What is written on the glass stays readable however clear you set it.
+  - The glass rests when you use another program. If a PC cannot keep up, it
+    gets simpler by itself.
   - 18 new themes, 52 in all. Nine belong to Claude: Clay, Claude Ivory,
     Claude Code, Claude Thinking, Opus, Sonnet, Haiku, Fable and Claude at
     Night. Ten are places: Northern Lights, Galaxy, Synthwave, Coral Reef,

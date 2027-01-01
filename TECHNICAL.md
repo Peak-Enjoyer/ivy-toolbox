@@ -62,6 +62,17 @@ One page, built into the program: `ui/index.html` (the frame), `ui/style.css`, `
   front. The drawings are our own; from the ponies come names and colors only.
 - `ui/art.js` paints the landscapes: `SCENES` names the things from back to front, `THINGS` paints them in the colors of the theme. All of it is our own
   (landscapes and rooms, no characters). `sceneOn` paints only when theme, day or size changed.
+- Liquid glass (`ui/glass.js`, `ui/glass.css`, settings `ui.more.glass`: `on`, `clear`, `thick`, `frost`, `flow`) goes over every theme:
+  `applyGlass` switches the class `glass` of the body and puts see-through colors in place of those of the theme (`glassColors`).
+  - Water: WebGL2. A wave equation on a grid of 288 cells (`WAVES`), then the landscape bent by it with lights and glints (`LOOK`).
+    Without WebGL2 the plain background stays. Sixty pictures a second while the pointer moves, thirty otherwise, none in the background.
+  - Panes: `backdrop-filter` with an SVG displacement map, made for each size by `bendPicture` from Snell's law and shared (`bends`). Chromium only.
+    An ancestor with opacity, a filter or a mask cuts the glass off from the background: pages must come in with `transform` only.
+    New kinds of panels belong into `PANES` and into the long list in `glass.css`.
+  - Readable at any setting: `glassColors` looks at 2400 places of the landscape and darkens (night) or brightens (day) what is seen
+    through the glass until text has 6 : 1 and side notes 4.6 : 1; only then does the glass get more color.
+  - `pace` makes it simpler in three steps when pictures come too late.
+  - `cargo run --release --bin look -- page.html 10 script.js` opens a page in WebView2 on its own, to look at and to measure.
 - The picture of a theme (`picOf` in `ui/app.js`): `ui.more.pics[theme]` is an id of the IVY Frost library, `own`, or empty for none; without it the user's own
   file, then `pic` of the theme. Own files are in `data/pictures` (`src/pictures.rs`, `ivy://theme/<id>`) and are **never uploaded**. Commands: `theme_pick`, `theme_unpick`.
   Size and place in the round frame are `ui.more.fits[theme]` = [size, right, down] in hundredths of the frame (`fitPic`, `setFit`, `fitter`); a new picture starts without.
