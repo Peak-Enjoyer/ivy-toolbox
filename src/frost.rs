@@ -234,6 +234,9 @@ pub const SPIN_ITEM: &str = "screen:spin";
 /// What the lights in the PC show, as if the cooler's screen were one more of them: with
 /// music in the colors of the screen, those colors in time with bass and treble.
 pub const GLOW_ITEM: &str = "screen:glow";
+/// The same with rays of light round the middle: the first version of it, which the user wanted
+/// to keep under this name.
+pub const DISCO_ITEM: &str = "screen:disco";
 /// Places around that ring. Their colors run into each other, so none can be seen.
 pub const SPIN_PLACES: usize = 72;
 
@@ -301,6 +304,7 @@ pub fn library() -> Vec<Entry> {
     v.insert(2, Entry { id: HEAT_ITEM.into(), name: "PC Load & Heat 2".into(), group: "IVY Loops", still: false });
     v.insert(3, Entry { id: SPIN_ITEM.into(), name: "Spin".into(), group: "IVY Loops", still: false });
     v.insert(4, Entry { id: GLOW_ITEM.into(), name: "Color, like the PC".into(), group: "IVY Loops", still: false });
+    v.insert(5, Entry { id: DISCO_ITEM.into(), name: "Disco".into(), group: "IVY Loops", still: false });
     let mut mine: Vec<Entry> = vec![];
     for f in std::fs::read_dir(mine_dir()).into_iter().flatten().flatten().map(|f| f.path()) {
         let ext = f.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_default();
@@ -694,7 +698,9 @@ pub fn run(sh: Arc<Shared>) {
         // Showing the screen: the engine has to look at it for us.
         let (gauges, level, spin) = (cfg.item == LOAD_ITEM, cfg.item == HEAT_ITEM, cfg.item == SPIN_ITEM);
         // Both are a small picture of colors that is blown up.
-        let (screen, glow) = (cfg.item == SCREEN_ITEM, cfg.item == GLOW_ITEM);
+        let (screen, disco) = (cfg.item == SCREEN_ITEM, cfg.item == DISCO_ITEM);
+        let glow = disco || cfg.item == GLOW_ITEM;
+        sh.frost_disco.store(disco, Relaxed);
         let live = screen || glow;
         sh.frost_live.store((screen || dye) && (dev.is_some() || view), Relaxed);
         sh.frost_glow.store(glow && (dev.is_some() || view), Relaxed);

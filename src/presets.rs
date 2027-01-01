@@ -569,10 +569,10 @@ mod tests {
         edit(&sh, "sound", "/frost/item", json!("ivy:fire"));
         assert!(!dyes_cooler(&sh.cfg.lock().unwrap()));
         // Or it shows what the lights in the PC show.
-        edit(&sh, "sound", "/frost/item", json!(crate::frost::GLOW_ITEM));
-        {
+        for item in [crate::frost::GLOW_ITEM, crate::frost::DISCO_ITEM] {
+            edit(&sh, "sound", "/frost/item", json!(item));
             let c = sh.cfg.lock().unwrap();
-            assert!(active(&c).is_some() && c.frost.item == crate::frost::GLOW_ITEM && !dyes_cooler(&c) && crate::glow::cooler_looks(&c));
+            assert!(active(&c).is_some() && c.frost.item == item && !dyes_cooler(&c) && crate::glow::cooler_looks(&c));
         }
         edit(&sh, "sound", "/frost/item", Value::Null);
         // Off again: as it was, and everything back at the end.

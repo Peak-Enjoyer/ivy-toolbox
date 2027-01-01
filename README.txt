@@ -514,11 +514,12 @@ HOW TO USE IT
   come on with it; "Side monitors glow too" switches them off again. The
   Equalizer has the same switch in IVY Light and IVY Glow.
 
-  "Cooler: Mountains" and "Cooler: Color" under the card of Sound Mountains
+  "Cooler: Mountains", "Color" and "Disco" under the card of Sound Mountains
   choose what the cooler shows. "Color" is linked with IVY Glow: the same
   colors as the lights in the PC, in time with them, bass below and treble
-  above. It is also in the library of IVY Frost, as "Color, like the PC", and
-  follows whatever the lights in the PC play.
+  above, as one soft light. "Disco" is the same in rays round the middle. Both
+  are in the library of IVY Frost, too, and follow whatever the lights in the
+  PC play.
 
   If lights flicker: Settings, Light strip, Smoothness. If the strip still
   flashes white: "Save USB power" in the same place.

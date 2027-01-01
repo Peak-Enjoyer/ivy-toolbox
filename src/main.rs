@@ -362,6 +362,10 @@ const GLOW_CARD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320" 
 <rect width="320" height="320" fill="#140f33"/><rect width="320" height="320" fill="url(#a)"/><rect width="320" height="320" fill="url(#b)"/><rect width="320" height="320" fill="url(#c)"/>
 <g fill="#fff"><ellipse cx="124" cy="206" rx="24" ry="18"/><ellipse cx="204" cy="190" rx="24" ry="18"/></g><path d="M143 206V118l80-16v88" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
 
+/// Rays of light round the middle: the card of Disco.
+const DISCO_CARD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320"><rect width="320" height="320" fill="#140f33"/>
+<g stroke="#140f33" stroke-width="2"><path d="M160 180L0 320V210Z" fill="#ff2d9b"/><path d="M160 180L0 210V90Z" fill="#8a3cff"/><path d="M160 180L0 90V0H70Z" fill="#3a5bff"/><path d="M160 180L70 0H250Z" fill="#00d0ff"/><path d="M160 180L250 0H320V90Z" fill="#00e0a0"/><path d="M160 180L320 90V210Z" fill="#ffc400"/><path d="M160 180L320 210V320Z" fill="#ff7a1f"/><path d="M160 180L320 320H0Z" fill="#ff2d5f"/></g></svg>"##;
+
 /// A monitor on a wash of color: the card of the cooler's live screen picture.
 const SCREEN_CARD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320">
 <defs><radialGradient id="a" cx="15%" cy="20%" r="70%"><stop offset="0" stop-color="#ff2d9b"/><stop offset="1" stop-color="#ff2d9b" stop-opacity="0"/></radialGradient>
@@ -398,12 +402,13 @@ fn serve(r: wry::http::Request<Vec<u8>>) -> wry::http::Response<std::borrow::Cow
     let name = String::from_utf8_lossy(&name).to_string();
     let Some((what, id)) = name.split_once('/') else { return none() };
     // The live screen has no file, so its card in the library is drawn here.
-    if what == "thumb" && [frost::SCREEN_ITEM, frost::LOAD_ITEM, frost::HEAT_ITEM, frost::SPIN_ITEM, frost::GLOW_ITEM].contains(&id) {
+    if what == "thumb" && [frost::SCREEN_ITEM, frost::LOAD_ITEM, frost::HEAT_ITEM, frost::SPIN_ITEM, frost::GLOW_ITEM, frost::DISCO_ITEM].contains(&id) {
         let card = match id {
             frost::LOAD_ITEM => LOAD_CARD,
             frost::HEAT_ITEM => HEAT_CARD,
             frost::SPIN_ITEM => SPIN_CARD,
             frost::GLOW_ITEM => GLOW_CARD,
+            frost::DISCO_ITEM => DISCO_CARD,
             _ => SCREEN_CARD,
         };
         return wry::http::Response::builder().header("Content-Type", "image/svg+xml").header("Access-Control-Allow-Origin", "*").body(std::borrow::Cow::from(card.as_bytes())).unwrap();

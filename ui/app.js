@@ -454,7 +454,7 @@ function drawKnobs() {
   if (knob === "pic") {
     if (f.item === "screen:ambience") kids.push(field("Look", [["", "Same as IVY Glow"], ...SCREEN_LOOKS], f.screen_look, v => { f.screen_look = v; frostSave(); }),
       el("p", { className: "hint" }, "Softness, color boost and calm are the ones of IVY Glow's screen ambience."));
-    if (f.item === "screen:glow") kids.push(el("p", { className: "hint" }, "Linked with IVY Glow: the cooler shows the same colors as the lights in your PC and moves with them."));
+    if (/^screen:(glow|disco)$/.test(f.item)) kids.push(el("p", { className: "hint" }, "Linked with IVY Glow: the cooler shows the same colors as the lights in your PC and moves with them."));
     if (f.item === "screen:spin") kids.push(el("p", { className: "hint" }, "One light turning in step with your fans. Its color, speed and tail are the ones of Spin."));
     const save = () => { frostSave(); };
     if (!e.still && !f.item.startsWith("screen:")) kids.push(el("h3", { style: "margin-top:4px" }, "Where the loop starts over"), chips([["auto", "Automatic", "Blends only if there would be a jump"], ["blend", "Blend", "The end melts into the beginning"], ["back", "There and back", "Forwards, then backwards"], ["plain", "Hard cut", "Exactly as in the file"]], l.ends, k => { l.ends = k; save(); drawKnobs(); }),
@@ -882,7 +882,7 @@ function quickPick(p) {
 // What a preset offers for the cooler besides its usual picture: short for its card, long for its settings.
 const COOLERS = {
   load: [["screen:load", "Numbers", "Numbers and bars"], ["screen:heat", "Color", "Color, like the PC"]],
-  sound: [["ivy:ridges", "Mountains", "Mountains"], ["screen:glow", "Color", "Color, like the PC"]],
+  sound: [["ivy:ridges", "Mountains", "Mountains"], ["screen:glow", "Color", "Color, like the PC"], ["screen:disco", "Disco", "Disco"]],
 };
 function coolerPick(p) {
   const now = ((S.cfg.sync.tweaks || {})[p.id] || {})["/frost/item"] ?? p.cooler;
@@ -1013,11 +1013,14 @@ function drawPreset(p) {
   if (p.id === "load") all.push(field("Everything shows", [...READINGS, ["", "Each part its own"]], g.load.all, v => { set("/glow/load/all", v); g.load.all = v; drawSync(); }));
   // The program changes more along with it and sends the page everything anew.
   if (canMix) all.push(flip("Colors of your screen", mix, v => { put("screen", v ? 1 : 0); drawSync(); }, "Mixes it with Screen Ambience: the music still sets how bright everything is, but the colors come from your main screen. For the strip, the PC, the cooler and the side monitors."));
-  const offers = (COOLERS[p.id] || []).map(([v, , n]) => [v, n]);
+  // Disco is a switch of its own here: the same picture in another shape.
+  const disco = f.item === "screen:disco", cool = disco ? "screen:glow" : f.item;
+  const offers = (COOLERS[p.id] || []).filter(([v]) => v !== "screen:disco").map(([v, , n]) => [v, n]);
   // Something else may have been picked further down, under IVY Frost.
-  if (offers.length && !offers.some(([v]) => v === f.item)) offers.unshift([f.item, (S.library.find(e => e.id === f.item) || {}).name || "Something else"]);
-  if (offers.length) all.push(field("Cooler screen", offers, f.item, v => { set("/frost/item", v); drawSync(); }));
-  if (COOLERS[p.id] && f.item === "screen:glow") all.push(hint("The cooler is linked with IVY Glow: the same colors as the lights in your PC, moving with bass and treble."));
+  if (offers.length && !offers.some(([v]) => v === cool)) offers.unshift([cool, (S.library.find(e => e.id === cool) || {}).name || "Something else"]);
+  if (offers.length) all.push(field("Cooler screen", offers, cool, v => { set("/frost/item", v); drawSync(); }));
+  if (p.id === "sound") all.push(flip("Disco", disco, v => { set("/frost/item", v ? "screen:disco" : "screen:glow"); drawSync(); }, "The cooler in rays of light round the middle, moving with bass and treble. Off: one soft light."));
+  if (COOLERS[p.id] && /^screen:(glow|disco)$/.test(f.item)) all.push(hint("The cooler is linked with IVY Glow: the same colors as the lights in your PC, moving with bass and treble."));
   if (p.mode === "sync") all.push(field("Look on the PC and cooler", SCREEN_LOOKS, a.look, v => { set("/glow/ambience/look", v); set("/frost/screen_look", ""); drawSync(); }));
   all.push(slider("Brightness", 1, 100, Math.round(c.brightness), pc, v => ["/brightness", "/glow/bright", "/frost/brightness"].forEach(k => set(k, v))));
   if (p.id === "load") {

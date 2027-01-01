@@ -93,6 +93,8 @@ pub struct Shared {
     pub frost_spin: AtomicBool,
     /// the cooler shows what the lights in the PC show
     pub frost_glow: AtomicBool,
+    /// in rays round the middle
+    pub frost_disco: AtomicBool,
     pub frost_screen: Mutex<Vec<C>>,
     /// light a sync preset throws on the cooler screen, 0xRRGGBB
     pub frost_wash: AtomicU32,
@@ -431,7 +433,7 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
         glow.beat.clone_from(&beat);
         // The same light and the same colors as in the PC, all over the cooler's screen.
         if cooler_glow {
-            *sh.frost_screen.lock().unwrap() = glow.on_cooler(&cfg, pc_awake, &out, &cooler.soft, inp.main);
+            *sh.frost_screen.lock().unwrap() = glow.on_cooler(&cfg, &lay, sh.frost_disco.load(Relaxed), pc_awake, &out, &cooler.soft, inp.main);
         }
         let goal = if lit { 1.0 } else { 0.0 };
         master = if master < goal { (master + dt / 0.5).min(goal) } else { (master - dt / 0.5).max(goal) };

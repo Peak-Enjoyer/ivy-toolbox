@@ -186,8 +186,12 @@ impl Lens {
     /// The same look at the screen, in time with the music: `lamps` looks at the light `beat`
     /// gives the lamps next to each cell, `main` is the main color of the screen.
     fn dance(&self, src: &[(C, f32)], vivid: f32, gain: f32, lamps: &Lens, beat: &[f32], main: C) -> Vec<C> {
-        let light = lamps.cells.iter().map(|(list, _)| list.iter().map(|(i, k)| beat[*i as usize] * k).sum::<f32>());
-        self.colors(src, vivid).zip(light).map(|((c, bright), b)| dye(c, main) * (bright * gain * b)).collect()
+        self.colors(src, vivid).zip(lamps.light(beat)).map(|((c, bright), b)| dye(c, main) * (bright * gain * b)).collect()
+    }
+
+    /// The light of the lamps around every cell.
+    pub(crate) fn light<'a>(&'a self, beat: &'a [f32]) -> impl Iterator<Item = f32> + 'a {
+        self.cells.iter().map(|(list, _)| list.iter().map(|(i, k)| beat.get(*i as usize).copied().unwrap_or(0.0) * k).sum())
     }
 }
 
