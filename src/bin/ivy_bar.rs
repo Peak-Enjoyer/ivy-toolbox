@@ -348,7 +348,8 @@ impl App {
                     if !ours {
                         self.before = f;
                     }
-                    if let Some(b) = self.bars.iter().find(|b| b.v.win.0 as isize == from) {
+                    if let Some(b) = self.bars.iter().find(|b| b.v.win.0 as isize == from && !self.seen) {
+                        // Not while it is being photographed: somebody may be typing elsewhere.
                         b.v.take_keys();
                     }
                     // New programs show up at the latest when it is opened a minute later.
