@@ -480,6 +480,15 @@ HOW TO USE IT
   "Cooler: Color" there turns the cooler screen into one green-to-red color
   like the lights in the PC.
 
+  Sound Mountains in the colors of your screen: press "Edit" on its card and
+  switch on "Colors of your screen". The lights move with the music as
+  before, but the colors come from your main monitor, as they are set in
+  Screen Ambience: on the PC lights, the strip, the cooler and the side
+  monitors. Dark places, like most of a music player's window, take the main
+  color of the screen, so the lights do not go out there. The side monitors
+  come on with it; "Side monitors glow too" switches them off again. The
+  Equalizer has the same switch in IVY Light and IVY Glow.
+
   If lights flicker: Settings, Light strip, Smoothness. If the strip still
   flashes white: "Save USB power" in the same place.
 

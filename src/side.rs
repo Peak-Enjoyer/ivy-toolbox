@@ -166,19 +166,28 @@ impl Lens {
     }
 
     pub(crate) fn look(&self, src: &[(C, f32)], vivid: f32, gain: f32) -> Vec<C> {
-        self.cells
-            .iter()
-            .map(|(list, bright)| {
-                let (mut c, mut n) = (BLACK, 1e-6f32);
-                for (i, k) in list {
-                    let (p, q) = src[*i as usize];
-                    c += p * (k * q);
-                    n += k * q;
-                }
-                let c = c * (1.0 / n);
-                C(c.0.sqrt(), c.1.sqrt(), c.2.sqrt()).vivid(vivid) * (bright * gain)
-            })
-            .collect()
+        self.colors(src, vivid).map(|(c, bright)| c * (bright * gain)).collect()
+    }
+
+    /// The color of every cell, and how bright it is.
+    fn colors<'a>(&'a self, src: &'a [(C, f32)], vivid: f32) -> impl Iterator<Item = (C, f32)> + 'a {
+        self.cells.iter().map(move |(list, bright)| {
+            let (mut c, mut n) = (BLACK, 1e-6f32);
+            for (i, k) in list {
+                let (p, q) = src[*i as usize];
+                c += p * (k * q);
+                n += k * q;
+            }
+            let c = c * (1.0 / n);
+            (C(c.0.sqrt(), c.1.sqrt(), c.2.sqrt()).vivid(vivid), *bright)
+        })
+    }
+
+    /// The same look at the screen, in time with the music: `lamps` looks at the light `beat`
+    /// gives the lamps next to each cell, `main` is the main color of the screen.
+    fn dance(&self, src: &[(C, f32)], vivid: f32, gain: f32, lamps: &Lens, beat: &[f32], main: C) -> Vec<C> {
+        let light = lamps.cells.iter().map(|(list, _)| list.iter().map(|(i, k)| beat[*i as usize] * k).sum::<f32>());
+        self.colors(src, vivid).zip(light).map(|((c, bright), b)| dye(c, main) * (bright * gain * b)).collect()
     }
 }
 
@@ -225,11 +234,27 @@ fn shown(c: &crate::config::Config) -> SideCfg {
     // picked a look of its own for the side monitors.
     let mine = c.mine.at.is_some() && c.glow.before.is_none() && side.style == "flow" && crate::modes::def(&c.mode).is_some_and(|d| crate::modes::needs(d, &c.modes.get(&c.mode).cloned().unwrap_or_default().vals) & crate::modes::SCREEN == 0);
     // A look chosen in a ready-made preset's own settings counts, too.
-    let ready = crate::presets::active(c).is_some_and(|p| p.mode != "sync" && !c.sync.tweaks.get(p.id).is_some_and(|t| t.contains_key("/side/style")));
+    let ready = crate::presets::active(c).is_some_and(|p| p.mode != "sync" && !mixes(c) && !c.sync.tweaks.get(p.id).is_some_and(|t| t.contains_key("/side/style")));
     if mine || ready {
         side.style = "strip".into();
     }
     side
+}
+
+/// The strip plays music in the colors of the screen.
+fn mixes(c: &crate::config::Config) -> bool {
+    c.modes.get(&c.mode).is_some_and(|m| crate::modes::mixes(&c.mode, m))
+}
+
+/// Then a preset has the side monitors dance along, whatever they show of the screen.
+fn dances(c: &crate::config::Config) -> bool {
+    c.glow.before.is_none() && (c.mine.at.is_some() || crate::presets::active(c).is_some()) && mixes(c)
+}
+
+/// Where the lamps are, in heights of the main monitor.
+fn lamp_spots(sh: &Shared, aspect: f32) -> Vec<(f32, f32)> {
+    let c = sh.cfg.lock().unwrap().clone();
+    crate::engine::layout(&c).0.pts.iter().map(|p| (p.x * aspect, p.y)).collect()
 }
 
 /// The shortcut: away with it if it shows, up with it if it does not. While a sync preset
@@ -262,6 +287,9 @@ struct Win {
 pub fn run(sh: Arc<Shared>, latest: Arc<Mutex<Arc<Screen>>>, grids: Grids) {
     let mut wins: HashMap<String, Win> = HashMap::new();
     let mut lenses: HashMap<String, Lens> = HashMap::new();
+    // which lamps the cells of each monitor are next to, and whether they dance with them
+    let mut near: HashMap<String, Lens> = HashMap::new();
+    let mut dance = false;
     let mut soft: HashMap<String, Vec<C>> = HashMap::new();
     let (mut cfg, mut main_name) = (SideCfg::default(), String::new());
     let (mut rev, mut screens) = (u64::MAX, u64::MAX);
@@ -275,7 +303,8 @@ pub fn run(sh: Arc<Shared>, latest: Arc<Mutex<Arc<Screen>>>, grids: Grids) {
         // ---- settings and monitors
         let (r, s) = (sh.rev.load(Relaxed), sh.screens.load(Relaxed));
         if r != rev || s != screens {
-            let (new, name) = { let c = sh.cfg.lock().unwrap(); (shown(&c), c.display.clone()) };
+            let (new, name) = { let c = sh.cfg.lock().unwrap(); dance = dances(&c); (shown(&c), c.display.clone()) };
+            near.clear();
             if s != screens || name != main_name {
                 all = capture::displays();
                 main = all.iter().find(|d| d.name == name).or_else(|| all.iter().find(|d| d.primary)).cloned();
@@ -361,6 +390,8 @@ pub fn run(sh: Arc<Shared>, latest: Arc<Mutex<Arc<Screen>>>, grids: Grids) {
         last = Instant::now();
         let scr = latest.lock().unwrap().clone();
         let lamps: Vec<(C, f32)> = if cfg.style == "strip" { sh.lamps.lock().unwrap().iter().map(|c| (C(c.0 * c.0, c.1 * c.1, c.2 * c.2), 0.2 + c.peak())).collect() } else { vec![] };
+        let (beat, tone) = if dance && lamps.is_empty() { sh.beat.lock().unwrap().clone() } else { Default::default() };
+        let aspect = (m.rect.right - m.rect.left) as f32 / (m.rect.bottom - m.rect.top).max(1) as f32;
         if scr.ok() || !lamps.is_empty() {
             bars.update(&scr, dt);
             // The bars were measured on a picture of another size: wait for them to catch up.
@@ -375,13 +406,10 @@ pub fn run(sh: Arc<Shared>, latest: Arc<Mutex<Arc<Screen>>>, grids: Grids) {
                     lenses.remove(&d.name);
                 }
                 let lens = lenses.entry(d.name.clone()).or_insert_with(|| {
-                    let aspect = (m.rect.right - m.rect.left) as f32 / (m.rect.bottom - m.rect.top).max(1) as f32;
                     if own {
                         Lens::new(&m.rect, &m.rect, "picture", 0.0, &cell_spots(aspect))
                     } else if strip {
-                        let c = sh.cfg.lock().unwrap().clone();
-                        let spots: Vec<_> = crate::engine::layout(&c).0.pts.iter().map(|p| (p.x * aspect, p.y)).collect();
-                        Lens::new(&m.rect, &d.rect, "strip", cfg.spread / 100.0, &spots)
+                        Lens::new(&m.rect, &d.rect, "strip", cfg.spread / 100.0, &lamp_spots(&sh, aspect))
                     } else {
                         Lens::new(&m.rect, &d.rect, &cfg.style, cfg.spread / 100.0, &cell_spots(aspect))
                     }
@@ -389,7 +417,17 @@ pub fn run(sh: Arc<Shared>, latest: Arc<Mutex<Arc<Screen>>>, grids: Grids) {
                 if lens.spots != from.len() {
                     continue; // the number of lamps is being changed right now
                 }
-                let to = lens.look(from, if own || strip { 0.0 } else { cfg.vivid / 100.0 * 1.6 }, if own { 1.0 } else { cfg.brightness / 100.0 });
+                let (vivid, gain) = (if own || strip { 0.0 } else { cfg.vivid / 100.0 * 1.6 }, if own { 1.0 } else { cfg.brightness / 100.0 });
+                let to = if own || beat.is_empty() {
+                    lens.look(from, vivid, gain)
+                } else {
+                    let by = near.entry(d.name.clone()).or_insert_with(|| Lens::new(&m.rect, &d.rect, "strip", cfg.spread / 100.0, &lamp_spots(&sh, aspect)));
+                    if by.spots != beat.len() {
+                        near.clear();
+                        continue;
+                    }
+                    lens.dance(from, vivid, gain, by, &beat, tone)
+                };
                 let cur = soft.entry(d.name.clone()).or_default();
                 glide(cur, &to, dt, (cfg.smooth / 100.0).powi(2) * 2.0);
                 res.insert(d.name.clone(), Grid { w: lens.w, h: lens.h, px: cur.clone() });
@@ -400,20 +438,23 @@ pub fn run(sh: Arc<Shared>, latest: Arc<Mutex<Arc<Screen>>>, grids: Grids) {
                 if lenses.get(&over_name).is_some_and(|l| l.spots != from.len()) {
                     lenses.remove(&over_name);
                 }
+                let spread = cfg.spread / 100.0;
+                let round = || Lens::whole(aspect, 0.2 + 0.2 * spread, &lamp_spots(&sh, aspect));
                 let lens = lenses.entry(over_name.clone()).or_insert_with(|| {
-                    let aspect = (m.rect.right - m.rect.left) as f32 / (m.rect.bottom - m.rect.top).max(1) as f32;
-                    let spread = cfg.spread / 100.0;
                     if strip {
-                        let c = sh.cfg.lock().unwrap().clone();
-                        let spots: Vec<_> = crate::engine::layout(&c).0.pts.iter().map(|p| (p.x * aspect, p.y)).collect();
-                        Lens::whole(aspect, 0.2 + 0.2 * spread, &spots)
+                        round()
                     } else {
                         let blur = if cfg.style == "one" { 50.0 } else { 0.08 + 0.28 * spread };
                         Lens::whole(aspect, blur, &cell_spots(aspect))
                     }
                 });
-                if lens.spots == from.len() {
-                    let to = lens.look(from, if strip { 0.0 } else { cfg.vivid / 100.0 * 1.6 }, cfg.brightness / 100.0);
+                let by = (!beat.is_empty()).then(|| &*near.entry(over_name.clone()).or_insert_with(round));
+                if lens.spots == from.len() && by.is_none_or(|b| b.spots == beat.len()) {
+                    let (vivid, gain) = (if strip { 0.0 } else { cfg.vivid / 100.0 * 1.6 }, cfg.brightness / 100.0);
+                    let to = match by {
+                        Some(by) => lens.dance(from, vivid, gain, by, &beat, tone),
+                        None => lens.look(from, vivid, gain),
+                    };
                     let cur = soft.entry(over_name.clone()).or_default();
                     glide(cur, &to, dt, (cfg.smooth / 100.0).powi(2) * 2.0);
                     res.insert(over_name.clone(), Grid { w: lens.w, h: lens.h, px: cur.clone() });
@@ -746,6 +787,21 @@ mod tests {
         assert_eq!(style(), "picture");
         crate::glow::toggle_ambience(&sh);
         assert_eq!(style(), "strip");
+    }
+    #[test]
+    fn they_dance_in_the_colors_of_the_screen() {
+        let aspect = 3440.0 / 1440.0;
+        let (main, side) = (r(0, 0, 3440, 1440), r(-1080, 101, 1080, 1920));
+        let (l, _) = see("flow", side);
+        let lay = crate::layout::Layout::new(15, 41, 15, 0, true, aspect);
+        let spots: Vec<_> = lay.pts.iter().map(|p| (p.x * aspect, p.y)).collect();
+        let near = Lens::new(&main, &side, "strip", 0.6, &spots);
+        let src = boil(&game(), [0; 4]);
+        let (loud, quiet) = (l.dance(&src, 0.0, 1.0, &near, &[1.0; 71], BLACK), l.dance(&src, 0.0, 1.0, &near, &[0.0; 71], BLACK));
+        assert!(loud.iter().all(|c| c.0 > 0.3 && c.2 < 0.1) && quiet.iter().all(|c| c.peak() == 0.0));
+        // Only the lamps beside the monitor count: the right side of the strip is far away.
+        let right: Vec<f32> = (0..71).map(|i| if i > 55 { 1.0 } else { 0.0 }).collect();
+        assert!(l.dance(&src, 0.0, 1.0, &near, &right, BLACK).iter().all(|c| c.peak() < 0.05));
     }
     #[test]
     fn the_shortcut_is_the_presets_own_switch() {

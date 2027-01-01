@@ -63,11 +63,11 @@ function keyEffect() {
   kids.push(effectList()(KL().effect, v => { KL().effect = v; saveKeys(); drawKeyboard(); }), el("p", { className: "hint", style: "margin-top:-4px" }, m.about));
   if (m.needs & 2 && KL().moving) kids.push(el("p", { className: "hint", style: "color:var(--warn)" }, "This one listens to the sound your PC plays. While it is quiet, the keys stay dark."));
   const put = (key, v) => { own().vals[key] = v; saveKeys(); }, set = KL().sets[m.id] || mcfg(m.id), list = set.colors.length ? set.colors : m.colors;
-  if (m.colors.length && m.id !== "load") { const [min, max] = HOW_MANY[m.id] || [1, 8]; kids.push(colorEditor([...list], min, max, l => { own().colors = [...l]; saveKeys(); })); }
+  if (m.colors.length && m.id !== "load" && !mixed(m, set)) { const [min, max] = HOW_MANY[m.id] || [1, 8]; kids.push(colorEditor([...list], min, max, l => { own().colors = [...l]; saveKeys(); })); }
   for (const p of m.params) {
     const v = now(p);
     if (p.kind === "choice") kids.push(field(p.label, p.list.map((t, i) => [i, t]), v, x => put(p.key, +x)));
-    else if (p.kind === "toggle") kids.push(flip(p.label, v > .5, x => put(p.key, x ? 1 : 0)));
+    else if (p.kind === "toggle") kids.push(flip(p.label, v > .5, x => { put(p.key, x ? 1 : 0); if (p.key === "screen") drawKeyboard(); }));
     else kids.push(slider(p.label, p.min, p.max, v, x => p.kind === "range" ? x + (UNIT[m.id + "." + p.key] || "") : x + "%", x => put(p.key, x)));
   }
   if (KL().sets[m.id]) kids.push(button("The same as in IVY Light", () => { delete KL().sets[m.id]; saveKeys(); drawKeyboard(); }, "quiet"));

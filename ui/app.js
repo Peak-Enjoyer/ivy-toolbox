@@ -25,6 +25,9 @@ const mode = id => S.modes.find(m => m.id === id);
 const mcfg = id => (S.cfg.modes[id] ||= { vals: {}, colors: [] });
 const val = (m, p) => mcfg(m.id).vals[p.key] ?? p.def;
 const colors = m => mcfg(m.id).colors.length ? mcfg(m.id).colors : m.colors;
+// Light from the music, colors from the screen: its own colors rest then.
+const mixed = (m, set = mcfg(m.id)) => m.params.some(p => p.key === "screen") && ((set.vals || {}).screen ?? 0) > .5;
+const MIXED = "Its colors come from your main screen. The music sets how bright they are.";
 
 /* ---- controls */
 function range(min, max, v, show, on) {
@@ -318,7 +321,7 @@ function drawVolume() {
 function nowOn() {
   const at = S.mine.at; if (at != null) { const p = S.mine.places[at]; return [mineName(at), p.colors || [], "My preset"]; }
   const p = S.presets_sync.find(presetOn); if (p) return [p.name, presetColors(p), "Sync preset"];
-  return [S.cfg.on ? mode(S.cfg.mode).name : "Lights off", S.cfg.on ? colors(mode(S.cfg.mode)) : [], "Light strip"];
+  return [S.cfg.on ? mode(S.cfg.mode).name : "Lights off", S.cfg.on && !mixed(mode(S.cfg.mode)) ? colors(mode(S.cfg.mode)) : [], "Light strip"];
 }
 const fade = l => l.length > 1 ? `linear-gradient(135deg,${l.join(",")})` : l[0] || "linear-gradient(135deg,#ff2d6f,#ffc400,#00e0a0,#3a7bff)";
 const SEES = {
@@ -649,11 +652,12 @@ function allKnobs() {
     for (const q of m.params) {
       const v = pcSettings(m.id).vals[q.key] ?? q.def;
       if (q.kind === "choice") kids.push(field(q.label, q.list.map((t, i) => [String(i), t]), String(v), x => put(q.key, +x)));
-      else if (q.kind === "toggle") kids.push(flip(q.label, v > .5, on => put(q.key, on ? 1 : 0)));
+      else if (q.kind === "toggle") kids.push(flip(q.label, v > .5, on => { put(q.key, on ? 1 : 0); if (q.key === "screen") drawPcSide(); }));
       else kids.push(slider(q.label, q.min, q.max, v, x => q.kind === "range" ? x + (UNIT[m.id + "." + q.key] || "") : x + "%", x => put(q.key, x)));
     }
     if (m.id === "spin") kids.push(...ringKnobs());
-    if (m.colors.length && m.id !== "load") {
+    if (mixed(m, pcSettings(m.id))) kids.push(el("p", { className: "hint" }, MIXED));
+    else if (m.colors.length && m.id !== "load") {
       const own = pcSettings(m.id).colors, list = [...(own.length ? own : m.colors)];
       const [min, max] = HOW_MANY[m.id] || [1, 8];
       kids.push(el("h3", {}, "Colors"), colorEditor(list, min, max, l => { cfg().colors = [...l]; if (follow) send("colors", { id: m.id, list: l }); else saveGlow(); }));
@@ -890,6 +894,7 @@ const presetColors = p => {
   const kept = ((((S.cfg.sync.tweaks || {})[p.id] || {})["/modes/" + p.mode]) || {}).colors || [], on = S.presets_sync.find(presetOn);
   // Another preset with the same effect may be on with its own palette.
   const own = on && on !== p && on.mode === p.mode ? [] : (S.cfg.modes[p.mode] || {}).colors || [];
+  if (mixed(mode(p.mode), ((S.cfg.sync.tweaks || {})[p.id] || {})["/modes/" + p.mode])) return [];
   return kept.length ? kept : p.colors.length ? p.colors : own.length ? own : mode(p.mode).colors;
 };
 let syncTab = "ready", renaming = -1, deleting = -1;
@@ -987,9 +992,11 @@ function drawPreset(p) {
     return el("label", {}, el("div", { className: "sw" }, inp), name);
   };
   const oneReading = p.id === "load" && g.load.all !== "";
+  // Sound Mountains in the colors of the screen: the looks of Screen Ambience count then.
+  const mix = mixed(m), canMix = m.params.some(q => q.key === "screen");
 
   // ---- Side Monitors: on or off, wanted at the top as well
-  const along = own["/side_on"] ?? p.side;
+  const along = own["/side_on"] ?? (p.side || mix);
   const sideSwitch = label => flip(label, along, v => {
     set("/side_on", v);
     drawSync();
@@ -1000,6 +1007,8 @@ function drawPreset(p) {
   const all = [];
   if (p.id === "load") all.push(field("Everything shows", [...READINGS, ["", "Each part its own"]], g.load.all, v => { set("/glow/load/all", v); g.load.all = v; drawSync(); }),
     field("Cooler screen", [["screen:load", "Numbers and bars"], ["screen:heat", "Color, like the PC"]], f.item, v => { set("/frost/item", v); drawSync(); }));
+  // The program changes more along with it and sends the page everything anew.
+  if (canMix) all.push(flip("Colors of your screen", mix, v => { put("screen", v ? 1 : 0); drawSync(); }, "Mixes it with Screen Ambience: the music still sets how bright everything is, but the colors come from your main screen. For the strip, the PC, the cooler and the side monitors."));
   if (p.mode === "sync") all.push(field("Look on the PC and cooler", SCREEN_LOOKS, a.look, v => { set("/glow/ambience/look", v); set("/frost/screen_look", ""); drawSync(); }));
   all.push(slider("Brightness", 1, 100, Math.round(c.brightness), pc, v => ["/brightness", "/glow/bright", "/frost/brightness"].forEach(k => set(k, v))));
   if (p.id === "load") {
@@ -1013,7 +1022,7 @@ function drawPreset(p) {
   } else {
     const speed = m.params.find(q => q.key === "speed");
     if (speed) all.push(slider("Speed", 0, 100, val(m, speed), pc, v => put("speed", v)));
-    if (m.colors.length) { const [min, max] = HOW_MANY[m.id] || [1, 8]; all.push(colorEditor([...colors(m)], min, max, list => { fx().colors = [...list]; saveFx(); })); }
+    if (m.colors.length && !mix) { const [min, max] = HOW_MANY[m.id] || [1, 8]; all.push(colorEditor([...colors(m)], min, max, list => { fx().colors = [...list]; saveFx(); })); }
   }
   all.push(sideSwitch("Side monitors glow too"));
 
@@ -1023,12 +1032,13 @@ function drawPreset(p) {
   if (m.id === "load") {
     if (oneReading) light.push(hint("What it shows and its colors are set at the top."));
     else { const list = loadColors(); light.push(el("div", { className: "sides" }, ...["Left color", "Right color", "Cool", "Warm", "Hot"].map((n, i) => swatch(list, i, n)))); }
-  } else if (m.colors.length) {
+  } else if (mix) light.push(hint("Its colors come from your screen, as they are set in Screen Ambience."));
+  else if (m.colors.length) {
     const [min, max] = HOW_MANY[m.id] || [1, 8];
     light.push(colorEditor([...colors(m)], min, max, list => { fx().colors = [...list]; saveFx(); }));
   }
   for (const q of m.params) {
-    if (!shown(m, q) || oneReading && /^(left|right|heat|[cgm](green|red))$/.test(q.key)) continue;
+    if (!shown(m, q) || q.key === "screen" || oneReading && /^(left|right|heat|[cgm](green|red))$/.test(q.key)) continue;
     const v = val(m, q);
     if (q.kind === "choice") light.push(field(q.label, q.list.map((t, i) => [i, t]), v, x => { put(q.key, +x); drawSync(); }));
     else if (q.kind === "toggle") light.push(flip(q.label, v > .5, x => { put(q.key, x ? 1 : 0); drawSync(); }));
@@ -1039,7 +1049,7 @@ function drawPreset(p) {
   const side = [sideSwitch("Glow with this preset")];
   if (along) {
     // Beside a light effect the monitors do what the strip does, unless told otherwise.
-    const style = own["/side/style"] ?? (p.mode === "sync" ? "flow" : "strip");
+    const style = own["/side/style"] ?? (mix ? sd.style : p.mode === "sync" ? "flow" : "strip");
     side.push(pick("Colors", "/side/style", [["flow", "Flow out of the screen"], ["strip", "Same as the light strip"], ["picture", "Blurred picture"], ["one", "One color"]], style), sideLevel());
     if (style !== "strip") side.push(s("Vividness", "/side/vivid", sd.vivid));
     side.push(s("Smoothness", "/side/smooth", sd.smooth));
@@ -1061,7 +1071,7 @@ function drawPreset(p) {
   const glow = [sw("PC lights on", "/glow/on", g.on)];
   if (g.on) {
     glow.push(s("Brightness", "/glow/bright", g.bright, 1), sw("Swap left and right", "/glow/flip", g.flip));
-    if (p.mode === "sync") {
+    if (p.mode === "sync" || mix) {
       glow.push(pick("Look", "/glow/ambience/look", SCREEN_LOOKS, a.look));
       if (a.look !== "one") glow.push(s("Softness", "/glow/ambience/spread", a.spread ?? sd.spread));
       glow.push(s("Color boost", "/glow/ambience/vivid", a.vivid ?? sd.vivid), s("Calm", "/glow/ambience/smooth", a.smooth ?? sd.smooth));
@@ -1355,7 +1365,8 @@ function drawSide() {
     if (!by("right")) row.append(el("label", {}, dot(1, "Color of the right side"), "Right color"));
     if (row.children.length) kids.push(row);
     if (by("left") || by("right")) kids.push(el("div", { className: "sides" }, el("label", {}, dot(2, "Cool"), dot(3, "Warm"), dot(4, "Hot"), "Cool to hot")));
-  } else if (m.colors.length) {
+  } else if (mixed(m)) kids.push(el("p", { className: "hint" }, MIXED));
+  else if (m.colors.length) {
     const wrap = el("div"), [min, max] = HOW_MANY[m.id] || [1, 8];
     const draw = () => {
       const list = [...colors(m)];
@@ -1390,7 +1401,7 @@ function drawSide() {
       kids.push(el("label", { className: "field" }, p.label, s));
       continue;
     }
-    if (p.kind === "toggle") kids.push(flip(p.label, v > .5, on => { put(p.key, on ? 1 : 0); if (p.key === "heat") drawSide(); }));
+    if (p.kind === "toggle") kids.push(flip(p.label, v > .5, on => { put(p.key, on ? 1 : 0); if (p.key === "heat" || p.key === "screen") drawSide(); }));
     else kids.push(slider(p.label, p.min, p.max, v, x => p.kind === "range" ? x + (UNIT[m.id + "." + p.key] || "") : x + "%", x => {
       put(p.key, x);
       // Red has to stay above green, so one pushes the other along.
@@ -1564,7 +1575,7 @@ function drawTop() {
   $("#about").textContent = c.on ? m.about : "Switch the light on or pick a mode.";
   $("#stage").classList.toggle("paint", c.mode === "paint");
   notice(st.other ? ["SyncLight is open and controls the light.", "Close SyncLight", () => send("close_other")] : st.button ? ["The button on the light was pressed.", "Take over again", () => send("take_back")]
-    : st.error && (m.needs & 1) ? ["The screen cannot be read right now: " + st.error] : !st.connected && st.waited ? ["Check that the light's USB plug is in. It connects by itself."] : null);
+    : st.error && (m.needs & 1 || mixed(m)) ? ["The screen cannot be read right now: " + st.error] : !st.connected && st.waited ? ["Check that the light's USB plug is in. It connects by itself."] : null);
 }
 $("#saving").onclick = () => { syncTab = "mine"; editing = null; go("sync"); };
 

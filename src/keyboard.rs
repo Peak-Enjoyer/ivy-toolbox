@@ -277,7 +277,7 @@ fn effect_of(c: &Config) -> Option<(&str, ModeCfg)> {
 fn still(c: &Config) -> Option<Vec<C>> {
     let (id, m) = effect_of(c)?;
     let d = def(id)?;
-    if crate::gear::is_live(d) {
+    if crate::gear::is_live(d, &m) {
         return None;
     }
     let upwards = matches!(id, "fire" | "bassfire");
@@ -291,6 +291,11 @@ fn still(c: &Config) -> Option<Vec<C>> {
         _ => (0..7).map(|k| hsv(k as f32 / 7.0, 1.0, 1.0)).collect(),
     };
     Some(KEYS.iter().map(|k| { let (x, y) = spot(k); bright(ramp(&list, if upwards { y } else { x })) }).collect())
+}
+
+/// The keys follow an effect whose colors are known beforehand.
+fn known(c: &Config) -> bool {
+    effect_of(c).is_some_and(|(id, m)| def(id).is_some_and(|d| !crate::gear::is_live(d, &m)))
 }
 
 /// What stands behind a source: which effect, and its settings.
@@ -310,9 +315,11 @@ fn settings(c: &Config, id: &str) -> ModeCfg {
 
 fn source(c: &Config) -> From<'_> {
     let l = &c.keyboard.light;
-    let effect = |id: &'_ str, m: ModeCfg| if id == glow::AMBIENCE { From::Screen } else if is_field(id) { From::Effect(def(id).map_or("fire", |d| d.id), m) } else { From::Picture(true) };
+    // Music in the colors of the screen: the keys cannot dance, so they show the colors.
+    let screen = |id: &str, m: &ModeCfg| id == glow::AMBIENCE || modes::mixes(id, m);
+    let effect = |id: &'_ str, m: ModeCfg| if screen(id, &m) { From::Screen } else if is_field(id) { From::Effect(def(id).map_or("fire", |d| d.id), m) } else { From::Picture(true) };
     match l.show.as_str() {
-        "effect" if l.effect == glow::AMBIENCE => From::Screen,
+        "effect" if screen(&l.effect, &settings(c, &l.effect)) => From::Screen,
         "effect" => From::Effect(&l.effect, settings(c, &l.effect)),
         "light" if !c.on => From::Dark,
         "light" => effect(&c.mode, c.modes.get(&c.mode).cloned().unwrap_or_default()),
@@ -352,8 +359,7 @@ impl Show {
             From::Effect(id, m) if !is_field(id) => {
                 let p = match self.own.take() {
                     Some(mut p) if p.def.id == id => {
-                        p.vals = m.vals;
-                        p.set_colors(&m.colors);
+                        p.tune(m, None);
                         p
                     }
                     _ => {
@@ -369,7 +375,7 @@ impl Show {
 
     /// What has to be measured or listened to.
     pub fn needs(&self, c: &Config) -> u8 {
-        if !c.keyboard.light.moving && effect_of(c).and_then(|(id, _)| def(id)).is_some_and(|d| !crate::gear::is_live(d)) {
+        if !c.keyboard.light.moving && known(c) {
             return 0;
         }
         match source(c) {
@@ -418,7 +424,7 @@ impl Show {
             }
             return;
         }
-        if effect_of(c).and_then(|(id, _)| def(id)).is_some_and(|d| !crate::gear::is_live(d)) {
+        if known(c) {
             return;
         }
         // What cannot be known beforehand is watched. Half a second is enough for it to arrive.
@@ -883,7 +889,7 @@ mod tests {
         assert_eq!(count(&c, &mut show, 5, &strip), 0);
         // Music effects show their colors although nothing plays, and no effect is dark.
         c.keyboard.light.bright = 100.0;
-        for d in modes::MODES.iter().filter(|d| !on_chip(d.id) && !crate::gear::is_live(d)) {
+        for d in modes::MODES.iter().filter(|d| !on_chip(d.id) && !crate::gear::is_live(d, &Default::default())) {
             c.mode = d.id.into();
             c.modes.clear();
             count(&c, &mut show, 1, &strip);

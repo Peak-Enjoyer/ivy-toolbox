@@ -85,6 +85,13 @@ the cooler is mounted, shortcuts) stays when a place is loaded.
 `src/presets.rs`: each preset names a light effect and what the cooler plays. A preset's own settings are kept
 as "where in the settings file" to value (`/side/style`), applied when it runs and taken back afterwards.
 
+"Colors of your screen" is a switch of the Equalizer (`screen` in its settings, `modes::mixes`). The effect is then
+played in white, which leaves only its light (`Player::beat`), and the colors come from elsewhere: on the strip from
+Screen Sync, in the PC and on the cooler from the ambience (`side::Ambient`), on the side monitors from their own look
+at the screen (`Lens::dance`). `color::dye` joins the two: a color at full strength, or the screen's main color
+(`modes::main_color`) where it is dark or grey. `presets::apply` borrows the looks of Screen Ambience for it (`LENT`),
+and `frost::dyed` colors the preset's own loop, but no picture chosen instead of it.
+
 ## IVY Bright and IVY Volume
 
 - `src/bright.rs`: one brightness for every monitor. DDC/CI (VCP code `0x10`) where the monitor answers,

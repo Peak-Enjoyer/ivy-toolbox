@@ -71,6 +71,16 @@ pub fn mix(a: C, b: C, t: f32) -> C {
     C(f(a.0, b.0), f(a.1, b.1), f(a.2, b.2))
 }
 
+/// What the music lights up where the screen shows `c`: its color at full strength, since the
+/// music says how bright. Dark and grey places, most of a player's window, borrow `main`, the
+/// main color of the screen. Only a black screen stays black.
+pub fn dye(c: C, main: C) -> C {
+    let full = |c: C| c * (1.0 / c.peak().max(0.12));
+    let hue = c.peak() - c.0.min(c.1).min(c.2);
+    let own = ease((hue * 4.0 - 0.2).max((c.peak() - 0.35) * 2.5));
+    mix(full(main), full(c), own)
+}
+
 pub fn hsv(h: f32, s: f32, v: f32) -> C {
     let h = h.rem_euclid(1.0) * 6.0;
     let f = |n: f32| {

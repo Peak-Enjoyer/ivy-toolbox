@@ -106,6 +106,33 @@ pub fn screen_style(c: &Config) -> String {
     c.sync.tweaks.get("screen").and_then(|t| t.get("/side/style")).and_then(Value::as_str).unwrap_or("flow").into()
 }
 
+/// The preset's effect takes its light from the music and its colors from the screen.
+fn mixes(c: &Config, p: &Preset, own: Option<&Tweaks>) -> bool {
+    match own.and_then(|o| o.get(&format!("/modes/{}", p.mode))) {
+        Some(v) => serde_json::from_value(v.clone()).is_ok_and(|m| crate::modes::mixes(p.mode, &m)),
+        None => c.modes.get(p.mode).is_some_and(|m| crate::modes::mixes(p.mode, m)),
+    }
+}
+
+/// Then the loop of the preset on the cooler takes the colors of the screen, too. Not a
+/// picture the user chose instead of it.
+pub fn dyes_cooler(c: &Config) -> bool {
+    active(c).is_some_and(|p| p.cooler == c.frost.item && p.cooler.starts_with("ivy:") && mixes(c, p, None))
+}
+
+/// Whether the side monitors glow with the running preset; `None` = it leaves them alone.
+pub fn side_along(c: &Config) -> Option<bool> {
+    let p = active(c)?;
+    let own = c.sync.tweaks.get(p.id).and_then(|t| t.get("/side_on")).and_then(Value::as_bool);
+    own.or((p.side || mixes(c, p, None)).then_some(true))
+}
+
+/// What Screen Ambience lends to a preset that mixes with it, so both show the same colors.
+const LENT: [&str; 9] = [
+    "/modes/sync", "/side/vivid", "/side/smooth", "/side/spread", "/frost/screen_look",
+    "/glow/ambience/look", "/glow/ambience/spread", "/glow/ambience/vivid", "/glow/ambience/smooth",
+];
+
 /// What a preset may bring along: how things look, nothing about the hardware.
 pub fn allowed(key: &str) -> bool {
     const KEYS: &[&str] = &[
@@ -164,7 +191,7 @@ fn release(c: &mut Config) {
     }
 }
 
-fn side(sh: &Shared, on: bool) {
+pub fn side(sh: &Shared, on: bool) {
     sh.side_called.store(on, Relaxed);
     sh.side_dismissed.store(!on, Relaxed);
 }
@@ -194,9 +221,19 @@ pub fn apply(sh: &Shared, id: &str) {
         c.glow.together = true;
         c.frost.on = true;
         c.frost.item = p.cooler.into();
-        let mut glow_along = p.side.then_some(true);
         let mut own = c.sync.tweaks.get(p.id).cloned().unwrap_or_default();
         own.retain(|key, _| allowed(key));
+        let mixed = mixes(c, p, Some(&own));
+        let mut glow_along = (p.side || mixed).then_some(true);
+        if mixed {
+            let screen = c.sync.tweaks.get("screen");
+            for key in LENT {
+                if let Some(v) = screen.and_then(|t| t.get(key)) {
+                    own.entry(key.into()).or_insert_with(|| v.clone());
+                }
+            }
+            own.entry("/side/style".into()).or_insert_with(|| json!(screen_style(c)));
+        }
         if !p.colors.is_empty() {
             let mut fx = crate::config::ModeCfg::default();
             fx.colors = p.colors.iter().map(|c| c.to_string()).collect();
@@ -231,25 +268,37 @@ pub fn apply(sh: &Shared, id: &str) {
 }
 
 /// Changes one of a preset's own settings; while it runs, the change shows at once.
-/// An empty value goes back to the usual one.
-pub fn edit(sh: &Shared, id: &str, key: &str, v: Value) {
-    let Some(p) = PRESETS.iter().find(|p| p.id == id) else { return };
+/// An empty value goes back to the usual one. True when other settings changed with it.
+pub fn edit(sh: &Shared, id: &str, key: &str, v: Value) -> bool {
+    let Some(p) = PRESETS.iter().find(|p| p.id == id) else { return false };
     if !allowed(key) {
-        return;
+        return false;
     }
-    // Another reading for everything changes the strip too: the whole preset is put on again.
-    if key == "/glow/load/all" {
-        let running = {
-            let mut c = sh.cfg.lock().unwrap();
-            c.sync.tweaks.entry(p.id.into()).or_default().insert(key.into(), v);
-            active(&c).is_some_and(|r| r.id == p.id)
-        };
+    // Another reading for everything changes the strip too, and the colors of the screen change
+    // all the lights: the whole preset is put on again.
+    let whole = {
+        let mut c = sh.cfg.lock().unwrap();
+        let was = mixes(&c, p, c.sync.tweaks.get(p.id));
+        let now = if key == format!("/modes/{}", p.mode) { mixes(&c, p, Some(&Tweaks::from([(key.into(), v.clone())]))) } else { was };
+        let whole = key == "/glow/load/all" || was != now;
+        if whole {
+            let own = c.sync.tweaks.entry(p.id.into()).or_default();
+            own.insert(key.into(), v.clone());
+            // With the screen's colors the side monitors are to glow, too, and out of the screen.
+            // What is forgotten here is how they are without them anyway.
+            if now && !was {
+                own.retain(|k, v| !(k == "/side/style" && v == "strip" || k == "/side_on" && v == false && !p.side));
+            }
+        }
+        whole.then(|| active(&c).is_some_and(|r| r.id == p.id))
+    };
+    if let Some(running) = whole {
         if running {
             apply(sh, id);
         } else {
             sh.change(|_| {});
         }
-        return;
+        return true;
     }
     sh.change(|c| {
         let own = c.sync.tweaks.entry(p.id.into()).or_default();
@@ -277,6 +326,7 @@ pub fn edit(sh: &Shared, id: &str, key: &str, v: Value) {
             write(c, key, &old);
         }
     });
+    false
 }
 
 /// Forgets what was changed for a preset.
@@ -480,6 +530,58 @@ mod tests {
         assert_eq!(colors("aurora"), ["#123456"]);
         stop(&sh);
         assert!(colors("aurora").is_empty());
+    }
+
+    #[test]
+    fn sound_mountains_mix_with_the_screen() {
+        let sh = Shared::default();
+        let settings = |sh: &Shared| {
+            let mut v = serde_json::to_value(&*sh.cfg.lock().unwrap()).unwrap();
+            v.as_object_mut().unwrap().remove("sync");
+            v
+        };
+        let start = settings(&sh);
+        edit(&sh, "screen", "/glow/ambience/look", json!("right"));
+        edit(&sh, "screen", "/modes/sync", json!({ "vals": { "depth": 65 }, "colors": [] }));
+        edit(&sh, "screen", "/brightness", json!(30));
+        edit(&sh, "sound", "/side/style", json!("strip"));
+        edit(&sh, "sound", "/side_on", json!(false));
+        apply(&sh, "sound");
+        assert!(!sh.side_called.load(Relaxed) && !dyes_cooler(&sh.cfg.lock().unwrap()));
+        let mut plain = settings(&sh);
+        // The switch: the looks of Screen Ambience come along, not its brightness.
+        let on = json!({ "vals": { "screen": 1, "base": 20 }, "colors": ["#d6ff0a"] });
+        assert!(edit(&sh, "sound", "/modes/eq", on.clone()), "the page has to hear of the rest");
+        {
+            let c = sh.cfg.lock().unwrap();
+            assert!(active(&c).is_some_and(|p| p.id == "sound") && c.frost.item == "ivy:ridges" && dyes_cooler(&c));
+            assert!(c.glow.ambience.look == "right" && c.modes["sync"].vals["depth"] == 65.0 && c.brightness == 100.0);
+            assert!(c.side.style == "flow" && side_along(&c) == Some(true));
+        }
+        assert!(sh.side_called.load(Relaxed));
+        // Another slider is only that.
+        assert!(!edit(&sh, "sound", "/modes/eq", json!({ "vals": { "screen": 1, "base": 30 }, "colors": [] })));
+        // Switched off for this preset, the side monitors stay off.
+        edit(&sh, "sound", "/side_on", json!(false));
+        apply(&sh, "sound");
+        assert!(!sh.side_called.load(Relaxed) && side_along(&sh.cfg.lock().unwrap()) == Some(false));
+        // Another picture on the cooler keeps its own colors.
+        edit(&sh, "sound", "/frost/item", json!("ivy:fire"));
+        assert!(!dyes_cooler(&sh.cfg.lock().unwrap()));
+        edit(&sh, "sound", "/frost/item", Value::Null);
+        // Off again: as it was, and everything back at the end.
+        assert!(edit(&sh, "sound", "/modes/eq", json!({ "vals": {}, "colors": [] })));
+        {
+            let c = sh.cfg.lock().unwrap();
+            assert!(c.glow.ambience.look == "picture" && !c.modes.contains_key("sync") && !dyes_cooler(&c));
+        }
+        // Only the colors picked along the way are new.
+        plain["modes"] = settings(&sh)["modes"].clone();
+        plain["side"]["style"] = json!("flow");
+        assert_eq!(settings(&sh), plain);
+        assert!(!sh.side_called.load(Relaxed), "the side monitors are off again");
+        stop(&sh);
+        assert_eq!(settings(&sh), start);
     }
 
     #[test]

@@ -9,6 +9,8 @@ pub const MOUSE: u8 = 4;
 pub const LOAD: u8 = 8;
 pub const HEAT: u8 = 16;
 pub const GPU: u8 = 32;
+/// Light from the music, colors from the screen: its main color is needed, too.
+pub const MIX: u8 = 64;
 
 pub struct P {
     pub key: &'static str,
@@ -75,7 +77,7 @@ pub static MODES: &[ModeDef] = modes![
         [s("punch", "Bass strength", 65.0), s("vivid", "Vividness", 45.0), s("smooth", "Smoothness", 25.0)], [];
     // ---- Music
     "eq", "Equalizer", "Music", AUDIO, "Bass at the bottom, treble at the top, both sides alike.",
-        [s("sense", "Sensitivity", 50.0), s("base", "Background glow", 10.0), t("flip", "Bass at the top", false)], ["#ff1744", "#ff6d00", "#ffd600", "#00e676", "#00b0ff", "#7c4dff"];
+        [t("screen", "Colors of your screen", false), s("sense", "Sensitivity", 50.0), s("base", "Background glow", 10.0), t("flip", "Bass at the top", false)], ["#ff1744", "#ff6d00", "#ffd600", "#00e676", "#00b0ff", "#7c4dff"];
     "vu", "Sound Towers", "Music", AUDIO, "Left and right volume climb the sides and meet at the top.",
         [s("sense", "Sensitivity", 50.0), s("fall", "Fall speed", 50.0), t("dot", "Peak dot", true)], ["#00e676", "#c6ff00", "#ffc400", "#ff1744"];
     "shock", "Shockwave", "Music", AUDIO, "Each kick drum sends a ring out from the top centre.",
@@ -218,7 +220,15 @@ pub fn needs(d: &ModeDef, vals: &HashMap<String, f32>) -> u8 {
             };
         }
     }
+    if d.id == "eq" && vals.get("screen").is_some_and(|v| *v > 0.5) {
+        n |= SCREEN | MIX;
+    }
     n
+}
+
+/// With these settings the effect takes its light from the music and its colors from the screen.
+pub fn mixes(id: &str, m: &crate::config::ModeCfg) -> bool {
+    def(id).is_some_and(|d| needs(d, &m.vals) & MIX != 0)
 }
 
 /// Modes that the controller plays by itself.
@@ -481,6 +491,32 @@ pub fn glide(cur: &mut Vec<C>, to: &[C], dt: f32, tau: f32) {
         let k = follow(dt, tau / (1.0 + 5.0 * d * d));
         *a = *a * (1.0 - k) + *b * k;
     }
+}
+
+/// The one color that stands for the whole screen. Colorful places count, grey ones hardly,
+/// and the strongest hue wins: a red cover beside a blue one is red or blue, not pink.
+pub fn main_color(s: &Screen) -> C {
+    // Twelve hues, and what has none.
+    let mut bins = [(0.0f32, BLACK); 13];
+    for c in &s.px {
+        let (h, _, _) = hue_sat_val(*c);
+        let strong = (c.peak() - c.0.min(c.1).min(c.2)).powi(2);
+        let light = C(c.0 * c.0, c.1 * c.1, c.2 * c.2);
+        for (b, k) in [((h * 12.0) as usize % 12, strong), (12, 0.0005)] {
+            bins[b].0 += k;
+            bins[b].1 += light * k;
+        }
+    }
+    let most = bins.iter().map(|b| b.0).fold(1e-9, f32::max);
+    let (mut sum, mut all) = (BLACK, 1e-9f32);
+    for (k, light) in bins {
+        // No sudden switch when two hues are about as strong.
+        let wins = (k / most).powi(3);
+        sum += light * (wins / k.max(1e-9));
+        all += wins;
+    }
+    let c = sum * (1.0 / all);
+    C(c.0.sqrt(), c.1.sqrt(), c.2.sqrt())
 }
 
 /// The strongest colours on screen.

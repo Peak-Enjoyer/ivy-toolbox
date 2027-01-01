@@ -59,6 +59,9 @@ pub struct Shared {
     pub side_want: AtomicBool,
     /// what each lamp shows right now, for monitors that follow the strip
     pub lamps: Mutex<Vec<C>>,
+    /// while music plays in the colors of the screen: the light it gives each lamp, and the
+    /// main color of the screen
+    pub beat: Mutex<(Vec<f32>, C)>,
     pub side_showing: AtomicBool,
     /// cleared by a double-click or the shortcut, until the game ends or the setting changes
     pub side_dismissed: AtomicBool,
@@ -163,8 +166,9 @@ pub fn layout(c: &Config) -> (Layout, Option<capture::Display>) {
 
 fn player(c: &Config, id: &str, seed: u64) -> Player {
     let def = def(id).unwrap_or(&MODES[0]);
-    let m = c.modes.get(id).cloned().unwrap_or_default();
-    Player::new(def, m.vals, &m.colors, seed)
+    let mut p = Player::new(def, Default::default(), &[], seed);
+    p.tune(c.modes.get(id).cloned().unwrap_or_default(), c.modes.get("sync"));
+    p
 }
 
 pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: Listener) {
@@ -201,6 +205,11 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
     let mut usual: Option<C> = None;
     let mut cooler = side::Ambient::default();
     let mut cooler_look = (String::new(), 0.0f32);
+    // the cooler's loop is colored by the screen
+    let mut cooler_dyed = false;
+    // the main color of the screen, and the light of music that is mixed with the screen
+    let mut main: Option<C> = None;
+    let mut beat: Vec<f32> = vec![];
     // its own PC Load & Heat, for the cooler while the strip does something else
     let mut gauge: Option<Player> = None;
     let mut level: Option<f32> = None;
@@ -236,15 +245,12 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
                 old = Some(std::mem::replace(&mut cur, p));
                 fade = 0.0;
             } else {
-                let m = new.modes.get(&new.mode).cloned().unwrap_or_default();
-                cur.vals = m.vals;
-                cur.set_colors(&m.colors);
+                cur.tune(new.modes.get(&new.mode).cloned().unwrap_or_default(), new.modes.get("sync"));
             }
             for (id, p) in thumbs.iter_mut() {
-                let m = new.modes.get(id).cloned().unwrap_or_default();
-                p.vals = m.vals;
-                p.set_colors(&m.colors);
+                p.tune(new.modes.get(id).cloned().unwrap_or_default(), new.modes.get("sync"));
             }
+            cooler_dyed = presets::dyes_cooler(&new);
             *cap.display.lock().unwrap() = new.display.clone();
             cfg = new;
             glow.tune(&cfg);
@@ -281,7 +287,7 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
             needs |= def("load").map(|d| crate::modes::needs(d, &cfg.modes.get("load").cloned().unwrap_or_default().vals)).unwrap_or(0);
         }
         if cooler_live {
-            needs |= SCREEN;
+            needs |= SCREEN | if cooler_dyed { MIX } else { 0 };
         }
         // The strip in the room listens and looks along.
         let room = sh.halo_needs.load(Relaxed);
@@ -294,6 +300,15 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
         if needs & SCREEN != 0 {
             inp.screen = cap.latest.lock().unwrap().clone();
         }
+        // Another song, another cover: its color glides in.
+        if needs & MIX != 0 && inp.screen.ok() {
+            let now = main_color(&inp.screen);
+            let at = main.get_or_insert(now);
+            *at = mix(*at, now, follow(dt, 0.35));
+            inp.main = *at;
+        } else {
+            (main, inp.main) = (None, BLACK);
+        }
         // The screen's colors for the cooler, taken the same way as for the PC. Its own look, or IVY Glow's.
         if cooler_live {
             let a = &cfg.glow.ambience;
@@ -304,7 +319,11 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
                 cooler.forget();
             }
             cooler.step(&inp.screen, lay.aspect, || frost::screen_places(look, spread, lay.aspect), a.vivid.unwrap_or(cfg.side.vivid), a.smooth.unwrap_or(cfg.side.smooth), dt);
-            sh.frost_screen.lock().unwrap().clone_from(&cooler.soft);
+            let mut grid = sh.frost_screen.lock().unwrap();
+            grid.clone_from(&cooler.soft);
+            if cooler_dyed {
+                grid.iter_mut().for_each(|c| *c = dye(*c, inp.main));
+            }
         }
         inp.clicks.clear();
         inp.mouse = None;
@@ -392,6 +411,14 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
             }
         }
         soft.clone_from(&out);
+        if !awake {
+            beat.clear();
+        } else if cfg.gentle && beat.len() == cur.beat.len() {
+            let k = follow(dt, 0.16);
+            beat.iter_mut().zip(&cur.beat).for_each(|(a, b)| *a += (b - *a) * k);
+        } else {
+            beat.clone_from(&cur.beat);
+        }
         let goal = if lit { 1.0 } else { 0.0 };
         master = if master < goal { (master + dt / 0.5).min(goal) } else { (master - dt / 0.5).max(goal) };
 
@@ -429,6 +456,9 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
             let mut l = sh.lamps.lock().unwrap();
             l.clear();
             l.extend(out.iter().map(|c| c.clamp() * k));
+            let mut b = sh.beat.lock().unwrap();
+            b.0.clone_from(&beat);
+            b.1 = inp.main;
         }
 
         if room != 0 {
@@ -452,6 +482,7 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
         // ---- to the PC
         let shown = sh.window_open.load(Relaxed) && sh.glow_view.load(Relaxed);
         if pc_awake || shown {
+            glow.beat.clone_from(&beat);
             glow.step(&cfg, &lay, &out, &inp, dt, pc_lit, find.as_deref());
         }
         if pc_awake {

@@ -1,5 +1,6 @@
 //! Runs one light mode: keeps its clock, its settings and its state.
 use crate::color::*;
+use crate::config::ModeCfg;
 use crate::layout::Layout;
 use crate::modes::*;
 use std::collections::HashMap;
@@ -9,6 +10,8 @@ use std::collections::HashMap;
 pub struct Inputs {
     pub audio: Audio,
     pub screen: std::sync::Arc<Screen>,
+    /// the main color of the screen, for effects that mix it with the music
+    pub main: C,
     pub mouse: Option<(f32, f32)>,
     pub clicks: Vec<(f32, f32)>,
     pub hour: f32,
@@ -31,17 +34,39 @@ pub struct Player {
     /// what the mode drew, before it was smoothed
     raw: Vec<C>,
     pub out: Vec<C>,
+    /// Screen Sync, when the colors come from the screen and only the light from this mode
+    under: Option<Box<Player>>,
+    /// that light, 0..1 for every lamp; empty when the mode has colors of its own
+    pub beat: Vec<f32>,
 }
 
 impl Player {
     pub fn new(def: &'static ModeDef, vals: HashMap<String, f32>, colors: &[String], seed: u64) -> Player {
-        let mut p = Player { def, vals, pal: vec![], fx: make(def.id, seed), t: 0.0, ph: 0.0, raw: vec![], out: vec![] };
-        p.set_colors(colors);
+        let mut p = Player { def, vals: HashMap::new(), pal: vec![], fx: make(def.id, seed), t: 0.0, ph: 0.0, raw: vec![], out: vec![], under: None, beat: vec![] };
+        p.tune(ModeCfg { vals, colors: colors.to_vec() }, None);
         p
     }
 
+    /// New settings. `screen`: those of Screen Sync, for a mode that takes its colors from there.
+    pub fn tune(&mut self, m: ModeCfg, screen: Option<&ModeCfg>) {
+        let mix = mixes(self.def.id, &m);
+        self.vals = m.vals;
+        self.set_colors(&m.colors);
+        if !mix {
+            (self.under, self.beat) = (None, vec![]);
+            return;
+        }
+        // In white, what the mode draws is nothing but light.
+        self.pal = vec![WHITE];
+        let sync = screen.cloned().unwrap_or_default();
+        match &mut self.under {
+            Some(u) => u.tune(sync, None),
+            None => self.under = def("sync").map(|d| Box::new(Player::new(d, sync.vals, &[], 0))),
+        }
+    }
+
     /// Falls back to the mode's own palette, so a mode that wants colours always has one.
-    pub fn set_colors(&mut self, colors: &[String]) {
+    fn set_colors(&mut self, colors: &[String]) {
         self.pal = colors.iter().filter_map(|s| from_hex(s)).collect();
         if self.pal.is_empty() {
             self.pal = self.def.colors.iter().filter_map(|s| from_hex(s)).collect();
@@ -83,6 +108,17 @@ impl Player {
         };
         self.fx.step(&c, &mut self.raw);
         let tau = inp.calm * calm_share(self.def);
+        if let Some(u) = &mut self.under {
+            u.step(lay, inp, dt);
+            let k = if tau > 0.001 && self.beat.len() == lay.n { follow(dt, tau) } else { 1.0 };
+            self.beat.resize(lay.n, 0.0);
+            self.out.clear();
+            for ((b, now), c) in self.beat.iter_mut().zip(&self.raw).zip(&u.out) {
+                *b += (now.peak() - *b) * k;
+                self.out.push(dye(*c, inp.main) * *b);
+            }
+            return;
+        }
         if tau > 0.001 && self.out.len() == self.raw.len() {
             let k = follow(dt, tau);
             for (a, b) in self.out.iter_mut().zip(&self.raw) {
@@ -112,9 +148,11 @@ fn calm_share(def: &ModeDef) -> f32 {
 pub fn demo_inputs(t: f64, paint: &[C]) -> Inputs {
     let click = (t % 1.9) < 0.034;
     let m = ((0.5 + 0.42 * (t * 0.9).sin()) as f32, (0.35 + 0.3 * (t * 1.37).cos()) as f32);
+    let screen = demo_screen(t);
     Inputs {
         audio: demo_audio(t),
-        screen: std::sync::Arc::new(demo_screen(t)),
+        main: main_color(&screen),
+        screen: std::sync::Arc::new(screen),
         mouse: Some(m),
         clicks: if click { vec![m] } else { vec![] },
         hour: ((t * 2.0 + 8.0) % 24.0) as f32,
@@ -153,6 +191,41 @@ mod tests {
         // Raw flames jumped by a fifth of full brightness and more.
         assert!(blue < 0.2 && jump < 0.075, "blue {blue}, jump {jump}");
     }
+    /// Sound Mountains in the colors of the screen: the music says how bright, the screen which
+    /// color, also where a player's window is nearly black.
+    #[test]
+    fn music_in_the_colors_of_the_screen() {
+        let lay = Layout::new(15, 41, 15, 0, true, 2.39);
+        // A dark window with a red cover in its middle, and a blue bar down its right edge.
+        let (w, h) = (107, 45);
+        let px = (0..w * h).map(|i| { let (x, y) = (i % w, i / w); if x > 100 { C(0.1, 0.2, 0.9) } else if (35..65).contains(&x) && (8..36).contains(&y) { C(0.8, 0.1, 0.1) } else { C(0.07, 0.07, 0.07) } }).collect();
+        let screen = Screen { w, h, px };
+        let main = main_color(&screen);
+        assert!(main.0 > main.2 && main.0 > main.1 * 3.0, "the cover is what counts: {main:?}");
+        let mut inp = Inputs { main, screen: std::sync::Arc::new(screen), calm: 0.125, ..Default::default() };
+        let set = ModeCfg { vals: HashMap::from([("screen".to_string(), 1.0)]), colors: vec!["#00ff00".into()] };
+        assert_eq!(needs(def("eq").unwrap(), &set.vals), AUDIO | SCREEN | MIX);
+        assert_eq!(needs(def("eq").unwrap(), &HashMap::new()), AUDIO);
+        let mut p = Player::new(def("eq").unwrap(), set.vals.clone(), &set.colors, 1);
+        let mut run = |p: &mut Player, loud: f32| {
+            inp.audio.bands = [loud; 24];
+            (0..180).for_each(|_| p.step(&lay, &inp, 1.0 / 60.0));
+            p.out.clone()
+        };
+        let (quiet, loud) = (run(&mut p, 0.0), run(&mut p, 1.0));
+        // The left side looks at the dark part and takes the cover's red; the right one is blue.
+        assert!(loud[5].0 > 0.7 && loud[5].0 > loud[5].1 * 2.0 && loud[5].0 > loud[5].2 * 1.5, "{:?}", loud[5]);
+        assert!(loud[66].2 > 0.7 && loud[66].2 > loud[66].0 * 2.0, "{:?}", loud[66]);
+        assert!(quiet.iter().zip(&loud).all(|(q, l)| q.peak() < l.peak() * 0.15), "silence is dark");
+        assert!(p.beat.len() == lay.n && p.beat.iter().all(|b| *b > 0.9));
+        // Switched off, its own colors are back.
+        p.tune(ModeCfg { vals: HashMap::new(), colors: set.colors.clone() }, None);
+        let own = run(&mut p, 1.0);
+        assert!(p.beat.is_empty() && own.iter().all(|c| c.1 > 0.7 && c.1 > c.0 && c.1 > c.2));
+        // A black screen stays black.
+        assert_eq!(dye(BLACK, BLACK), BLACK);
+    }
+
     /// Every mode, on odd strips, with every slider at both ends: no crash, no NaN, no nonsense values.
     fn survive(lay: Layout, part: usize) {
         for m in MODES.iter().skip(part).step_by(2) {

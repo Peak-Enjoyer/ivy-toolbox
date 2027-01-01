@@ -573,9 +573,9 @@ pub enum Follow {
 }
 
 /// The effects whose color cannot be known beforehand.
-pub fn is_live(d: &crate::modes::ModeDef) -> bool {
+pub fn is_live(d: &crate::modes::ModeDef, set: &crate::config::ModeCfg) -> bool {
     use crate::modes::*;
-    d.needs & (SCREEN | HEAT | GPU | LOAD) != 0 || ["sky", "day", "timer", "paint"].contains(&d.id)
+    needs(d, &set.vals) & (SCREEN | HEAT | GPU | LOAD) != 0 || ["sky", "day", "timer", "paint"].contains(&d.id)
 }
 
 /// Plays an effect for two minutes in no time and looks which color it shows most. That is
@@ -618,9 +618,10 @@ pub fn typical(id: &str, set: &crate::config::ModeCfg) -> Follow {
 }
 
 fn followed(c: &Config) -> Follow {
+    let plain = crate::config::ModeCfg::default();
     let effect = |id: &str, set: Option<&crate::config::ModeCfg>, who: u8| match crate::modes::def(id) {
-        Some(d) if is_live(d) => Follow::Live(who),
-        _ => typical(id, set.unwrap_or(&Default::default())),
+        Some(d) if is_live(d, set.unwrap_or(&plain)) => Follow::Live(who),
+        _ => typical(id, set.unwrap_or(&plain)),
     };
     // Following the keyboard means what the keyboard follows; the two of them after each other go nowhere.
     let kb = &c.keyboard.light;

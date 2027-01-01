@@ -355,6 +355,13 @@ pub fn place(x: f32, y: f32) -> f32 {
     (0.5 + a / (1.5 * std::f32::consts::PI)).clamp(0.0, 1.0)
 }
 
+/// As `sample`, for a row of numbers.
+fn between(row: &[f32], t: f32) -> f32 {
+    let x = t.clamp(0.0, 1.0) * row.len().saturating_sub(1) as f32;
+    let at = |i: usize| row.get(i.min(row.len().saturating_sub(1))).copied().unwrap_or(0.0);
+    at(x as usize) * (1.0 - x.fract()) + at(x as usize + 1) * x.fract()
+}
+
 pub fn sample(frame: &[C], t: f32) -> C {
     match frame.len() {
         0 => BLACK,
@@ -394,6 +401,10 @@ pub struct Glow {
     turns: HashMap<String, f64>,
     /// colors of every part, in the order of the settings
     pub parts: Vec<Vec<C>>,
+    /// parts that take their light from the music and their colors from the screen
+    mix: Vec<bool>,
+    /// that light along the strip, when its effect is such a one
+    pub beat: Vec<f32>,
 }
 
 /// The PC takes its picture from the strip's effect. Never for the screen: see `AMBIENCE`.
@@ -473,6 +484,18 @@ fn wants_own(c: &Config, p: &Part) -> bool {
     presets::active(c).is_none() && !matches!(playing(c, p), "" | AMBIENCE) && (!p.mode.is_empty() || !p.colors.is_empty() || p.speed.is_some())
 }
 
+/// Music in the colors of the screen: on the PC these are those of its ambience.
+fn mixes(c: &Config, p: &Part) -> bool {
+    let id = playing(c, p);
+    if wants_own(c, p) {
+        modes::mixes(id, &own_settings(c, p).1)
+    } else if follows_strip(c) {
+        c.modes.get(id).is_some_and(|m| modes::mixes(id, m))
+    } else {
+        modes::mixes(id, &settings(c, id))
+    }
+}
+
 /// The effect of a part with wishes of its own, and its settings.
 fn own_settings<'a>(c: &'a Config, p: &'a Part) -> (&'a str, ModeCfg) {
     let id = if p.mode.is_empty() { plays(c) } else { &p.mode };
@@ -502,8 +525,7 @@ fn spin_look(m: &ModeCfg) -> (C, f32, f32, f64) {
 fn player_for(old: Option<Player>, id: &str, m: ModeCfg, seed: u64) -> Player {
     match old {
         Some(mut p) if p.def.id == id => {
-            p.vals = m.vals;
-            p.set_colors(&m.colors);
+            p.tune(m, None);
             p
         }
         _ => Player::new(def(id).unwrap_or(&MODES[0]), m.vals, &m.colors, seed),
@@ -529,6 +551,7 @@ impl Glow {
     /// After any change of the settings.
     pub fn tune(&mut self, c: &Config) {
         self.screen.forget();
+        self.mix = c.glow.parts.iter().map(|p| mixes(c, p)).collect();
         self.all = if follows_strip(c) || plays(c) == AMBIENCE {
             None
         } else {
@@ -602,7 +625,7 @@ impl Glow {
         for p in self.own.values_mut() {
             p.step(lay, inp, dt);
         }
-        if c.glow.parts.iter().any(|p| p.on && playing(c, p) == AMBIENCE) {
+        if c.glow.parts.iter().enumerate().any(|(k, p)| p.on && (playing(c, p) == AMBIENCE || self.mix.get(k) == Some(&true))) {
             let a = &c.glow.ambience;
             self.screen.step(&inp.screen, lay.aspect, || looks(c, lay.aspect), a.vivid.unwrap_or(c.side.vivid), a.smooth.unwrap_or(c.side.smooth), dt);
         }
@@ -637,18 +660,23 @@ impl Glow {
                         }, base);
                     }
                 } else {
-                    let frame = match (self.own.get(&p.id), &self.all) {
-                        (Some(own), _) => &own.out[..],
-                        (None, Some(all)) => &all.out[..],
-                        (None, None) => strip,
+                    let (frame, beat) = match (self.own.get(&p.id), &self.all) {
+                        (Some(own), _) => (&own.out[..], &own.beat),
+                        (None, Some(all)) => (&all.out[..], &all.beat),
+                        (None, None) => (strip, &self.beat),
                     };
+                    let mixed = self.mix.get(k) == Some(&true);
                     let spots = if p.alone { vec![] } else { spots(p) };
                     for (i, a) in out.iter_mut().enumerate() {
                         let t = match spots.get(i) {
                             Some(&(x, y)) => place(if c.glow.flip { 1.0 - x } else { x }, y),
                             None => (i as f32 + 0.5) / p.count as f32,
                         };
-                        *a = sample(frame, t);
+                        *a = if mixed {
+                            dye(self.screen.soft.get(led + i).copied().unwrap_or(BLACK), inp.main) * between(beat, t)
+                        } else {
+                            sample(frame, t)
+                        };
                     }
                 }
                 if p.flip {
@@ -1109,6 +1137,78 @@ mod tests {
         assert_eq!(sh.cfg.lock().unwrap().frost.item, crate::frost::SCREEN_ITEM);
         toggle_ambience(&sh);
         assert_eq!(sh.cfg.lock().unwrap().frost.item, item);
+    }
+
+    #[test]
+    fn music_reaches_the_pc_in_the_colors_of_the_screen() {
+        let screen = Screen { w: 80, h: 36, px: (0..80 * 36).map(|i| if i % 80 < 40 { C(1.0, 0.0, 0.0) } else { C(0.0, 0.0, 1.0) }).collect() };
+        let inp = Inputs { main: modes::main_color(&screen), screen: std::sync::Arc::new(screen), ..Default::default() };
+        let mut c = Config::default();
+        (c.mode, c.glow.together) = ("eq".into(), true);
+        c.modes.insert("eq".into(), ModeCfg { vals: HashMap::from([("screen".to_string(), 1.0)]), colors: vec![] });
+        c.glow.parts = vec![
+            Part { id: "l".into(), channel: "header1".into(), count: 6, x: 0.1, size: 0.1, ..Default::default() },
+            Part { id: "r".into(), channel: "header2".into(), count: 6, x: 0.9, size: 0.1, ..Default::default() },
+        ];
+        let lay = Layout::new(15, 41, 15, 0, true, 2.39);
+        let green = vec![C(0.0, 1.0, 0.0); lay.n];
+        let mut g = Glow::default();
+        g.tune(&c);
+        // Loud on the left end of the strip, silent on the right one.
+        g.beat = (0..lay.n).map(|i| if i < lay.n / 2 { 1.0 } else { 0.0 }).collect();
+        let run = |g: &mut Glow, c: &Config| (0..200).for_each(|_| g.step(c, &lay, &green, &inp, 1.0 / 60.0, true, None));
+        run(&mut g, &c);
+        assert!(g.parts[0].iter().all(|a| a.0 > 0.7 && a.1 < 0.2 && a.2 < 0.4), "{:?}", g.parts[0][0]);
+        assert!(g.parts[1].iter().all(|a| a.peak() < 0.05), "silent: {:?}", g.parts[1][0]);
+        g.beat = vec![1.0; lay.n];
+        run(&mut g, &c);
+        assert!(g.parts[1].iter().all(|a| a.2 > 0.7 && a.1 < 0.2 && a.0 < 0.4), "{:?}", g.parts[1][0]);
+        // Without the switch it is the strip's picture, as ever.
+        c.modes.clear();
+        g.tune(&c);
+        run(&mut g, &c);
+        assert!(g.parts.iter().flatten().all(|a| a.1 > 0.9 && a.0 < 0.1));
+    }
+
+    /// The user likes how bass and treble move, and only wants other colors: every light is as
+    /// bright as before, with the strip's Equalizer as well as with IVY Glow's own.
+    #[test]
+    fn the_screen_changes_the_colors_of_music_not_its_movement() {
+        let screen = Screen { w: 80, h: 36, px: vec![C(0.5, 0.1, 0.8); 80 * 36] };
+        let mut inp = Inputs { main: modes::main_color(&screen), screen: std::sync::Arc::new(screen), ..Default::default() };
+        let lay = Layout::new(15, 41, 15, 0, true, 2.39);
+        for together in [true, false] {
+            let run = |inp: &mut Inputs, on: f32| {
+                let set = ModeCfg { vals: HashMap::from([("screen".to_string(), on)]), colors: vec!["#800000".into()] };
+                let mut c = Config::default();
+                (c.mode, c.glow.mode, c.glow.together) = ("eq".into(), "eq".into(), together);
+                c.modes.insert("eq".into(), set.clone());
+                let mut strip = Player::new(def("eq").unwrap(), set.vals, &set.colors, 1);
+                let mut g = Glow::default();
+                g.tune(&c);
+                assert_eq!(g.all.is_some(), !together);
+                assert_eq!(on > 0.5 && !together, g.needs(&c) & modes::SCREEN != 0);
+                let mut seen = vec![];
+                for f in 0..240 {
+                    // A tone that wanders from the bass to the treble, never loud enough to turn white.
+                    inp.audio.bands = std::array::from_fn(|b| 0.75 * bump(b as f32 - f as f32 / 10.0, 5.0));
+                    strip.step(&lay, inp, 1.0 / 60.0);
+                    g.beat.clone_from(&strip.beat);
+                    g.step(&c, &lay, &strip.out, inp, 1.0 / 60.0, true, None);
+                    seen.push(g.parts.concat());
+                }
+                seen
+            };
+            let (red, mixed) = (run(&mut inp, 0.0), run(&mut inp, 1.0));
+            let mut most = 0.0f32;
+            for (a, b) in red.iter().zip(&mixed).skip(60).flat_map(|(a, b)| a.iter().zip(b)) {
+                // The plain color is half as strong as a full one.
+                assert!((a.0 / (128.0 / 255.0) - b.peak()).abs() < 0.02, "{a:?} {b:?}");
+                assert!(b.peak() < 0.05 || b.2 > b.0 && b.0 > b.1 * 2.0, "the screen's violet: {b:?}");
+                most = most.max(b.peak());
+            }
+            assert!(most > 0.5);
+        }
     }
 
     #[test]

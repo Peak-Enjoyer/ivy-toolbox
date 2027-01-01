@@ -562,6 +562,24 @@ pub fn compose(src: &Img, l: &Look, c: &FrostCfg, layer: Option<&[[f32; 4]]>, ou
     }
 }
 
+/// A loop in the colors of the screen: it keeps its light and takes the color from the
+/// same place of `colors`.
+pub fn dyed(img: &Img, colors: &Img) -> Img {
+    let mut out = img.clone();
+    if img.w == 0 || img.h == 0 || colors.px.len() < colors.w * colors.h * 3 || colors.px.is_empty() {
+        return out;
+    }
+    for (i, p) in out.px.chunks_exact_mut(3).enumerate() {
+        let (x, y) = (i % img.w * colors.w / img.w, (i / img.w * colors.h / img.h).min(colors.h - 1));
+        let c = &colors.px[(y * colors.w + x) * 3..][..3];
+        let light = p[0].max(p[1]).max(p[2]) as u32;
+        for n in 0..3 {
+            p[n] = (c[n] as u32 * light / 255) as u8;
+        }
+    }
+    out
+}
+
 /// Light thrown on the finished picture (0xRRGGBB), the way a flash would: it brightens,
 /// never darkens, and leaves white as it is.
 pub fn flash(px: &mut [u8], rgb: u32) {
@@ -618,6 +636,9 @@ pub fn run(sh: Arc<Shared>) {
     let (mut count, mut since) = (0u32, Instant::now());
     let mut washed = 0;
     let mut lit_grid: Vec<C> = vec![];
+    // the loop takes its colors from the screen: these, blown up
+    let mut dye = false;
+    let mut colors = Img::default();
     while !sh.quit.load(Relaxed) {
         let r = sh.rev.load(Relaxed);
         let mut fresh = false;
@@ -626,6 +647,8 @@ pub fn run(sh: Arc<Shared>) {
             // PC Load & Heat brings its own numbers in place of the ones chosen for loops.
             let new = {
                 let c = sh.cfg.lock().unwrap();
+                let was = std::mem::replace(&mut dye, presets::dyes_cooler(&c));
+                fresh = was != dye;
                 let mut f = c.frost.clone();
                 // The plain color is meant to stay plain.
                 if f.item == HEAT_ITEM {
@@ -636,7 +659,7 @@ pub fn run(sh: Arc<Shared>) {
                 }
                 f
             };
-            fresh = new != cfg;
+            fresh |= new != cfg;
             if new.shuffle != cfg.shuffle || new.item != cfg.item {
                 turned_at = Instant::now();
             }
@@ -666,7 +689,7 @@ pub fn run(sh: Arc<Shared>) {
         let view = sh.frost_view.load(Relaxed) && sh.window_open.load(Relaxed);
         // Showing the screen: the engine has to look at it for us.
         let (live, gauges, level, spin) = (cfg.item == SCREEN_ITEM, cfg.item == LOAD_ITEM, cfg.item == HEAT_ITEM, cfg.item == SPIN_ITEM);
-        sh.frost_live.store(live && (dev.is_some() || view), Relaxed);
+        sh.frost_live.store((live || dye) && (dev.is_some() || view), Relaxed);
         sh.frost_gauges.store(gauges && (dev.is_some() || view), Relaxed);
         sh.frost_level.store(level && (dev.is_some() || view), Relaxed);
         sh.frost_spin.store(spin && (dev.is_some() || view), Relaxed);
@@ -754,16 +777,22 @@ pub fn run(sh: Arc<Shared>) {
             }
         }
 
-        if live || gauges || level || spin {
+        if live || gauges || level || spin || dye {
             let grid = sh.frost_screen.lock().unwrap().clone();
             // Only when there is something to see, not for the last tiny steps of a fade.
             let moved = grid.len() != lit_grid.len() || grid.iter().zip(&lit_grid).any(|(a, b)| (a.0 - b.0).abs().max((a.1 - b.1).abs()).max((a.2 - b.2).abs()) > 0.002);
-            if moved || fresh {
+            if dye {
+                if moved || fresh {
+                    colors = blow_up(&grid);
+                    lit_grid = grid;
+                    new = true;
+                }
+            } else if moved || fresh {
                 img = if live { blow_up(&grid) } else if gauges { gauge_picture(&grid) } else if spin { spin_picture(&grid) } else { heat_picture(&grid) };
                 lit_grid = grid;
                 new = true;
             }
-            next = 0.033;
+            next = if dye { next.min(0.033) } else { 0.033 };
         }
 
         // ---- the numbers
@@ -791,7 +820,8 @@ pub fn run(sh: Arc<Shared>) {
 
         // ---- out with it. Without news the screen would soon show its logo again.
         if new || fresh || sent.elapsed() > Duration::from_millis(300) {
-            compose(&img, &look, &cfg, cfg.overlay.on.then_some(&painter.layer[..]), &mut px);
+            let in_color = dye.then(|| dyed(&img, &colors));
+            compose(in_color.as_ref().unwrap_or(&img), &look, &cfg, cfg.overlay.on.then_some(&painter.layer[..]), &mut px);
             if wash != 0 {
                 flash(&mut px, wash);
             }
@@ -869,6 +899,18 @@ mod tests {
         assert_eq!(shown(&c), ["cpu", "cpu_temp", "gpu", "gpu_temp"]);
         c.modes.entry("load".into()).or_default().vals.insert("left".into(), 7.0);
         assert_eq!(shown(&c)[0], "vram");
+    }
+
+    /// The mountains keep their light and take the colors of the screen.
+    #[test]
+    fn a_loop_in_the_colors_of_the_screen() {
+        let grid: Vec<C> = (0..GRID * GRID).map(|k| if k % GRID < GRID / 2 { C(1.0, 0.0, 0.0) } else { C(0.0, 0.0, 1.0) }).collect();
+        let img = Img { w: 160, h: 160, px: (0..160 * 160).flat_map(|i| if i / 160 < 80 { [60, 120, 200] } else { [0, 0, 0] }).collect() };
+        let out = dyed(&img, &blow_up(&grid));
+        let at = |x: usize, y: usize| &out.px[(y * 160 + x) * 3..][..3];
+        assert!(at(5, 20) == [200, 0, 0] && at(154, 20) == [0, 0, 200] && at(5, 120) == [0, 0, 0]);
+        // Before the first look at the screen it stays as it is.
+        assert_eq!(dyed(&img, &Img::default()).px, img.px);
     }
 
     /// Left red, right blue on the screen: the same on the cooler, with a soft middle.

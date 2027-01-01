@@ -102,10 +102,11 @@ fn main() {
     sys::touch_key(&cfg.touch.key);
     let sh = Arc::new(Shared { cfg: Mutex::new(cfg), ..Default::default() });
     sh.other_app.store(!sys::find_processes("SyncLight.exe").is_empty(), Relaxed);
-    // The ambience shortcut or the screen preset was on when the program closed: the side
-    // monitors are part of those.
-    if { let c = sh.cfg.lock().unwrap(); c.glow.before.is_some() || presets::active(&c).is_some_and(|p| p.side) } {
-        sh.side_called.store(true, Relaxed);
+    // The ambience shortcut or a preset was on when the program closed: the side monitors are
+    // part of those, unless they were switched off for that preset.
+    let along = { let c = sh.cfg.lock().unwrap(); if c.glow.before.is_some() { Some(true) } else { presets::side_along(&c) } };
+    if let Some(on) = along {
+        presets::side(&sh, on);
     }
 
     let strip = Strip::start();
@@ -1133,10 +1134,10 @@ impl App {
                 }
             }
             "preset_set" => {
-                presets::edit(&sh, &text("id"), &text("key"), m["value"].clone());
+                let more = presets::edit(&sh, &text("id"), &text("key"), m["value"].clone());
                 self.level();
-                // One reading for everything changes the strip as well, which the page has to hear.
-                if text("key") == "/glow/load/all" {
+                // The page has to hear about what changed along with it.
+                if more {
                     self.push();
                 }
             }
