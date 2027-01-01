@@ -119,6 +119,8 @@ pub struct Config {
     /// IVY Bright: the brightness of the monitors themselves
     pub screen: crate::bright::ScreenCfg,
     pub volume: crate::scroll::VolumeCfg,
+    /// what the lights listen to
+    pub sound: crate::audio::SoundCfg,
     /// Taskbar Fix: a hidden taskbar opens sooner and without a jump
     pub taskbar: crate::taskbar::TaskbarCfg,
     /// IVY Touch: the phone in a window. Which phone it is stands elsewhere, see touch.rs
@@ -165,6 +167,7 @@ impl Default for Config {
             sync: Default::default(),
             screen: Default::default(),
             volume: Default::default(),
+            sound: Default::default(),
             taskbar: Default::default(),
             touch: Default::default(),
             mine: Default::default(),
@@ -269,11 +272,18 @@ impl Config {
         self.gear.tidy();
         self.keyboard.tidy();
         self.touch.tidy();
+        self.sound.tidy();
+
         self.taskbar.tidy();
         self.screen.level = self.screen.level.min(100);
         self.mine.tidy();
         // Settings a preset may no longer bring along.
-        self.sync.tweaks.values_mut().chain(self.sync.before.as_mut().map(|b| &mut b.extra)).for_each(|t| t.retain(|k, _| crate::presets::allowed(k)));
+        self.sync.tweaks.values_mut().for_each(|t| t.retain(|k, _| crate::presets::allowed(k)));
+        // What the running preset has to give back: also the microphone, which no setting of a
+        // preset can switch on.
+        if let Some(b) = &mut self.sync.before {
+            b.extra.retain(|k, _| crate::presets::allowed(k) || k == crate::presets::MIC);
+        }
         self.favs.retain(|f| crate::modes::def(f).is_some());
         self
     }

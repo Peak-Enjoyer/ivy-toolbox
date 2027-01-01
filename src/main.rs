@@ -59,6 +59,9 @@ struct App {
     /// this window stays in front, because the phone in it is pinned
     front: bool,
     cap_error: Arc<Mutex<Option<String>>>,
+    mic_state: Arc<Mutex<audio::MicState>>,
+    mic_said: Value,
+    mic_at: Instant,
     grids: side::Grids,
     side_at: Instant,
     pc_at: Instant,
@@ -119,9 +122,11 @@ fn main() {
         std::thread::Builder::new().name("side".into()).spawn(move || side::run(sh, latest, grids)).unwrap();
     }
     let ears = audio::Listener::start();
+    let mic = audio::Listener::microphone();
+    let mic_state = mic.state.clone();
     {
         let (sh, strip, pc) = (sh.clone(), strip.clone(), pc.clone());
-        std::thread::Builder::new().name("engine".into()).spawn(move || engine::run(sh, strip, pc, cap, ears)).unwrap();
+        std::thread::Builder::new().name("engine".into()).spawn(move || engine::run(sh, strip, pc, cap, ears, mic)).unwrap();
     }
     {
         let sh = sh.clone();
@@ -214,7 +219,7 @@ fn main() {
         _ => {}
     }));
 
-    let mut app = App { sh, strip, pc, halo: room, gear, gear_said: Value::Null, board, board_news, board_said: Value::Null, keys_said: String::new(), keys_at: Instant::now(), touch, touch_said: Value::Null, front: false, cap_error, grids, side_at: Instant::now(), pc_at: Instant::now(), dots_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), room_said: Value::Null, cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ticks: vec![], ready: false, said: String::new(), started: Instant::now() };
+    let mut app = App { sh, strip, pc, halo: room, gear, gear_said: Value::Null, board, board_news, board_said: Value::Null, keys_said: String::new(), keys_at: Instant::now(), touch, touch_said: Value::Null, front: false, cap_error, mic_state, mic_said: Value::Null, mic_at: Instant::now(), grids, side_at: Instant::now(), pc_at: Instant::now(), dots_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), room_said: Value::Null, cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ticks: vec![], ready: false, said: String::new(), started: Instant::now() };
     ev.run(move |e, target, flow| {
         match e {
             Event::NewEvents(StartCause::Init) => {
@@ -893,6 +898,18 @@ impl App {
                 self.js("coolItem", &json!(id));
             }
         }
+        // How loud the microphone is, while its preset is being looked at.
+        if self.view == "sync" && self.mic_at.elapsed() > Duration::from_millis(60) {
+            self.mic_at = Instant::now();
+            if presets::hears_mic(&self.sh.cfg.lock().unwrap()) {
+                let mut v = json!(*self.mic_state.lock().unwrap());
+                v["level"] = json!(self.sh.mic_level.load(Relaxed) / 10);
+                if v != self.mic_said {
+                    self.js("mic", &v);
+                    self.mic_said = v;
+                }
+            }
+        }
         let c = self.cool_state();
         if c.to_string() != self.cool_said {
             self.cool_said = c.to_string();
@@ -1534,6 +1551,21 @@ impl App {
                     sh.change(|c| c.taskbar = v);
                 }
             }
+            // Which microphone, and how quiet a sound still counts. Whether it is listened to at
+            // all is up to the preset.
+            "mic" => {
+                sh.change(|c| {
+                    if let Some(d) = m["device"].as_str() {
+                        c.sound.device = d.into();
+                    }
+                    if let Some(b) = m["boost"].as_f64() {
+                        c.sound.boost = b as f32;
+                    }
+                    c.sound.tidy();
+                });
+                self.mic_said = Value::Null;
+            }
+            "mics" => self.js("mics", &json!(audio::microphones())),
             "again" => sh.again.store(true, Relaxed),
             "test" => *sh.test_until.lock().unwrap() = Some(Instant::now() + Duration::from_secs(6)),
             "take_back" => self.strip.take_back(),

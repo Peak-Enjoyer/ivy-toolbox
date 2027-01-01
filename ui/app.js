@@ -900,15 +900,33 @@ function quickPick(p) {
 }
 // And what the cooler screen makes of it: the numbers, or one color like the lights in the PC.
 // What a preset offers for the cooler besides its usual picture: short for its card, long for its settings.
+// Sound Mountains and its twin for the microphone are set in the same way, and the twin starts as a copy.
+const isSound = p => p.id === "sound" || p.id === "mic";
+const tweaksOf = p => { const t = S.cfg.sync.tweaks || {}; return t[p.id] || (p.id === "mic" && t.sound) || {}; };
+/* The microphone: which one, how quiet a sound still counts, and what it hears right now. */
+function micBox() {
+  const c = S.cfg.sound, list = S.mics || [], usual = list.find(m => m.usual);
+  const offers = [["", "The one Windows uses" + (usual ? `: ${usual.name}` : "")], ...list.map(m => [m.id, m.name])];
+  if (c.device && !list.some(m => m.id === c.device)) offers.push([c.device, S.mics ? "The one you chose (not plugged in)" : "The one you chose"]);
+  return [field("Microphone", offers, c.device, v => { c.device = v; send("mic", { device: v }); }),
+    el("div", { className: "micbar", title: "What the lights hear right now" }, el("i", { id: "miclevel" })), el("p", { className: "hint", id: "micnote", role: "status" }, micWords()),
+    slider("Microphone sensitivity", 0, 100, Math.round(c.boost), v => Math.round(v) + "%", v => { c.boost = v; send("mic", { boost: v }); }),
+    el("p", { className: "hint" }, "The bar should rest when it is quiet and jump with your voice or music. Lights move in a silent room: further left. They hardly answer: further right.")];
+}
+const micWords = () => { const m = S.mic || {};
+  return m.error === "denied" ? "Windows does not let programs use the microphone. Open Windows' settings, Privacy & security, Microphone, and switch on “Let desktop apps access your microphone”."
+    : m.error === "none" ? "No microphone was found. Plug one in, then choose it here." : m.error ? "The microphone does not answer: " + m.error
+    : m.gone ? "The microphone you chose is not plugged in, so the one Windows uses is heard." : "It listens only while this preset is on. Nothing is recorded or sent anywhere."; };
 const CALM = "How softly the cooler follows the music. If it still flickers: further right. Too slow for the beat: further left.";
 const COOLERS = {
   load: [["screen:load", "Numbers", "Numbers and bars"], ["screen:heat", "Color", "Color, like the PC"]],
   sound: [["ivy:ridges", "Mountains", "Mountains"], ["screen:glow", "Color", "Color, like the PC"], ["screen:disco", "Disco", "Disco"]],
 };
+COOLERS.mic = COOLERS.sound;
 function coolerPick(p) {
-  const now = ((S.cfg.sync.tweaks || {})[p.id] || {})["/frost/item"] ?? p.cooler;
+  const now = tweaksOf(p)["/frost/item"] ?? p.cooler;
   const pick = v => {
-    ((S.cfg.sync.tweaks ||= {})[p.id] ||= {})["/frost/item"] = v;
+    ((S.cfg.sync.tweaks ||= {})[p.id] ||= structuredClone(tweaksOf(p)))["/frost/item"] = v;
     send("preset_set", { id: p.id, key: "/frost/item", value: v });
     if (presetOn(p)) S.cfg.frost.item = v; else send("preset", { id: p.id });
     drawSync();
@@ -917,10 +935,10 @@ function coolerPick(p) {
 }
 // How Sound Mountains move, from calm to wild: one click under the card.
 function stylePick(p) {
-  const key = "/modes/" + p.mode, q = mode(p.mode).params.find(x => x.key === "feel"), kept = ((S.cfg.sync.tweaks || {})[p.id] || {})[key] ?? S.cfg.modes[p.mode] ?? {}, now = (kept.vals || {}).feel ?? q.def;
+  const key = "/modes/" + p.mode, q = mode(p.mode).params.find(x => x.key === "feel"), kept = tweaksOf(p)[key] ?? S.cfg.modes[p.mode] ?? {}, now = (kept.vals || {}).feel ?? q.def;
   const pick = i => {
     const v = { colors: [...(kept.colors || [])], vals: { ...kept.vals, feel: i } };
-    ((S.cfg.sync.tweaks ||= {})[p.id] ||= {})[key] = v;
+    ((S.cfg.sync.tweaks ||= {})[p.id] ||= structuredClone(tweaksOf(p)))[key] = v;
     send("preset_set", { id: p.id, key, value: v });
     if (presetOn(p)) S.cfg.modes[p.mode] = structuredClone(v); else send("preset", { id: p.id });
     drawSync();
@@ -931,10 +949,10 @@ const FEEL_WORDS = ["Slow and soft, for calm evenings.", "As loud as the music i
 const FLASHES = "This style flashes with the beat. “Soften flashes” in the settings makes it calmer.";
 /* ---- personal presets: fifteen places of one's own */
 const presetColors = p => {
-  const kept = ((((S.cfg.sync.tweaks || {})[p.id] || {})["/modes/" + p.mode]) || {}).colors || [], on = S.presets_sync.find(presetOn);
+  const kept = (tweaksOf(p)["/modes/" + p.mode] || {}).colors || [], on = S.presets_sync.find(presetOn);
   // Another preset with the same effect may be on with its own palette.
   const own = on && on !== p && on.mode === p.mode ? [] : (S.cfg.modes[p.mode] || {}).colors || [];
-  if (mixed(mode(p.mode), ((S.cfg.sync.tweaks || {})[p.id] || {})["/modes/" + p.mode])) return [];
+  if (mixed(mode(p.mode), tweaksOf(p)["/modes/" + p.mode])) return [];
   return kept.length ? kept : p.colors.length ? p.colors : own.length ? own : mode(p.mode).colors;
 };
 let syncTab = "ready", renaming = -1, deleting = -1;
@@ -1004,12 +1022,12 @@ function drawSync() {
     el("div", { className: "cards" }, ...S.presets_sync.map(card)));
 }
 // Settings are changed while the preset runs, so every change can be seen.
-function openPreset(p) { editing = p.id; if (!presetOn(p)) send("preset", { id: p.id }); $("#sync").scrollTop = 0; drawSync(); }
+function openPreset(p) { editing = p.id; if (p.id === "mic") send("mics"); if (!presetOn(p)) send("preset", { id: p.id }); $("#sync").scrollTop = 0; drawSync(); }
 let moreOpen = false; // the per-app settings are folded away until asked for
 function drawPreset(p) {
   const c = S.cfg, m = mode(p.mode), pc = v => Math.round(v) + "%";
   const sd = c.side, f = c.frost, g = c.glow, a = g.ambience;
-  const own = ((c.sync.tweaks ||= {})[p.id] ||= {});
+  const own = ((c.sync.tweaks ||= {})[p.id] ||= structuredClone(tweaksOf(p)));
   // Changes one setting here and in the program, named by where it sits in the settings.
   const set = (key, value) => {
     own[key] = value;
@@ -1046,6 +1064,7 @@ function drawPreset(p) {
   // ---- everything at once
   const all = [];
   if (p.id === "load") all.push(field("Everything shows", [...READINGS, ["", "Each part its own"]], g.load.all, v => { set("/glow/load/all", v); g.load.all = v; drawSync(); }));
+  if (p.id === "mic") all.push(...micBox());
   // The program changes more along with it and sends the page everything anew.
   if (canMix) all.push(flip("Colors of your screen", mix, v => { put("screen", v ? 1 : 0); drawSync(); }, "Mixes it with Screen Ambience: the music still sets how bright everything is, but the colors come from your main screen. For the strip, the PC, the cooler and the side monitors."));
   const style = m.params.find(q => q.key === "feel");
@@ -1056,7 +1075,7 @@ function drawPreset(p) {
   // Something else may have been picked further down, under IVY Frost.
   if (offers.length && !offers.some(([v]) => v === cool)) offers.unshift([cool, (S.library.find(e => e.id === cool) || {}).name || "Something else"]);
   if (offers.length) all.push(field("Cooler screen", offers, cool, v => { set("/frost/item", v); drawSync(); }));
-  if (p.id === "sound") all.push(flip("Disco", disco, v => { set("/frost/item", v ? "screen:disco" : "screen:glow"); drawSync(); }, "Fog with laser beams behind it. The wide beams and the fog follow the bass, the thin beams the treble. Off: one soft light."));
+  if (isSound(p)) all.push(flip("Disco", disco, v => { set("/frost/item", v ? "screen:disco" : "screen:glow"); drawSync(); }, "Fog with laser beams behind it. The wide beams and the fog follow the bass, the thin beams the treble. Off: one soft light."));
   if (COOLERS[p.id] && /^screen:(glow|disco)$/.test(f.item)) all.push(hint(disco ? "Its colors are those of the lights in your PC. “How it moves” sets how hard the beams flicker, too." : "The cooler is linked with IVY Glow: the same colors as the lights in your PC, swelling with bass and treble."));
   if (p.mode === "sync") all.push(field("Look on the PC and cooler", SCREEN_LOOKS, a.look, v => { set("/glow/ambience/look", v); set("/frost/screen_look", ""); drawSync(); }));
   all.push(slider("Brightness", 1, 100, Math.round(c.brightness), pc, v => ["/brightness", "/glow/bright", "/frost/brightness"].forEach(k => set(k, v))));
@@ -1474,7 +1493,7 @@ function drawSide() {
     setTimeout(drawDeg);
   }
   if (m.id === "timer") kids.push(button("Start again", () => send("again"), "btn main"));
-  if (m.needs & 2) kids.push(el("p", { className: "hint" }, "Listens to the sound your PC plays, not to your microphone."));
+  if (m.needs & 2) kids.push(el("p", { className: "hint" }, S.cfg.sound.mic && S.presets_sync.some(p => p.id === "mic" && presetOn(p)) ? "Listens to your microphone, because Sound Mountains Mic is on." : "Listens to the sound your PC plays, not to your microphone."));
   if (m.id === "police" || m.id === "storm" || m.id === "dance") kids.push(el("p", { className: "hint" }, "This mode flashes. “Soften flashes” in the settings makes it calmer."));
   if (m.group === "Original") kids.push(el("p", { className: "hint" }, "The light plays this by itself, so the picture above cannot show it."));
   if (m.id === "solid" || m.group === "Screen" && !m.colors.length || kids.length > 1) { /* always something to set */ }
@@ -1924,6 +1943,8 @@ window.ivy = {
   side(o) { for (const n in o) { const cv = maps[n]; if (!cv) continue; const [w, h, hx] = o[n], p = bytes(hx); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
     const im = new ImageData(w, h); for (let i = 0; i < w * h; i++) { im.data.set(p.subarray(i * 3, i * 3 + 3), i * 4); im.data[i * 4 + 3] = 255; } cv.getContext("2d").putImageData(im, 0, 0); } },
   frame(s) { frame = bytes(s); if (view === "light") drawGlow(); else if (view === "home" && S) drawHomeGlow(); else if (view === "glow" && S) drawMonitor(); },
+  mic(m) { if (!S) return; const was = S.mic || {}; S.mic = m; const bar = $("#miclevel"); if (bar) bar.style.width = m.level + "%"; if ((was.error !== m.error || was.gone !== m.gone) && $("#micnote")) $("#micnote").textContent = micWords(); },
+  mics(l) { if (!S) return; S.mics = l; if (view === "sync" && editing === "mic" && !busyField()) drawSync(); },
   thumbs(o) { for (const id in o) if (thumbs[id]) drawThumb(thumbs[id], bytes(o[id])); },
 };
 addEventListener("contextmenu", e => e.preventDefault());

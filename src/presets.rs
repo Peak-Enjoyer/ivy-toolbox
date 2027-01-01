@@ -58,6 +58,7 @@ pub const PRESETS: &[Preset] = presets![
     "rainbow", "Rainbow", "rainbow", "ivy:tunnel", false, false, [], "All the colors, going round everything.";
     "heart", "Heartbeat", "heart", "ivy:pulse", true, false, [], "Two red beats and a pause, felt everywhere.";
     "sound", "Sound Mountains", "eq", "ivy:ridges", false, false, [], "Your music as colored towers: bass below, treble on top.";
+    "mic", "Sound Mountains Mic", "eq", "ivy:ridges", false, false, [], "The same with your microphone: your voice, an instrument, music in the room.";
 ];
 
 /// How things were before a preset was chosen.
@@ -93,6 +94,24 @@ pub struct SyncCfg {
     pub before: Option<Before>,
     /// what was changed for each preset in its own settings
     pub tweaks: BTreeMap<String, Tweaks>,
+}
+
+impl SyncCfg {
+    /// When it is first used, the one for the microphone is a copy of Sound Mountains as the
+    /// user has set it. It goes its own way from there.
+    fn copy_for(&mut self, id: &str) {
+        if id == "mic" && !self.tweaks.contains_key("mic") {
+            if let Some(t) = self.tweaks.get("sound").cloned() {
+                self.tweaks.insert("mic".into(), t);
+            }
+        }
+    }
+}
+
+/// The lights listen to the microphone: only while its preset runs, or a personal one that was
+/// made from it. Whatever else listens to music never hears it.
+pub fn hears_mic(c: &Config) -> bool {
+    c.sound.mic && c.glow.before.is_none() && active(c).map_or(c.mine.at.is_some(), |p| p.id == "mic")
 }
 
 /// The preset that is running: still chosen, and the lights still doing what it set.
@@ -132,6 +151,10 @@ const LENT: [&str; 9] = [
     "/modes/sync", "/side/vivid", "/side/smooth", "/side/spread", "/frost/screen_look",
     "/glow/ambience/look", "/glow/ambience/spread", "/glow/ambience/vivid", "/glow/ambience/smooth",
 ];
+
+/// Whether the lights listen to the microphone. Only the preset for it sets this, and it is not
+/// among its settings, so nothing else can bring it along.
+pub const MIC: &str = "/sound/mic";
 
 /// What a preset may bring along: how things look, nothing about the hardware.
 pub fn allowed(key: &str) -> bool {
@@ -221,8 +244,12 @@ pub fn apply(sh: &Shared, id: &str) {
         c.glow.together = true;
         c.frost.on = true;
         c.frost.item = p.cooler.into();
+        c.sync.copy_for(p.id);
         let mut own = c.sync.tweaks.get(p.id).cloned().unwrap_or_default();
         own.retain(|key, _| allowed(key));
+        if p.id == "mic" {
+            own.insert(MIC.into(), json!(true));
+        }
         let mixed = mixes(c, p, Some(&own));
         let mut glow_along = (p.side || mixed).then_some(true);
         if mixed {
@@ -278,6 +305,7 @@ pub fn edit(sh: &Shared, id: &str, key: &str, v: Value) -> bool {
     // all the lights: the whole preset is put on again.
     let whole = {
         let mut c = sh.cfg.lock().unwrap();
+        c.sync.copy_for(p.id);
         let was = mixes(&c, p, c.sync.tweaks.get(p.id));
         let now = if key == format!("/modes/{}", p.mode) { mixes(&c, p, Some(&Tweaks::from([(key.into(), v.clone())]))) } else { was };
         let whole = key == "/glow/load/all" || was != now;
@@ -588,6 +616,60 @@ mod tests {
         assert!(!sh.side_called.load(Relaxed), "the side monitors are off again");
         stop(&sh);
         assert_eq!(settings(&sh), start);
+    }
+
+    /// The twin of Sound Mountains: it starts with the same settings, listens to the microphone
+    /// only while it runs, and the two do not disturb each other.
+    #[test]
+    fn the_microphone_is_only_for_its_own_preset() {
+        let sh = Shared::default();
+        let hears = || hears_mic(&sh.cfg.lock().unwrap());
+        edit(&sh, "sound", "/modes/eq", json!({ "vals": { "screen": 1, "feel": 3, "sense": 30 }, "colors": ["#d6ff0a"] }));
+        edit(&sh, "sound", "/frost/item", json!("screen:disco"));
+        apply(&sh, "sound");
+        assert!(!hears());
+        apply(&sh, "mic");
+        {
+            let c = sh.cfg.lock().unwrap();
+            assert!(active(&c).is_some_and(|p| p.id == "mic") && c.frost.item == "screen:disco");
+            assert!(c.modes["eq"].vals["feel"] == 3.0 && c.modes["eq"].vals["sense"] == 30.0 && crate::modes::mixes("eq", &c.modes["eq"]));
+        }
+        assert!(hears());
+        // Its own settings from here on.
+        edit(&sh, "mic", "/modes/eq", json!({ "vals": { "screen": 1, "feel": 4 }, "colors": [] }));
+        assert_eq!(sh.cfg.lock().unwrap().sync.tweaks["sound"]["/modes/eq"]["vals"]["feel"], 3);
+        // Nobody else can switch it on.
+        assert!(!allowed(MIC));
+        edit(&sh, "fire", MIC, json!(true));
+        for id in ["sound", "fire", "party"] {
+            apply(&sh, "mic");
+            assert!(hears());
+            apply(&sh, id);
+            assert!(!hears() && !sh.cfg.lock().unwrap().sound.mic, "{id}");
+        }
+        // Alt+C takes over for a while.
+        apply(&sh, "mic");
+        crate::glow::toggle_ambience(&sh);
+        assert!(!hears());
+        crate::glow::toggle_ambience(&sh);
+        assert!(hears());
+        // Another effect picked by hand, and the end of it.
+        sh.change(|c| c.mode = "vu".into());
+        assert!(!hears(), "only the preset may listen");
+        sh.change(|c| c.mode = "eq".into());
+        stop(&sh);
+        assert!(!hears() && !sh.cfg.lock().unwrap().sound.mic);
+        // A personal preset made from it keeps listening, the others do not.
+        sh.change(|c| c.mine.tidy());
+        apply(&sh, "mic");
+        crate::mine::save(&sh, 0);
+        assert!(hears());
+        crate::mine::load(&sh, 1);
+        sh.change(|c| c.sound.mic = false);
+        crate::mine::load(&sh, 0);
+        assert!(hears());
+        crate::mine::load(&sh, 1);
+        assert!(!hears());
     }
 
     #[test]
