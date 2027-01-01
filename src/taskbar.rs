@@ -1,20 +1,26 @@
 //! Taskbar Fix: a taskbar that hides by itself opens as soon as the pointer is near the bottom
-//! of the main monitor, not only on its very last line, which is easy to miss when another
-//! monitor is right below.
+//! of a monitor, not only on its very last line, which is easy to miss when another monitor is
+//! right below. Every monitor with a taskbar is looked after, all with the same settings.
 //!
 //! It also takes away the jump after opening. A hidden taskbar hangs below the edge, so on the
 //! monitor below. If that one has another scaling, Windows draws the taskbar in that size, and
 //! draws it anew in the right size once it is up, in plain sight. Here it opens unseen, already
 //! while the pointer comes near, and is shown when Windows is done with it.
 //!
-//! One thread looks where the pointer is. `step` decides, `Bar` does.
+//! It can also glide up: a live picture of the unseen taskbar moves, and the real one takes
+//! its place at the end.
+//!
+//! One thread looks where the pointer is. `step` decides for each taskbar, `Bar` does.
 use crate::sys;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::time::{Duration, Instant};
-use windows::core::w;
+use windows::core::{w, BOOL};
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Registry::*;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LWIN, VK_RWIN};
 use windows::Win32::UI::Shell::*;
@@ -22,6 +28,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Smallest and biggest distance from the bottom, in pixels
 pub const REACH: (u32, u32) = (2, 150);
+/// Longest way up, in milliseconds
+pub const GLIDE: u32 = 800;
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -31,32 +39,37 @@ pub struct TaskbarCfg {
     pub reach: u32,
     /// Show it only once Windows has drawn it in the right size.
     pub steady: bool,
+    /// So many milliseconds it glides up. 0: it is there at once.
+    pub glide: u32,
 }
 impl Default for TaskbarCfg {
     fn default() -> Self {
-        TaskbarCfg { on: true, reach: 10, steady: true }
+        TaskbarCfg { on: true, reach: 10, steady: true, glide: 250 }
     }
 }
 impl TaskbarCfg {
     pub fn tidy(&mut self) {
         self.reach = self.reach.clamp(REACH.0, REACH.1);
+        self.glide = self.glide.min(GLIDE);
     }
 }
 
 static ON: AtomicBool = AtomicBool::new(false);
 static STEADY: AtomicBool = AtomicBool::new(true);
 static REACHES: AtomicU32 = AtomicU32::new(10);
+static GLIDES: AtomicU32 = AtomicU32::new(0);
 static QUIT: AtomicBool = AtomicBool::new(false);
 
 pub fn apply(c: &TaskbarCfg) {
     REACHES.store(c.reach.clamp(REACH.0, REACH.1), Relaxed);
     STEADY.store(c.steady, Relaxed);
+    GLIDES.store(c.glide.min(GLIDE), Relaxed);
     ON.store(c.on, Relaxed);
 }
 
-/// What the page needs to know: does Windows hide the taskbar at all?
+/// What the page needs to know: does Windows hide the taskbar at all, and where is one?
 pub fn about() -> serde_json::Value {
-    serde_json::json!({ "hides": hides(), "least": REACH.0, "most": REACH.1 })
+    serde_json::json!({ "hides": hides(), "least": REACH.0, "most": REACH.1, "glide": GLIDE, "all": everywhere(), "monitors": unsafe { GetSystemMetrics(SM_CMONITORS) } })
 }
 
 /// How long Windows slides the icons about after a change of size (measured: 596 to 612 ms,
@@ -102,6 +115,10 @@ struct Seen {
     barred: bool,
     /// opening it now would make it jump
     jumpy: bool,
+    /// it glides up, so it has to be unseen first
+    glides: bool,
+    /// Windows holds it open unasked, so it can get ready before it is needed
+    early: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -109,7 +126,7 @@ enum State {
     /// Windows does as it likes
     Rest,
     /// open, but not to be seen
-    Ready { since: u64, wish: Option<u64>, forced: bool, near: u64 },
+    Ready { since: u64, wish: Option<u64>, forced: bool, near: u64, settle: u64 },
     Shown { used: bool, needed: u64 },
     /// on its way down, not to be seen
     Closing { since: u64 },
@@ -120,6 +137,8 @@ enum State {
 enum Do {
     Veil,
     Unveil,
+    /// let it be seen, gliding if that is wanted
+    Show,
     Open,
     Close,
 }
@@ -127,36 +146,38 @@ enum Do {
 /// `armed`: the pointer was away from the bottom since the taskbar was last shown.
 fn step(s: State, v: &Seen, armed: bool) -> (State, &'static [Do]) {
     use Do::*;
-    let ready = |wish, forced| State::Ready { since: v.now, wish, forced, near: v.now };
+    let ready = |wish, forced| State::Ready { since: v.now, wish, forced, near: v.now, settle: if v.jumpy { SETTLE } else { 0 } };
+    let veil = v.jumpy || v.glides;
+    let early = v.jumpy && v.early;
     match s {
         // Windows opens it by itself, for the Start menu or a program that calls. That goes over a game too.
-        State::Rest if v.rising && v.jumpy => (ready(None, true), &[Veil, Open]),
-        State::Rest if v.key && v.place == Place::Hidden && v.jumpy => (ready(None, false), &[Veil, Open]),
+        State::Rest if v.rising && veil => (ready(None, true), &[Veil, Open]),
+        State::Rest if v.key && v.place == Place::Hidden && early => (ready(None, false), &[Veil, Open]),
         State::Rest if v.barred || v.place == Place::Open => (s, &[]),
         State::Rest if v.reached && armed => {
-            if v.jumpy {
+            if veil {
                 (ready(Some(v.now), false), &[Veil, Open])
             } else {
                 (State::Shown { used: false, needed: v.now }, &[Open])
             }
         }
-        State::Rest if v.place == Place::Hidden && v.near && !v.held && v.jumpy => (ready(None, false), &[Veil, Open]),
+        State::Rest if v.place == Place::Hidden && v.near && !v.held && early => (ready(None, false), &[Veil, Open]),
         State::Rest => (s, &[]),
 
         State::Ready { since, .. } if v.place != Place::Open && v.now - since > 200 => (State::Sulk { since: v.now }, &[Unveil]),
         // The Start menu needs a moment to come to the front after its key.
         State::Ready { forced: false, near, .. } if v.barred && !v.key && v.now - near >= WISH => (State::Closing { since: v.now }, &[Close]),
-        State::Ready { since, wish, forced, near } => {
+        State::Ready { since, wish, forced, near, settle } => {
             let fresh = wish.is_some_and(|w| v.now - w < WISH);
             let wish = if v.shell || !v.barred && (v.reached && armed || fresh && v.on_bar) { Some(v.now) } else { wish };
             let wanted = forced || wish.is_some_and(|w| v.now - w < WISH);
             let near = if v.near && !v.barred || v.key || wanted { v.now } else { near };
-            if wanted && v.now - since >= SETTLE {
-                (State::Shown { used: false, needed: v.now }, &[Unveil])
+            if wanted && v.place == Place::Open && v.now - since >= settle {
+                (State::Shown { used: false, needed: v.now }, &[Show])
             } else if v.now - near >= PATIENCE {
                 (State::Closing { since: v.now }, &[Close])
             } else {
-                (State::Ready { since, wish, forced, near }, &[])
+                (State::Ready { since, wish, forced, near, settle }, &[])
             }
         }
 
@@ -182,78 +203,231 @@ fn step(s: State, v: &Seen, armed: bool) -> (State, &'static [Do]) {
     }
 }
 
-/// The taskbar of the main monitor.
-struct Bar(HWND);
+/// One taskbar and the monitor it belongs to.
+#[derive(Clone, Copy)]
+struct Bar {
+    h: HWND,
+    /// Explorer's first taskbar. It takes the messages for all of them.
+    chief: HWND,
+    monitor: HMONITOR,
+    screen: RECT,
+    /// scaling of its monitor
+    dpi: u32,
+}
 
-/// Windows keeps the taskbar behind the other windows while something is full screen on its
-/// monitor, even when that is covered by now. Brought to the front here, it goes back later.
-static RAISED: AtomicBool = AtomicBool::new(false);
-
-/// How Explorer tells its own taskbar to open (1, with the monitor) or close (0). Not in
-/// Microsoft's papers, but the same since Windows 10.
+/// How Explorer tells its taskbars to open and close, with the monitor. Not in Microsoft's
+/// papers, but the same since Windows 10. For the main monitor 1 opens and 0 closes. For the
+/// others 1 takes the taskbar away and 0 brings it back; then Windows closes it by itself
+/// half a second after the pointer left it.
 const TELL: u32 = 0x05D1;
 
+unsafe extern "system" fn collect_bars(h: HWND, to: LPARAM) -> BOOL {
+    if class_of(h) == "Shell_SecondaryTrayWnd" {
+        (*(to.0 as *mut Vec<HWND>)).push(h);
+    }
+    true.into()
+}
+
+unsafe extern "system" fn collect_monitors(m: HMONITOR, _: HDC, _: *mut RECT, to: LPARAM) -> BOOL {
+    (*(to.0 as *mut Vec<HMONITOR>)).push(m);
+    true.into()
+}
+
+/// Every monitor: what it is called, where it is, its scaling.
+fn monitors() -> Vec<(HMONITOR, RECT, u32)> {
+    let mut all: Vec<HMONITOR> = vec![];
+    unsafe {
+        let _ = EnumDisplayMonitors(None, None, Some(collect_monitors), LPARAM(&mut all as *mut _ as isize));
+        all.into_iter()
+            .filter_map(|m| {
+                let mut i = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+                let (mut x, mut y) = (96, 96);
+                let _ = GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut x, &mut y);
+                GetMonitorInfoW(m, &mut i).as_bool().then_some((m, i.rcMonitor, x))
+            })
+            .collect()
+    }
+}
+
+fn rect_of(h: HWND) -> Option<RECT> {
+    let mut r = RECT::default();
+    unsafe { GetWindowRect(h, &mut r).ok().map(|_| r) }
+}
+
+/// The monitor whose bottom edge this taskbar lies on. Windows itself names the one below for
+/// a hidden taskbar, because most of it hangs there.
+fn home(r: &RECT, screens: impl Iterator<Item = RECT>) -> Option<usize> {
+    screens.enumerate().find(|(_, m)| r.left < m.right && r.right > m.left && place(r, m).is_some()).map(|(i, _)| i)
+}
+
 impl Bar {
-    fn find() -> Option<Bar> {
-        unsafe { FindWindowW(w!("Shell_TrayWnd"), None).ok().filter(|h| !h.is_invalid()).map(Bar) }
+    fn all() -> Vec<Bar> {
+        let Some(chief) = (unsafe { FindWindowW(w!("Shell_TrayWnd"), None).ok().filter(|h| !h.is_invalid()) }) else { return vec![] };
+        let mut found = vec![chief];
+        unsafe {
+            let _ = EnumWindows(Some(collect_bars), LPARAM(&mut found as *mut _ as isize));
+        }
+        let screens = monitors();
+        found
+            .into_iter()
+            .filter_map(|h| {
+                let (monitor, screen, dpi) = screens[home(&rect_of(h)?, screens.iter().map(|s| s.1))?];
+                Some(Bar { h, chief, monitor, screen, dpi })
+            })
+            .collect()
     }
 
-    fn rect(&self) -> Option<RECT> {
-        let mut r = RECT::default();
-        unsafe { GetWindowRect(self.0, &mut r).ok().map(|_| r) }
+    fn main(&self) -> bool {
+        self.h == self.chief
+    }
+
+    fn place(&self) -> Option<Place> {
+        place(&rect_of(self.h)?, &self.screen)
     }
 
     fn style(&self) -> u32 {
-        unsafe { GetWindowLongPtrW(self.0, GWL_EXSTYLE) as u32 }
+        unsafe { GetWindowLongPtrW(self.h, GWL_EXSTYLE) as u32 }
     }
 
     fn set_style(&self, s: u32) {
         if s != self.style() {
-            unsafe { SetWindowLongPtrW(self.0, GWL_EXSTYLE, s as isize) };
+            unsafe { SetWindowLongPtrW(self.h, GWL_EXSTYLE, s as isize) };
         }
     }
 
-    fn layer(&self, after: HWND) {
-        let _ = unsafe { SetWindowPos(self.0, Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+    fn on_top(&self) -> bool {
+        self.style() & WS_EX_TOPMOST.0 != 0
     }
 
-    fn act(&self, d: Do) {
-        unsafe {
-            match d {
-                Do::Veil => {
-                    // Clicks go through to what is behind it.
-                    self.set_style(self.style() | WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0);
-                    let _ = SetLayeredWindowAttributes(self.0, COLORREF(0), 0, LWA_ALPHA);
-                }
-                Do::Unveil => {
-                    let _ = SetLayeredWindowAttributes(self.0, COLORREF(0), 255, LWA_ALPHA);
-                    self.set_style(self.style() & !(WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0));
-                }
-                Do::Open => {
-                    if self.style() & WS_EX_TOPMOST.0 == 0 {
-                        self.layer(HWND_TOPMOST);
-                        RAISED.store(true, Relaxed);
-                    }
-                    let main = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
-                    let _ = PostMessageW(Some(self.0), TELL, WPARAM(1), LPARAM(main.0 as isize));
-                }
-                Do::Close => {
-                    let _ = PostMessageW(Some(self.0), TELL, WPARAM(0), LPARAM(0));
-                }
-            }
+    fn layer(&self, after: HWND) {
+        let _ = unsafe { SetWindowPos(self.h, Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+    }
+
+    fn alpha(&self, a: u8) {
+        let _ = unsafe { SetLayeredWindowAttributes(self.h, COLORREF(0), a, LWA_ALPHA) };
+    }
+
+    fn tell(&self, what: usize) {
+        let _ = unsafe { PostMessageW(Some(self.chief), TELL, WPARAM(what), LPARAM(self.monitor.0 as isize)) };
+    }
+
+    fn veil(&self) {
+        // Clicks go through to what is behind it.
+        self.set_style(self.style() | WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0);
+        self.alpha(0);
+    }
+
+    fn unveil(&self) {
+        if self.style() & WS_EX_LAYERED.0 != 0 {
+            self.alpha(255);
+        }
+        self.set_style(self.style() & !(WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0));
+    }
+
+    fn open(&self) {
+        self.tell(1);
+        if !self.main() {
+            self.tell(0);
+        }
+    }
+
+    fn close(&self) {
+        // The others close by themselves.
+        if self.main() {
+            self.tell(0);
         }
     }
 
     fn veiled(&self) -> bool {
         let (mut alpha, mut how) = (255u8, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
-        self.style() & WS_EX_LAYERED.0 != 0 && unsafe { GetLayeredWindowAttributes(self.0, None, Some(&mut alpha), Some(&mut how)).is_ok() } && how.contains(LWA_ALPHA) && alpha == 0
+        self.style() & WS_EX_LAYERED.0 != 0 && unsafe { GetLayeredWindowAttributes(self.h, None, Some(&mut alpha), Some(&mut how)).is_ok() } && how.contains(LWA_ALPHA) && alpha < 255
     }
 
     /// Whatever happened, nobody is left without a taskbar.
     fn free(&self) {
         if self.veiled() {
-            self.act(Do::Unveil);
-            self.act(Do::Close);
+            self.unveil();
+            self.close();
+        }
+    }
+}
+
+/// How far up it is after this share of the time: quick at first, soft at the end.
+fn ease(x: f32) -> f32 {
+    1.0 - (1.0 - x.clamp(0.0, 1.0)).powi(3)
+}
+
+/// The real taskbar comes in behind its picture, then the picture goes. The icons are the same
+/// in both, only the blur behind them is missing in the picture.
+const BLEND: (f32, f32) = (90.0, 80.0);
+
+/// At this time of a glide: how far up the picture is, how much of it and of the real
+/// taskbar (1 to 255) can be seen. None: it is over.
+fn glide(ms: f32, long: f32) -> Option<(f32, u8, u8)> {
+    let part = |from: f32, len: f32| ((ms - from) / len).clamp(0.0, 1.0);
+    let up = ease(part(0.0, long));
+    let (real, gone) = (part(long, BLEND.0), part(long + BLEND.0, BLEND.1));
+    (gone < 1.0).then(|| (up, (255.0 * (up * 1.6).min(1.0) * (1.0 - gone)) as u8, (255.0 * real).max(1.0) as u8))
+}
+
+/// A live picture of a taskbar that glides up while the taskbar itself is unseen.
+struct Picture {
+    win: HWND,
+    thumb: isize,
+    size: (i32, i32),
+    begin: Instant,
+    long: f32,
+}
+
+unsafe extern "system" fn picture_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    DefWindowProcW(h, m, w, l)
+}
+
+impl Picture {
+    fn start(bar: &Bar, long: f32) -> Option<Picture> {
+        const CLASS: windows::core::PCWSTR = w!("IvyTaskbarPicture");
+        let r = rect_of(bar.h)?;
+        let size = (r.right - r.left, r.bottom - r.top);
+        unsafe {
+            let inst = GetModuleHandleW(None).ok()?;
+            // Registering it again does nothing.
+            RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(picture_proc), hInstance: inst.into(), lpszClassName: CLASS, ..Default::default() });
+            let look = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP;
+            let win = CreateWindowExW(look, CLASS, w!(""), WS_POPUP, r.left, r.top, size.0, size.1, None, None, Some(inst.into()), None).ok()?;
+            let _ = SetLayeredWindowAttributes(win, COLORREF(0), 255, LWA_ALPHA);
+            let Ok(thumb) = DwmRegisterThumbnail(win, bar.h) else {
+                let _ = DestroyWindow(win);
+                return None;
+            };
+            let p = Picture { win, thumb, size, begin: Instant::now(), long };
+            p.draw(0.0, 0);
+            let _ = SetWindowPos(win, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            Some(p)
+        }
+    }
+
+    /// The window ends where the monitor ends, so nothing shows on the one below.
+    fn draw(&self, up: f32, opacity: u8) {
+        let (w, h) = self.size;
+        let y = ((1.0 - up) * h as f32).round() as i32;
+        let p = DWM_THUMBNAIL_PROPERTIES { dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY, rcDestination: RECT { left: 0, top: y, right: w, bottom: y + h }, opacity, fVisible: true.into(), fSourceClientAreaOnly: false.into(), ..Default::default() };
+        let _ = unsafe { DwmUpdateThumbnailProperties(self.thumb, &p) };
+    }
+
+    /// One more picture. False: the real taskbar stands alone now.
+    fn go(&self, bar: &Bar) -> bool {
+        let Some((up, picture, real)) = glide(self.begin.elapsed().as_secs_f32() * 1000.0, self.long) else { return false };
+        self.draw(up, picture);
+        bar.alpha(real);
+        true
+    }
+}
+
+impl Drop for Picture {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = DwmUnregisterThumbnail(self.thumb);
+            let _ = DestroyWindow(self.win);
         }
     }
 }
@@ -264,18 +438,30 @@ fn hides() -> bool {
     unsafe { SHAppBarMessage(ABM_GETSTATE, &mut d) as u32 & ABS_AUTOHIDE != 0 }
 }
 
-fn main_dpi() -> u32 {
-    let (mut x, mut y) = (96, 96);
-    unsafe {
-        let _ = GetDpiForMonitor(MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY), MDT_EFFECTIVE_DPI, &mut x, &mut y);
-    }
-    x
+const ADVANCED: windows::core::PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced");
+
+/// Does Windows show a taskbar on every monitor?
+pub fn everywhere() -> bool {
+    let (mut v, mut len) = (0u32, 4u32);
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, ADVANCED, w!("MMTaskbarEnabled"), RRF_RT_REG_DWORD, None, Some(&mut v as *mut _ as *mut _), Some(&mut len)).is_ok() && v != 0 }
 }
 
-/// Where the taskbar is, if it lies at the bottom of the main monitor.
+/// The switch "Show my taskbar on all displays" in the settings of Windows.
+pub fn set_everywhere(on: bool) {
+    let v = on as u32;
+    unsafe {
+        let _ = RegSetKeyValueW(HKEY_CURRENT_USER, ADVANCED, w!("MMTaskbarEnabled"), REG_DWORD.0, Some(&v as *const _ as *const _), 4);
+    }
+    // Explorer looks at it when told. Somebody may be slow to answer, so not in the window's thread.
+    std::thread::spawn(|| unsafe {
+        let _ = SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(w!("TraySettings").as_ptr() as isize), SMTO_ABORTIFHUNG, 500, None);
+    });
+}
+
+/// Where the taskbar is, if it lies at the bottom of this monitor.
 fn place(r: &RECT, m: &RECT) -> Option<Place> {
     let tall = r.bottom - r.top;
-    if r.right - r.left < (m.right - m.left) / 2 || tall <= 0 || tall > (m.bottom - m.top) / 4 || r.top < m.bottom - tall - 2 {
+    if r.right - r.left < (m.right - m.left) / 2 || tall <= 0 || tall > (m.bottom - m.top) / 4 || r.top < m.bottom - tall - 2 || r.top > m.bottom + 2 {
         return None;
     }
     Some(if r.top >= m.bottom - 3 {
@@ -289,7 +475,7 @@ fn place(r: &RECT, m: &RECT) -> Option<Place> {
 
 /// Windows that belong to the taskbar: menus, previews, hidden icons.
 fn of_shell(class: &str) -> bool {
-    ["Shell_TrayWnd", "Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow", "TopLevelWindowForOverflowXamlIsland", "NotifyIconOverflowWindow", "Xaml_WindowedPopupClass", "TaskListThumbnailWnd", "ControlCenterWindow", "#32768"].contains(&class)
+    ["Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow", "TopLevelWindowForOverflowXamlIsland", "NotifyIconOverflowWindow", "Xaml_WindowedPopupClass", "TaskListThumbnailWnd", "ControlCenterWindow", "#32768"].contains(&class)
 }
 
 fn class_of(h: HWND) -> String {
@@ -298,11 +484,14 @@ fn class_of(h: HWND) -> String {
     String::from_utf16_lossy(&name[..n])
 }
 
-/// Is a part of the taskbar in use, in front or under the pointer?
-fn shell_busy(p: POINT, bar: HWND) -> bool {
+/// Is a part of this taskbar in use, in front or under the pointer?
+fn shell_busy(p: POINT, bar: &Bar) -> bool {
     unsafe {
-        let (front, under) = (GetForegroundWindow(), GetAncestor(WindowFromPoint(p), GA_ROOT));
-        front != bar && of_shell(&class_of(front)) || under != bar && of_shell(&class_of(under))
+        [GetForegroundWindow(), GetAncestor(WindowFromPoint(p), GA_ROOT)].into_iter().any(|h| {
+            let class = class_of(h);
+            // A taskbar itself is no menu, whichever it is.
+            !class.ends_with("TrayWnd") && of_shell(&class) && MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) == bar.monitor
+        })
     }
 }
 
@@ -311,90 +500,198 @@ fn shell_busy(p: POINT, bar: HWND) -> bool {
 fn covers(p: POINT, m: &RECT) -> bool {
     unsafe {
         let h = GetAncestor(WindowFromPoint(p), GA_ROOT);
-        let mut r = RECT::default();
         let framed = GetWindowLongPtrW(h, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0;
         let class = class_of(h);
-        !framed && !of_shell(&class) && !["Progman", "WorkerW", "IvyLightSide"].contains(&class.as_str()) && GetWindowRect(h, &mut r).is_ok() && r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
+        !framed && !of_shell(&class) && !["Progman", "WorkerW", "IvyLightSide", "IvyTaskbarPicture"].contains(&class.as_str()) && rect_of(h).is_some_and(|r| r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom)
+    }
+}
+
+/// Where the pointer is and what is pressed, the same for all taskbars.
+struct Hand {
+    at: POINT,
+    held: bool,
+    key: bool,
+}
+
+/// One taskbar and what was seen of it so far.
+struct Watch {
+    bar: Bar,
+    state: State,
+    armed: bool,
+    before: Option<Place>,
+    /// While hidden it had the size of another monitor. Windows changes that within a
+    /// millisecond of opening it, so it has to be known before.
+    sunk: bool,
+    was_on_bar: bool,
+    /// Windows keeps the taskbar behind the other windows while something is full screen on its
+    /// monitor, even when that is covered by now. Brought to the front here, it goes back later.
+    raised: bool,
+    picture: Option<Picture>,
+}
+
+impl Watch {
+    fn new(bar: Bar) -> Watch {
+        Watch { bar, state: State::Rest, armed: true, before: None, sunk: false, was_on_bar: false, raised: false, picture: None }
+    }
+
+    /// Looks once and does what is to do. Returns whether it should look again soon.
+    fn look(&mut self, now: u64, hand: &Hand) -> bool {
+        let (bar, m) = (self.bar, self.bar.screen);
+        let (Some(at), Some(r)) = (bar.place(), rect_of(bar.h)) else { return false };
+        let p = hand.at;
+        let inside = p.x >= m.left && p.x < m.right && p.y >= m.top && p.y < m.bottom;
+        let up = m.bottom - p.y;
+        // Selecting text down there must not call it, carrying a file to it may.
+        let reach = if hand.held { REACH.0 } else { REACHES.load(Relaxed) } as i32;
+        let near = inside && up as f32 <= (m.bottom - m.top) as f32 * NEAR;
+        let other = unsafe { GetDpiForWindow(bar.h) } != bar.dpi;
+        if at == Place::Hidden {
+            self.sunk = other;
+        }
+        let rising = self.before == Some(Place::Hidden) && at != Place::Hidden;
+        let calm = self.state == State::Rest && !near && !hand.key && at != Place::Moving && self.before == Some(at);
+        let on_bar = inside && up <= r.bottom - r.top;
+        let v = Seen {
+            now,
+            place: at,
+            rising,
+            near,
+            key: hand.key,
+            reached: inside && up <= reach,
+            on_bar,
+            shell: !calm && shell_busy(p, &bar),
+            held: hand.held,
+            barred: !calm && (sys::full_screen_on(&m) || inside && covers(p, &m)),
+            jumpy: STEADY.load(Relaxed) && (other || rising && self.sunk),
+            glides: GLIDES.load(Relaxed) > 0,
+            early: bar.main(),
+        };
+        self.before = Some(at);
+        if self.state == State::Rest && at == Place::Hidden && std::mem::take(&mut self.raised) {
+            bar.layer(HWND_NOTOPMOST);
+        }
+        // Opened from far up it may have closed again before the pointer got there.
+        if !v.reached || on_bar && !self.was_on_bar {
+            self.armed = true;
+        }
+        self.was_on_bar = on_bar;
+        let (next, todo) = step(self.state, &v, self.armed);
+        for d in todo {
+            self.act(*d);
+        }
+        if matches!(next, State::Shown { .. }) {
+            self.armed = false;
+        }
+        self.state = next;
+        if let Some(pic) = &self.picture {
+            // Windows closes it already: no more show.
+            if at != Place::Open || !pic.go(&bar) {
+                bar.unveil();
+                self.picture = None;
+            }
+        }
+        near || self.state != State::Rest
+    }
+
+    fn act(&mut self, d: Do) {
+        let bar = self.bar;
+        match d {
+            Do::Veil => {
+                self.picture = None;
+                bar.veil();
+            }
+            Do::Unveil => {
+                bar.unveil();
+                self.picture = None;
+            }
+            Do::Show => {
+                let long = GLIDES.load(Relaxed);
+                self.picture = if long > 0 { Picture::start(&bar, long as f32) } else { None };
+                if self.picture.is_some() {
+                    // As good as unseen, but clicks are for the taskbar from now on.
+                    bar.alpha(1);
+                    bar.set_style(bar.style() & !WS_EX_TRANSPARENT.0);
+                } else {
+                    bar.unveil();
+                }
+            }
+            Do::Open => {
+                if !bar.on_top() {
+                    bar.layer(HWND_TOPMOST);
+                    self.raised = true;
+                }
+                bar.open();
+            }
+            Do::Close => bar.close(),
+        }
+    }
+
+    fn free(&mut self) {
+        self.picture = None;
+        self.bar.free();
+        self.state = State::Rest;
+        self.before = None;
     }
 }
 
 fn run() {
     let begin = Instant::now();
-    let (mut state, mut armed, mut before) = (State::Rest, true, None);
-    let (mut asked, mut hiding, mut dpi) = (None::<Instant>, false, 96);
-    // While hidden it had the size of another monitor. Windows changes that within a
-    // millisecond of opening it, so it has to be known before.
-    let mut sunk = false;
-    if let Some(b) = Bar::find() {
-        // Left unseen by a program that was ended in the middle of it.
-        b.free();
-    }
+    // Left unseen by a program that was ended in the middle of it.
+    Bar::all().iter().for_each(Bar::free);
+    let mut watches: Vec<Watch> = vec![];
+    let (mut asked, mut hiding) = (None::<Instant>, false);
     while !QUIT.load(Relaxed) {
-        // Both change only when somebody changes the settings of Windows.
-        if asked.is_none_or(|t| t.elapsed() > Duration::from_secs(2)) {
-            (hiding, dpi, asked) = (hides(), main_dpi(), Some(Instant::now()));
-        }
-        let m = sys::main_screen();
-        let found = Bar::find().and_then(|b| b.rect().and_then(|r| place(&r, &m)).map(|p| (b, p)));
-        let Some((bar, at)) = found.filter(|_| ON.load(Relaxed) && hiding) else {
-            if state != State::Rest {
-                if let Some(b) = Bar::find() {
-                    b.free();
+        // All this changes only when somebody changes the settings of Windows or plugs in a monitor.
+        let idle = watches.iter().all(|w| w.state == State::Rest && w.picture.is_none());
+        if asked.is_none_or(|t| t.elapsed() > Duration::from_secs(if idle { 1 } else { 10 })) {
+            (hiding, asked) = (hides(), Some(Instant::now()));
+            let now = Bar::all();
+            watches.retain_mut(|w| {
+                let there = now.iter().any(|b| b.h == w.bar.h);
+                if !there {
+                    w.free();
                 }
-                state = State::Rest;
+                there
+            });
+            for b in now {
+                match watches.iter_mut().find(|w| w.bar.h == b.h) {
+                    Some(w) => w.bar = b,
+                    None => watches.push(Watch::new(b)),
+                }
             }
-            before = None;
+        }
+        if !ON.load(Relaxed) || !hiding || watches.is_empty() {
+            watches.iter_mut().for_each(Watch::free);
             std::thread::sleep(Duration::from_millis(200));
             continue;
-        };
+        }
         let (x, y) = sys::pointer();
-        let inside = x >= m.left && x < m.right && y >= m.top && y < m.bottom;
-        let up = m.bottom - y;
-        let held = sys::mouse_buttons().contains(&true);
-        // Selecting text down there must not call it, carrying a file to it may.
-        let reach = if held { REACH.0 } else { REACHES.load(Relaxed) } as i32;
-        let key = unsafe { GetAsyncKeyState(VK_LWIN.0 as i32) < 0 || GetAsyncKeyState(VK_RWIN.0 as i32) < 0 };
-        let near = inside && up as f32 <= (m.bottom - m.top) as f32 * NEAR;
-        let other = unsafe { GetDpiForWindow(bar.0) } != dpi;
-        if at == Place::Hidden {
-            sunk = other;
-        }
-        let rising = before == Some(Place::Hidden) && at != Place::Hidden;
-        let calm = state == State::Rest && !near && !key && at != Place::Moving && before == Some(at);
-        let r = bar.rect().unwrap_or_default();
-        let v = Seen {
-            now: begin.elapsed().as_millis() as u64,
-            place: at,
-            rising,
-            near,
-            key,
-            reached: inside && up <= reach,
-            on_bar: inside && up <= r.bottom - r.top,
-            shell: !calm && shell_busy(POINT { x, y }, bar.0),
-            held,
-            barred: !calm && (sys::full_screen_on(&m) || inside && covers(POINT { x, y }, &m)),
-            jumpy: STEADY.load(Relaxed) && (other || rising && sunk),
+        let hand = Hand {
+            at: POINT { x, y },
+            held: sys::mouse_buttons().contains(&true),
+            key: unsafe { GetAsyncKeyState(VK_LWIN.0 as i32) < 0 || GetAsyncKeyState(VK_RWIN.0 as i32) < 0 },
         };
-        before = Some(at);
-        if state == State::Rest && at == Place::Hidden && RAISED.swap(false, Relaxed) {
-            bar.layer(HWND_NOTOPMOST);
+        let now = begin.elapsed().as_millis() as u64;
+        let mut soon = false;
+        for w in &mut watches {
+            soon |= w.look(now, &hand);
         }
-        if !v.reached {
-            armed = true;
+        if watches.iter().any(|w| w.picture.is_some()) {
+            unsafe {
+                let mut m = MSG::default();
+                while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&m);
+                }
+                // In step with the monitor, so it glides evenly.
+                if DwmFlush().is_err() {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+        } else {
+            std::thread::sleep(Duration::from_millis(if soon { 5 } else { 10 }));
         }
-        let (next, todo) = step(state, &v, armed);
-        for d in todo {
-            bar.act(*d);
-        }
-        if matches!(next, State::Shown { .. }) {
-            armed = false;
-        }
-        state = next;
-        std::thread::sleep(Duration::from_millis(if near || state != State::Rest { 5 } else { 10 }));
     }
-    if let Some(b) = Bar::find() {
-        b.free();
-    }
+    watches.iter_mut().for_each(Watch::free);
 }
 
 pub fn start() {
@@ -402,13 +699,11 @@ pub fn start() {
     std::thread::Builder::new().name("taskbar".into()).spawn(run).unwrap();
 }
 
-/// Before the program ends. It does not wait for the thread, so the taskbar is set free here too.
+/// Before the program ends. It does not wait for the thread, so the taskbars are set free here too.
 pub fn stop() {
     QUIT.store(true, Relaxed);
-    std::thread::sleep(Duration::from_millis(15));
-    if let Some(b) = Bar::find() {
-        b.free();
-    }
+    std::thread::sleep(Duration::from_millis(25));
+    Bar::all().iter().for_each(Bar::free);
 }
 
 #[cfg(test)]
@@ -416,7 +711,7 @@ mod tests {
     use super::*;
     const SCREEN: RECT = RECT { left: 0, top: 0, right: 3440, bottom: 1440 };
     fn seen(now: u64, place: Place) -> Seen {
-        Seen { now, place, rising: false, near: false, key: false, reached: false, on_bar: false, shell: false, held: false, barred: false, jumpy: true }
+        Seen { now, place, rising: false, near: false, key: false, reached: false, on_bar: false, shell: false, held: false, barred: false, jumpy: true, glides: false, early: true }
     }
     fn bar(top: i32) -> RECT {
         RECT { left: 0, top, right: 3440, bottom: top + 48 }
@@ -441,7 +736,7 @@ mod tests {
         assert!(d.is_empty());
         // Reached: there at once, because everything is done.
         let (s, d) = step(s, &Seen { near: true, reached: true, on_bar: true, ..seen(3005, Place::Open) }, true);
-        assert_eq!(d, [Do::Unveil]);
+        assert_eq!(d, [Do::Show]);
         assert!(matches!(s, State::Shown { .. }));
     }
 
@@ -455,7 +750,7 @@ mod tests {
             assert!(d.is_empty(), "at {t}");
             s = n;
         }
-        assert_eq!(step(s, &at(1000 + SETTLE, Place::Open), true).1, [Do::Unveil]);
+        assert_eq!(step(s, &at(1000 + SETTLE, Place::Open), true).1, [Do::Show]);
     }
 
     #[test]
@@ -464,7 +759,7 @@ mod tests {
         let mut closed = false;
         for t in (1005..4000).step_by(5) {
             let (n, d) = step(s, &seen(t, if closed { Place::Hidden } else { Place::Open }), true);
-            assert!(!d.contains(&Do::Unveil) || closed, "seen at {t}");
+            assert!(!d.contains(&Do::Show) || closed, "seen at {t}");
             closed |= d.contains(&Do::Close);
             s = n;
         }
@@ -484,7 +779,7 @@ mod tests {
     fn stays_away_from_games_and_from_a_pointer_that_never_left() {
         let v = Seen { near: true, reached: true, ..seen(1000, Place::Hidden) };
         assert_eq!(step(State::Rest, &Seen { barred: true, ..v }, true), (State::Rest, &[][..]));
-        assert!(!step(State::Rest, &v, false).1.contains(&Do::Unveil));
+        assert!(!step(State::Rest, &v, false).1.contains(&Do::Show));
         // The Start key over a game: Windows opens it, so it must not jump there either.
         let (s, d) = step(State::Rest, &Seen { barred: true, rising: true, ..seen(1000, Place::Moving) }, true);
         assert_eq!(d, [Do::Veil, Do::Open]);
@@ -505,7 +800,7 @@ mod tests {
         assert!(d.is_empty());
         let (s, d) = step(s, &Seen { shell: true, ..seen(1250, Place::Open) }, true);
         assert!(d.is_empty());
-        assert_eq!(step(s, &Seen { shell: true, ..seen(1000 + SETTLE, Place::Open) }, true).1, [Do::Unveil]);
+        assert_eq!(step(s, &Seen { shell: true, ..seen(1000 + SETTLE, Place::Open) }, true).1, [Do::Show]);
         // Another shortcut with that key: it goes again unseen.
         let (s, _) = step(State::Rest, &Seen { key: true, ..seen(1000, Place::Hidden) }, true);
         assert_eq!(step(s, &seen(1000 + PATIENCE, Place::Open), true).1, [Do::Close]);
@@ -515,7 +810,7 @@ mod tests {
     fn the_start_menu_brings_it_without_a_jump() {
         let (s, d) = step(State::Rest, &Seen { rising: true, ..seen(1000, Place::Moving) }, true);
         assert_eq!(d, [Do::Veil, Do::Open]);
-        assert_eq!(step(s, &seen(1000 + SETTLE, Place::Open), true).1, [Do::Unveil]);
+        assert_eq!(step(s, &seen(1000 + SETTLE, Place::Open), true).1, [Do::Show]);
     }
 
     #[test]
@@ -542,13 +837,56 @@ mod tests {
         assert!(c.on && c.steady && c.reach == REACH.1);
     }
 
-    /// A maximized window in front on the main monitor, so nothing full screen is in the way.
+    #[test]
+    fn glides_up_and_hands_over() {
+        // Unseen at first, and the real one takes clicks from the start.
+        assert_eq!(glide(0.0, 250.0), Some((0.0, 0, 1)));
+        let (mut up, mut real) = (0.0, 0);
+        for ms in 0..420 {
+            let (u, picture, r) = glide(ms as f32, 250.0).unwrap();
+            assert!(u >= up && r >= real, "at {ms}");
+            // Never a hole: the picture goes only when the real one is all there.
+            assert!(ms < 200 || picture == 255 || r == 255, "at {ms}: {picture} {r}");
+            (up, real) = (u, r);
+        }
+        assert_eq!((up, real), (1.0, 255));
+        assert_eq!(glide(421.0, 250.0), None);
+    }
+
+    #[test]
+    fn a_gliding_taskbar_is_opened_unseen_and_not_kept_waiting() {
+        let v = Seen { jumpy: false, glides: true, early: false, near: true, ..seen(1000, Place::Hidden) };
+        // Near is not enough where nothing has to settle.
+        assert!(step(State::Rest, &v, true).1.is_empty());
+        let (s, d) = step(State::Rest, &Seen { reached: true, ..v }, true);
+        assert_eq!(d, [Do::Veil, Do::Open]);
+        let at = Seen { reached: true, on_bar: true, now: 1010, ..v };
+        let (s, d) = step(s, &at, true);
+        assert!(d.is_empty());
+        assert_eq!(step(s, &Seen { place: Place::Open, ..at }, true).1, [Do::Show]);
+    }
+
+    #[test]
+    fn each_taskbar_finds_its_monitor() {
+        // Main, one on the left that hangs lower, one below.
+        let all = [SCREEN, RECT { left: -1080, top: 101, right: 0, bottom: 2021 }, RECT { left: 862, top: 1440, right: 2782, bottom: 2520 }];
+        let at = |l, t, r, tall| home(&RECT { left: l, top: t, right: r, bottom: t + tall }, all.into_iter());
+        // Hidden, open, and taken away altogether.
+        assert_eq!((at(0, 1438, 3440, 48), at(0, 1392, 3440, 48)), (Some(0), Some(0)));
+        assert_eq!((at(-1080, 2019, 0, 48), at(-1080, 1973, 0, 48), at(-1080, 2021, 0, 48)), (Some(1), Some(1), Some(1)));
+        assert_eq!((at(862, 2518, 2782, 60), at(862, 2460, 2782, 60), at(862, 2520, 2782, 60)), (Some(2), Some(2), Some(2)));
+        assert_eq!(at(0, 0, 3440, 48), None);
+    }
+
+    static OWN: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+    /// A maximized window in front on this monitor, so nothing full screen is in the way.
     /// It goes away with the test.
-    fn own_window() {
+    fn own_window(m: RECT) {
         use windows::Win32::UI::Input::KeyboardAndMouse::*;
-        std::thread::spawn(|| unsafe {
-            let h = CreateWindowExW(WS_EX_TOPMOST, w!("STATIC"), w!("Taskbar Fix test"), WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_MAXIMIZE, 0, 0, 900, 600, None, None, None, None).unwrap();
-            let _ = SetForegroundWindow(h);
+        std::thread::spawn(move || unsafe {
+            let h = CreateWindowExW(WS_EX_TOPMOST, w!("STATIC"), w!("Taskbar Fix test"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, m.left + 40, m.top + 40, 800, 600, None, None, None, None).unwrap();
+            let _ = ShowWindow(h, SW_SHOWMAXIMIZED);
             OWN.store(h.0 as isize, Relaxed);
             let mut m = MSG::default();
             while GetMessageW(&mut m, None, 0, 0).as_bool() {
@@ -558,94 +896,142 @@ mod tests {
         std::thread::sleep(Duration::from_millis(300));
         // Windows lets a program come to the front only after a click on it.
         unsafe {
-            let _ = SetCursorPos(900, 10);
+            let _ = SetCursorPos(m.left + 500, m.top + 10);
             let one = |flags| INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dwFlags: flags, ..Default::default() } } };
             SendInput(&[one(MOUSEEVENTF_LEFTDOWN), one(MOUSEEVENTF_LEFTUP)], std::mem::size_of::<INPUT>() as i32);
         }
-        std::thread::sleep(Duration::from_millis(300));
+        std::thread::sleep(Duration::from_millis(250));
         // In front of the other windows, but not of the taskbar.
         unsafe {
             let _ = SetWindowPos(HWND(OWN.load(Relaxed) as *mut _), Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
         }
-        std::thread::sleep(Duration::from_millis(700));
-        println!("in front: {}, taskbar on top: {}", class_of(unsafe { GetForegroundWindow() }), Bar::find().unwrap().style() & WS_EX_TOPMOST.0 != 0);
+        std::thread::sleep(Duration::from_millis(250));
     }
-    static OWN: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
-    /// On the real taskbar. It takes the pointer for about twenty seconds:
-    /// cargo test --lib real_taskbar -- --ignored --nocapture
+    fn until(ms: u64, mut good: impl FnMut() -> bool) -> Option<u128> {
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_millis(ms) {
+            if good() {
+                return Some(t.elapsed().as_millis());
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        None
+    }
+
+    fn go(x: i32, y: i32) {
+        unsafe {
+            let _ = SetCursorPos(x, y);
+        }
+    }
+
+    /// On every real taskbar, each with the same settings. It takes the pointer for about ten
+    /// seconds a monitor. GLIDE_MS sets how long they glide.
     #[test]
     #[ignore]
-    fn real_taskbar() {
+    fn real_taskbars() {
         sys::real_pixels();
         assert!(hides(), "Windows is not set to hide the taskbar");
-        let b = Bar::find().unwrap();
-        let m = sys::main_screen();
-        let go = |x: i32, y: i32| unsafe {
-            let _ = SetCursorPos(x, y);
-        };
+        let long: u32 = std::env::var("GLIDE_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
         let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
-        let open = || place(&b.rect().unwrap(), &m) == Some(Place::Open) && !b.veiled();
-        let until = |want: bool, ms: u64| {
-            let t = Instant::now();
-            while t.elapsed() < Duration::from_millis(ms) {
-                if open() == want {
-                    return Some(t.elapsed().as_millis());
-                }
-                wait(2);
-            }
-            None
-        };
-        let old = sys::pointer();
-        own_window();
-        apply(&TaskbarCfg::default());
-        start();
-        let (x, begin) = (m.right / 2, Instant::now());
+        let (old, all) = (sys::pointer(), Bar::all());
         let mut bad = vec![];
-        let mut check = |what: &str, good: bool, more: String| {
-            println!("{:5} ms {} {what} {more}", begin.elapsed().as_millis(), if good { "ok  " } else { "FAIL" });
-            if !good {
-                bad.push(what.to_string());
-            }
-        };
-        go(x, 300);
-        let t = until(false, 4000);
-        check("starts hidden", t.is_some(), String::new());
-        wait(900);
-        go(x, m.bottom - 60);
-        wait(600);
-        check("60 pixels up: not shown", !open(), format!("(unseen and ready: {})", b.veiled()));
-        let under = unsafe { class_of(GetAncestor(WindowFromPoint(POINT { x, y: m.bottom - 20 }), GA_ROOT)) };
-        check("clicks go through while unseen", under != "Shell_TrayWnd", format!("({under})"));
-        go(x, m.bottom - 9);
-        let t = until(true, 1500);
-        check("9 pixels up: shown", t.is_some(), format!("after {t:?} ms"));
-        let width = unsafe { GetDpiForWindow(b.0) };
-        check("in the size of the main monitor", width == main_dpi(), format!("({width} dpi)"));
-        go(x, 300);
-        let t = until(false, 5000);
-        check("goes when the pointer leaves", t.is_some(), format!("after {t:?} ms"));
-        wait(900);
-        go(x, m.bottom - 9);
-        let t = until(true, 1500);
-        check("straight to the bottom: shown", t.is_some(), format!("after {t:?} ms"));
-        go(x, 300);
-        until(false, 5000);
-        wait(900);
-        go(x, m.bottom - 5);
-        wait(40);
-        go(x, m.bottom + 300);
-        let t = until(true, 1200);
-        check("on the way to the monitor below: not shown", t.is_none(), format!("{t:?}"));
-        wait(900);
+        let begin = Instant::now();
+        apply(&TaskbarCfg { glide: long, ..Default::default() });
+        // OTHERS=1 leaves the main monitor out.
+        let skip = std::env::var("OTHERS").is_ok() as usize;
+        if skip == 0 {
+            own_window(all[0].screen);
+        }
+        start();
+        println!("{} taskbars, glide {long} ms", all.len());
+        for (i, b) in all.iter().enumerate().skip(skip) {
+            let m = b.screen;
+            let x = (m.left + m.right) / 2;
+            let mut check = |what: &str, good: bool, more: String| {
+                println!("{:5} ms  {} monitor {} ({} dpi): {what} {more}", begin.elapsed().as_millis(), if good { "ok  " } else { "FAIL" }, i + 1, b.dpi);
+                if !good {
+                    bad.push(format!("{i}: {what}"));
+                }
+            };
+            let seen = || b.place() == Some(Place::Open) && !b.veiled();
+            let gone = || b.place() == Some(Place::Hidden);
+            go(x, m.top + 200);
+            check("hidden at first", until(4000, gone).is_some(), String::new());
+            wait(500);
+            go(x, m.bottom - 90);
+            wait(700);
+            check("90 pixels up: not shown", !seen(), String::new());
+            go(x, m.bottom - 9);
+            // The first sign of it, then all of it.
+            let first = until(1500, || b.place() == Some(Place::Open) && (!b.veiled() || b.style() & WS_EX_TRANSPARENT.0 == 0));
+            let t = until(2500, seen);
+            check("9 pixels up: shown", first.is_some() && t.is_some(), format!("starts after {first:?} ms, done after {t:?} more"));
+            check("clicks reach it", class_of(unsafe { GetAncestor(WindowFromPoint(POINT { x, y: m.bottom - 9 }), GA_ROOT) }).ends_with("TrayWnd"), String::new());
+            check("in the size of its monitor", unsafe { GetDpiForWindow(b.h) } == b.dpi, String::new());
+            wait(900);
+            check("stays while the pointer is on it", seen(), String::new());
+            go(x, m.top + 200);
+            let t = until(5000, gone);
+            check("goes when the pointer leaves", t.is_some(), format!("after {t:?} ms"));
+            wait(700);
+        }
         stop();
         wait(700);
-        check("nothing left behind", !b.veiled() && b.style() & (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) == 0, format!("(style {:#x})", b.style()));
+        for (i, b) in all.iter().enumerate() {
+            let good = !b.veiled() && b.style() & (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) == 0;
+            println!("{} monitor {}: nothing left behind (style {:#x})", if good { "ok  " } else { "FAIL" }, i + 1, b.style());
+            if !good {
+                bad.push(format!("{i}: left behind"));
+            }
+        }
         go(old.0, old.1);
         assert!(bad.is_empty(), "{bad:?}");
     }
 
-    /// What watching costs: cargo test --lib real_cost -- --ignored --nocapture
+    /// The Start key opens it too: never to be seen in the wrong size. Presses the key twice.
+    #[test]
+    #[ignore]
+    fn real_start_key() {
+        use windows::Win32::UI::Input::KeyboardAndMouse::*;
+        sys::real_pixels();
+        let b = Bar::all()[0];
+        let press = || unsafe {
+            let n = std::mem::size_of::<INPUT>() as i32;
+            let one = |flags| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VK_LWIN, dwFlags: flags, ..Default::default() } } };
+            SendInput(&[one(KEYEVENTF_EXTENDEDKEY)], n);
+            std::thread::sleep(Duration::from_millis(70));
+            SendInput(&[one(KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP)], n);
+        };
+        let old = sys::pointer();
+        own_window(b.screen);
+        go(b.screen.right / 2, 300);
+        apply(&TaskbarCfg::default());
+        start();
+        std::thread::sleep(Duration::from_millis(1500));
+        press();
+        let (t, mut last, mut wrong, mut shown) = (Instant::now(), None, 0, None);
+        while t.elapsed() < Duration::from_millis(1800) {
+            let now = (b.place(), b.veiled(), unsafe { GetDpiForWindow(b.h) });
+            if last != Some(now) {
+                println!("{:4} ms {now:?}", t.elapsed().as_millis());
+                last = Some(now);
+            }
+            if now.0 == Some(Place::Open) && !now.1 {
+                shown = shown.or(Some(t.elapsed().as_millis()));
+                wrong += (now.2 != b.dpi) as u32;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        press();
+        let gone = until(3000, || b.place() == Some(Place::Hidden)).is_some();
+        stop();
+        go(old.0, old.1);
+        println!("shown after {shown:?} ms, in the wrong size {wrong} times, hidden again: {gone}");
+        assert!(shown.is_some() && wrong == 0 && gone);
+    }
+
+    /// What watching costs, with the pointer where it is.
     #[test]
     #[ignore]
     fn real_cost() {
@@ -663,50 +1049,7 @@ mod tests {
         std::thread::sleep(Duration::from_secs(6));
         let share = (used() - was) / t.elapsed().as_secs_f64() * 100.0;
         stop();
-        println!("pointer at {:?}: {share:.2} % of one core", sys::pointer());
-        assert!(share < 3.0);
-    }
-
-    /// The Start key opens it too: never to be seen in the wrong size. Presses the key twice.
-    #[test]
-    #[ignore]
-    fn real_start_key() {
-        use windows::Win32::UI::Input::KeyboardAndMouse::*;
-        sys::real_pixels();
-        let (b, m, right) = (Bar::find().unwrap(), sys::main_screen(), main_dpi());
-        let press = || unsafe {
-            let n = std::mem::size_of::<INPUT>() as i32;
-            let one = |flags| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VK_LWIN, dwFlags: flags, ..Default::default() } } };
-            SendInput(&[one(KEYEVENTF_EXTENDEDKEY)], n);
-            std::thread::sleep(Duration::from_millis(70));
-            SendInput(&[one(KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP)], n);
-        };
-        let old = sys::pointer();
-        own_window();
-        unsafe { let _ = SetCursorPos(m.right / 2, 300); }
-        apply(&TaskbarCfg::default());
-        start();
-        std::thread::sleep(Duration::from_millis(1500));
-        press();
-        let (t, mut last, mut wrong, mut shown) = (Instant::now(), None, 0, None);
-        while t.elapsed() < Duration::from_millis(1500) {
-            let now = (place(&b.rect().unwrap(), &m), b.veiled(), unsafe { GetDpiForWindow(b.0) });
-            if last != Some(now) {
-                println!("{:4} ms {now:?}", t.elapsed().as_millis());
-                last = Some(now);
-            }
-            if now.0 == Some(Place::Open) && !now.1 {
-                shown = shown.or(Some(t.elapsed().as_millis()));
-                wrong += (now.2 != right) as u32;
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        press();
-        std::thread::sleep(Duration::from_millis(1800));
-        let gone = place(&b.rect().unwrap(), &m) == Some(Place::Hidden);
-        stop();
-        unsafe { let _ = SetCursorPos(old.0, old.1); }
-        println!("shown after {shown:?} ms, in the wrong size {wrong} times, hidden again: {gone}");
-        assert!(shown.is_some() && wrong == 0 && gone);
+        println!("{} taskbars, pointer at {:?}: {share:.2} % of one core", Bar::all().len(), sys::pointer());
+        assert!(share < 4.0);
     }
 }

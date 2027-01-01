@@ -119,7 +119,7 @@ pub struct Config {
     /// IVY Bright: the brightness of the monitors themselves
     pub screen: crate::bright::ScreenCfg,
     pub volume: crate::scroll::VolumeCfg,
-    /// Taskbar Fix: a hidden taskbar opens sooner and without a jump
+    /// Taskbar Fix: a hidden taskbar opens sooner, smoothly and without a jump
     pub taskbar: crate::taskbar::TaskbarCfg,
     /// IVY Touch: the phone in a window. Which phone it is stands elsewhere, see touch.rs
     pub touch: crate::touch::TouchCfg,

@@ -1534,6 +1534,7 @@ impl App {
                     sh.change(|c| c.taskbar = v);
                 }
             }
+            "taskbar_all" => taskbar::set_everywhere(m["v"].as_bool().unwrap_or(true)),
             "again" => sh.again.store(true, Relaxed),
             "test" => *sh.test_until.lock().unwrap() = Some(Instant::now() + Duration::from_secs(6)),
             "take_back" => self.strip.take_back(),
