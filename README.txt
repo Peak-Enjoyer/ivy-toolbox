@@ -21,7 +21,7 @@ with ten apps in it:
   IVY Bright      one brightness for all monitors, in place of a brightness
                   app such as Brightness Control
   Taskbar Fix     a taskbar that hides by itself opens sooner, glides up
-                  smoothly and makes no jump, on every monitor
+                  and fades out smoothly, and makes no jump, on every monitor
   IVY Volume      the mouse wheel at the bottom of any monitor turns the
                   volume, in place of Volume Scroller
   IVY Gear        your mouse (IVY Mouse): buttons, DPI, macros, profiles and
@@ -334,8 +334,10 @@ HOW TO USE IT
   pointer is 10 pixels from the bottom of a monitor, so you no longer slip
   onto the monitor below. The slider sets the distance, from 2 to 150.
   "On every monitor" is the switch of Windows that shows a taskbar on all
-  displays; the settings here count for all of them. "Smoothness" sets how
-  slowly the taskbar glides up; all the way left it is there at once.
+  displays; the settings here count for all of them. "Slide-in
+  smoothness" sets how slowly the taskbar glides up, "Fade-out smoothness"
+  how slowly it sinks and fades when you leave it. All the way left switches
+  each of them off.
   "Without the jump" is for a monitor below with another scaling: Windows
   then first shows the taskbar in the wrong size and moves all icons. With
   the switch on it is shown only when it is ready. It stays closed over

@@ -382,6 +382,13 @@ Lamp 1 is at the bottom right, lamp 71 at the bottom left. All 71 zones at 60 pi
   at alpha 0) moves up in a window that ends with the monitor. Then the real one comes in behind it in 90 ms and the
   picture goes in 80 ms, because the blur behind the icons is missing in the picture. Clicks are for the real taskbar
   from the start (alpha 1). `DwmFlush` keeps it in step with the monitor.
+- Fading (`State::Fading`, `sink`): 200 ms after the pointer left, before Windows begins to close anything (220 ms at the
+  earliest), a still picture takes the place of the taskbar, which is closed unseen underneath. Still, because Windows
+  trims a taskbar it closes, and a live picture with it. It is taken from the screen, so it is the same to the pixel.
+  Coming back turns it round, or opens the taskbar again when Windows is done closing it.
+- Windows keeps the blur of a taskbar until something about it changes, so after a picture stood behind it the alpha is
+  moved a little (`polish`). Without that the colors of the icons stay in the blur.
+- Once it was unseen a taskbar stays layered until it is hidden: making it layered while it can be seen lets it blink.
 - The jump: a hidden taskbar lies 2 pixels inside its monitor and 46 on the one below, so Windows counts it to that
   one and gives it its scaling (here 125 % instead of 100 %). Coming up it gets the right scaling back, and the icons
   slide to their new places for about 600 ms. That time does not depend on "Animations in the taskbar", and Explorer does
@@ -395,4 +402,4 @@ Lamp 1 is at the bottom right, lamp 71 at the bottom left. All 71 zones at 60 pi
   covers that. `Do::Open` brings it to the front and puts it back after.
 - Tests on the real taskbar take the pointer and cover the main monitor for some seconds:
   `cargo test --lib -- --ignored --nocapture --test-threads 1 taskbar::tests::real_`. Close IVY Toolbox first.
-  `GLIDE_MS=300` lets them glide, `OTHERS=1` leaves the main monitor out.
+  `GLIDE_MS=300` and `FADE_MS=300` let them glide and fade, `OTHERS=1` leaves the main monitor out.

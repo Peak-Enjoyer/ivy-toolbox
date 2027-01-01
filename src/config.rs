@@ -121,7 +121,7 @@ pub struct Config {
     pub volume: crate::scroll::VolumeCfg,
     /// what the lights listen to
     pub sound: crate::audio::SoundCfg,
-    /// Taskbar Fix: a hidden taskbar opens sooner, smoothly and without a jump
+    /// Taskbar Fix: a hidden taskbar opens sooner, comes and goes smoothly, without a jump
     pub taskbar: crate::taskbar::TaskbarCfg,
     /// IVY Touch: the phone in a window. Which phone it is stands elsewhere, see touch.rs
     pub touch: crate::touch::TouchCfg,

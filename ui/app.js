@@ -171,7 +171,7 @@ const APPS = {
   halo: { name: "IVY Halo", group: "Lights", icon: "halo", about: "The LED strip on the walls of your room", find: "room wall bluetooth", words: () => { if ((S.room || {}).link === "on" && !H().on) return [null, "Off"]; const w = haloWords(), left = (S.room || {}).left; return [w[0], w[1] + (left != null ? ` · off in ${left} min` : "")]; }, on: () => H().on, turn: v => { H().on = v; saveHalo(); }, level: () => H().look.bright, dim: v => { ownLook(l => l.bright = v); markLooks(); } },
   frost: { name: "IVY Frost", group: "Screens", icon: "frost", about: "Loops, pictures and live numbers on your water cooler", find: "cooler pump water picture video gif", words: () => coolWords(), on: () => F().on, turn: v => { F().on = v; frostSave(); }, level: () => F().brightness, dim: v => { F().brightness = v; frostSave(); }, least: 5 },
   screen: { name: "IVY Bright", group: "Screens", icon: "screen", about: "One brightness for all your monitors", find: "monitor brightness dim dark", words: () => [true, (S.screens || []).length + ((S.screens || []).length === 1 ? " monitor" : " monitors")] },
-  taskbar: { name: "Taskbar Fix", group: "Screens", icon: "taskbar", about: "A hidden taskbar opens sooner, smoothly and without a jump, on every monitor", find: "task bar auto hide start menu pixels edge bottom distance smooth animation glide slide all monitors displays", words: () => !S.cfg.taskbar.on ? [null, "Off"] : !(S.taskbar || {}).hides ? [null, "Windows does not hide the taskbar"] : [true, `Opens ${S.cfg.taskbar.reach} pixels from the bottom`], on: () => S.cfg.taskbar.on, turn: v => { S.cfg.taskbar.on = v; send("taskbar", { v: S.cfg.taskbar }); } },
+  taskbar: { name: "Taskbar Fix", group: "Screens", icon: "taskbar", about: "A hidden taskbar opens sooner, smoothly and without a jump, on every monitor", find: "task bar auto hide start menu pixels edge bottom distance smooth animation glide slide fade out all monitors displays", words: () => !S.cfg.taskbar.on ? [null, "Off"] : !(S.taskbar || {}).hides ? [null, "Windows does not hide the taskbar"] : [true, `Opens ${S.cfg.taskbar.reach} pixels from the bottom`], on: () => S.cfg.taskbar.on, turn: v => { S.cfg.taskbar.on = v; send("taskbar", { v: S.cfg.taskbar }); } },
   volume: { name: "IVY Volume", group: "Sound and devices", icon: "volume", about: "Scroll at the bottom of any monitor for the volume", find: "sound louder mute scroll", words: () => S.cfg.volume.on ? [true, "Scrolling is on"] : [null, "Off"], on: () => S.cfg.volume.on, turn: v => { S.cfg.volume.on = v; send("volume", { v: S.cfg.volume }); } },
   mouse: { name: "IVY Mouse", group: "Sound and devices", icon: "mouse", about: "Your mouse: buttons, DPI, macros and light", find: "gear dpi macro button polling", words: () => mouseWords() },
   keyboard: { name: "IVY Keyboard", group: "Sound and devices", icon: "keyboard", about: "Your keyboard: light for every key, other keys, layers and game mode", find: "gear remap layer macro rgb key game mode wasd", words: () => keyboardWords(), on: () => K().on && KL().on, turn: v => { if (v) K().on = true; KL().on = v; saveKeys(); },
@@ -324,17 +324,18 @@ function drawTaskbar() {
   // While the slider is being dragged, the page is not rebuilt under the pointer.
   if (document.activeElement && document.activeElement.matches("#ptaskbar input[type=range]")) return;
   const far = slider("Distance from the bottom", t.least || 2, t.most || 150, c.reach, v => v + " pixels", v => { c.reach = v; save(); });
-  const soft = slider("Smoothness", 0, t.glide || 800, c.glide, v => v ? (v / 1000).toFixed(2) + " seconds" : "Off", v => { c.glide = v; save(); });
-  soft.querySelector("input").step = 10;
-  for (const s of [far, soft]) s.querySelector("input").addEventListener("change", e => e.target.blur());
+  const smooth = (label, key) => { const s = slider(label, 0, t.glide || 800, c[key], v => v ? (v / 1000).toFixed(2) + " seconds" : "Off", v => { c[key] = v; save(); }); s.querySelector("input").step = 10; return s; };
+  const soft = smooth("Slide-in smoothness", "glide"), out = smooth("Fade-out smoothness", "fade");
+  for (const s of [far, soft, out]) s.querySelector("input").addEventListener("change", e => e.target.blur());
   $("#ptaskbar").replaceChildren(el("div", { className: "tool" },
     t.hides ? "" : el("section", { className: "box" }, el("p", { className: "hint", style: "margin-top:0" }, 'Windows is not set to hide the taskbar, so there is nothing to do here. Right-click the taskbar, open Taskbar settings, then Taskbar behaviors, and switch on "Automatically hide the taskbar".')),
     el("section", { className: "box" }, el("h2", {}, "When it opens"), far,
       el("p", { className: "hint" }, "The taskbar opens when the pointer comes this close to the bottom of a monitor. Higher opens it sooner. Every change counts at once, so you can try it while you set it.")),
     (t.monitors || 1) > 1 ? el("section", { className: "box" }, el("h2", {}, "Where"),
       flip("On every monitor", t.all, v => { t.all = v; send("taskbar_all", { v }); }, "This is the switch “Show my taskbar on all displays” of Windows. Every setting on this page counts for all of them.")) : "",
-    el("section", { className: "box" }, el("h2", {}, "How it opens"), soft,
-      el("p", { className: "hint" }, "The taskbar glides up. Further right is slower and softer, all the way left it is there at once."),
+    el("section", { className: "box" }, el("h2", {}, "How it comes and goes"), soft,
+      el("p", { className: "hint" }, "The taskbar glides up. Further right is slower and softer, all the way left it is there at once."), out,
+      el("p", { className: "hint" }, "When the pointer leaves, the taskbar sinks and fades. All the way left Windows closes it its own way."),
       flip("Without the jump", c.steady, v => { c.steady = v; save(); }, "When the monitor below has another scaling, Windows first shows the taskbar in the wrong size. This shows it only once it is right."),
       el("p", { className: "hint" }, "It stays closed over full-screen games and videos."))));
 }

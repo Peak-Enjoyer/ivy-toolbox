@@ -7,8 +7,8 @@
 //! draws it anew in the right size once it is up, in plain sight. Here it opens unseen, already
 //! while the pointer comes near, and is shown when Windows is done with it.
 //!
-//! It can also glide up: a live picture of the unseen taskbar moves, and the real one takes
-//! its place at the end.
+//! It can also glide up, and sink and fade when it goes: a picture of the unseen taskbar moves,
+//! and the real one takes its place, or has left it, while they cannot be told apart.
 //!
 //! One thread looks where the pointer is. `step` decides for each taskbar, `Bar` does.
 use crate::sys;
@@ -28,7 +28,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Smallest and biggest distance from the bottom, in pixels
 pub const REACH: (u32, u32) = (2, 150);
-/// Longest way up, in milliseconds
+/// Longest way up or down, in milliseconds
 pub const GLIDE: u32 = 800;
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -41,16 +41,19 @@ pub struct TaskbarCfg {
     pub steady: bool,
     /// So many milliseconds it glides up. 0: it is there at once.
     pub glide: u32,
+    /// So many milliseconds it sinks and fades. 0: Windows closes it its own way.
+    pub fade: u32,
 }
 impl Default for TaskbarCfg {
     fn default() -> Self {
-        TaskbarCfg { on: true, reach: 10, steady: true, glide: 250 }
+        TaskbarCfg { on: true, reach: 10, steady: true, glide: 250, fade: 250 }
     }
 }
 impl TaskbarCfg {
     pub fn tidy(&mut self) {
         self.reach = self.reach.clamp(REACH.0, REACH.1);
         self.glide = self.glide.min(GLIDE);
+        self.fade = self.fade.min(GLIDE);
     }
 }
 
@@ -58,12 +61,14 @@ static ON: AtomicBool = AtomicBool::new(false);
 static STEADY: AtomicBool = AtomicBool::new(true);
 static REACHES: AtomicU32 = AtomicU32::new(10);
 static GLIDES: AtomicU32 = AtomicU32::new(0);
+static FADES: AtomicU32 = AtomicU32::new(0);
 static QUIT: AtomicBool = AtomicBool::new(false);
 
 pub fn apply(c: &TaskbarCfg) {
     REACHES.store(c.reach.clamp(REACH.0, REACH.1), Relaxed);
     STEADY.store(c.steady, Relaxed);
     GLIDES.store(c.glide.min(GLIDE), Relaxed);
+    FADES.store(c.fade.min(GLIDE), Relaxed);
     ON.store(c.on, Relaxed);
 }
 
@@ -87,6 +92,8 @@ const LINGER: u64 = 400;
 /// Left alone after use. Short, because Windows waits half a second of its own after being
 /// told, as it does on the other monitors
 const FORGOTTEN: u64 = 60;
+/// The same when it fades: before Windows begins to close it, which is 220 ms at the earliest
+const HOLD: u64 = 200;
 /// Windows needs up to so long to do what it is told
 const SLOW: u64 = 200;
 /// It does not always listen right after it closed: ask so often, then give up
@@ -124,6 +131,8 @@ struct Seen {
     jumpy: bool,
     /// it glides up, so it has to be unseen first
     glides: bool,
+    /// how long it fades, all in all; 0: not at all
+    fades: u64,
     /// Windows holds it open unasked, so it can get ready before it is needed
     early: bool,
 }
@@ -139,8 +148,11 @@ enum State {
     /// told to close, or closing by itself, and still to be seen. `back`: the pointer came
     /// back meanwhile. `down`: since when it is gone.
     Leaving { since: u64, back: bool, down: Option<u64> },
-    /// on its way down, not to be seen
-    Closing { since: u64 },
+    /// sinking and fading, and still open underneath
+    Fading { since: u64 },
+    /// on its way down, not to be seen. `kept`: it was seen just now, so coming back to its
+    /// place is enough. `back`, `down`: as above.
+    Closing { since: u64, kept: bool, back: bool, down: Option<u64> },
     Sulk { since: u64 },
 }
 
@@ -150,6 +162,8 @@ enum Do {
     Unveil,
     /// let it be seen, gliding if that is wanted
     Show,
+    /// let it sink and fade
+    Hide,
     Open,
     Close,
 }
@@ -158,7 +172,8 @@ enum Do {
 fn step(s: State, v: &Seen, armed: bool) -> (State, &'static [Do]) {
     use Do::*;
     let ready = |wish, forced| State::Ready { since: v.now, wish, forced, near: v.now, settle: if v.jumpy { SETTLE } else { 0 }, tries: 0 };
-    let veil = v.jumpy || v.glides;
+    let veil = v.jumpy || v.glides || v.fades > 0;
+    let closing = |kept, back| State::Closing { since: v.now, kept, back, down: None };
     let early = v.jumpy && v.early;
     let leaving = State::Leaving { since: v.now, back: false, down: None };
     let shown = |used| State::Shown { since: v.now, used, needed: v.now, tries: 0 };
@@ -188,7 +203,7 @@ fn step(s: State, v: &Seen, armed: bool) -> (State, &'static [Do]) {
             }
         }
         // The Start menu needs a moment to come to the front after its key.
-        State::Ready { forced: false, near, .. } if v.barred && !v.key && v.now - near >= WISH => (State::Closing { since: v.now }, &[Close]),
+        State::Ready { forced: false, near, .. } if v.barred && !v.key && v.now - near >= WISH => (closing(false, false), &[Close]),
         State::Ready { since, wish, forced, near, settle, tries } => {
             let fresh = wish.is_some_and(|w| v.now - w < WISH);
             let wish = if v.shell || !v.barred && (v.reached && armed || fresh && v.on_bar) { Some(v.now) } else { wish };
@@ -197,7 +212,7 @@ fn step(s: State, v: &Seen, armed: bool) -> (State, &'static [Do]) {
             if wanted && v.place == Place::Open && v.now - since >= settle {
                 (shown(false), &[Show])
             } else if v.now - near >= PATIENCE {
-                (State::Closing { since: v.now }, &[Close])
+                (closing(false, false), &[Close])
             } else {
                 (State::Ready { since, wish, forced, near, settle, tries }, &[])
             }
@@ -205,11 +220,16 @@ fn step(s: State, v: &Seen, armed: bool) -> (State, &'static [Do]) {
 
         // Asked and nothing came, with the pointer still on its place.
         State::Shown { since, used, needed, tries } if v.place == Place::Hidden && v.now - since > SLOW && v.now - since < 2 * SLOW && v.on_bar && !v.barred && tries < TRIES => (State::Shown { since: v.now, used, needed, tries: tries + 1 }, &[Open]),
+        // Windows begins to close it: that can be done more nicely.
+        State::Shown { .. } if v.place == Place::Moving && v.fades > 0 => (State::Fading { since: v.now }, &[Hide]),
         State::Shown { since, .. } if v.place != Place::Open && v.now - since > SLOW => (leaving, &[]),
         State::Shown { since, used, needed, tries } => {
             let used = used || v.on_bar;
             let needed = if v.on_bar || v.reached || v.shell || v.held || v.place != Place::Open { v.now } else { needed };
-            if v.now - needed >= if used { FORGOTTEN } else { LINGER } {
+            let wait = if !used { LINGER } else if v.fades > 0 { HOLD } else { FORGOTTEN };
+            if v.now - needed >= wait && v.fades > 0 {
+                (State::Fading { since: v.now }, &[Hide])
+            } else if v.now - needed >= wait {
                 (leaving, &[Close])
             } else {
                 (State::Shown { since, used, needed, tries }, &[])
@@ -228,10 +248,25 @@ fn step(s: State, v: &Seen, armed: bool) -> (State, &'static [Do]) {
         State::Leaving { .. } if veil => (ready(Some(v.now), false), &[Veil, Open]),
         State::Leaving { .. } => (shown(true), &[Open]),
 
+        // The pointer is back, or the Start menu opens: up again from where it is.
+        State::Fading { .. } if !v.barred && (v.on_bar || v.shell) && v.place == Place::Open => (shown(true), &[Show]),
+        State::Fading { .. } if !v.barred && v.on_bar => (closing(true, true), &[]),
+        State::Fading { since } if v.now - since >= v.fades => (closing(true, false), &[Close]),
+        State::Fading { .. } => (s, &[]),
+
+        State::Closing { kept: true, .. } if v.place == Place::Open && v.on_bar && !v.barred => (shown(true), &[Show]),
+        State::Closing { since, kept: true, down, .. } if v.on_bar && !v.barred && v.place == Place::Moving => (State::Closing { since, kept: true, back: true, down }, &[]),
+        State::Closing { since, kept, back: true, down } if v.place == Place::Hidden && v.on_bar && !v.barred => {
+            if v.now - down.unwrap_or(v.now) < DEAF {
+                (State::Closing { since, kept, back: true, down: down.or(Some(v.now)) }, &[])
+            } else {
+                (ready(Some(v.now), false), &[Open])
+            }
+        }
         // Below the edge nobody sees it, so the veil can go.
-        State::Closing { since } if v.place == Place::Hidden && v.now - since > 50 => (State::Rest, &[Unveil]),
+        State::Closing { since, .. } if v.place == Place::Hidden && v.now - since > 50 => (State::Rest, &[Unveil]),
         State::Closing { .. } if !v.barred && (v.shell || v.reached && armed) => (ready(Some(v.now), false), &[Open]),
-        State::Closing { since } if v.now - since > 2500 => (State::Rest, &[Unveil]),
+        State::Closing { since, .. } if v.now - since > 2500 => (State::Rest, &[Unveil]),
         State::Closing { .. } => (s, &[]),
 
         State::Sulk { since } if v.now - since > SULK => (State::Rest, &[]),
@@ -380,6 +415,14 @@ impl Bar {
         self.set_style(self.style() & !(WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0));
     }
 
+    /// It is all there. It stays layered, because making it so again would let it blink.
+    fn reveal(&self) {
+        if self.style() & WS_EX_LAYERED.0 != 0 {
+            self.alpha(255);
+        }
+        self.set_style(self.style() & !WS_EX_TRANSPARENT.0);
+    }
+
     fn open(&self) {
         self.tell(1);
         if !self.main() {
@@ -413,68 +456,163 @@ fn ease(x: f32) -> f32 {
     1.0 - (1.0 - x.clamp(0.0, 1.0)).powi(3)
 }
 
+/// Slow, quick, slow.
+fn swing(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
 /// The real taskbar comes in behind its picture, then the picture goes. The icons are the same
 /// in both, only the blur behind them is missing in the picture.
 const BLEND: (f32, f32) = (90.0, 80.0);
+/// How far up the picture is, and how much of it and of the real taskbar can be seen, all 0 to 1
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Look {
+    up: f32,
+    picture: f32,
+    real: f32,
+}
+const GONE: Look = Look { up: 0.0, picture: 0.0, real: 0.0 };
+/// A picture that stands in for the real one
+const THERE: Look = Look { up: 1.0, picture: 1.0, real: 0.0 };
 
-/// At this time of a glide: how far up the picture is, how much of it and of the real
-/// taskbar (1 to 255) can be seen. None: it is over.
-fn glide(ms: f32, long: f32) -> Option<(f32, u8, u8)> {
-    let part = |from: f32, len: f32| ((ms - from) / len).clamp(0.0, 1.0);
-    let up = ease(part(0.0, long));
-    let (real, gone) = (part(long, BLEND.0), part(long + BLEND.0, BLEND.1));
-    (gone < 1.0).then(|| (up, (255.0 * (up * 1.6).min(1.0) * (1.0 - gone)) as u8, (255.0 * real).max(1.0) as u8))
+/// The share of a stretch of time that is over
+fn part(ms: f32, from: f32, len: f32) -> f32 {
+    ((ms - from) / len.max(0.001)).clamp(0.0, 1.0)
 }
 
-/// A live picture of a taskbar that glides up while the taskbar itself is unseen.
+/// On the way up, from where it was. `live`: a live picture has no blur and needs the blending,
+/// a still one is the same as the real taskbar. None: the real one can stand alone.
+fn rise(ms: f32, long: f32, from: Look, live: bool) -> Option<Look> {
+    let way = long * (1.0 - from.up);
+    let e = ease(part(ms, 0.0, way));
+    let (real, gone) = (part(ms, way, BLEND.0), part(ms, way + BLEND.0, BLEND.1));
+    let mix = |a: f32, x: f32| a + (1.0 - a) * x;
+    (gone < 1.0 && (live || ms < way)).then(|| Look { up: mix(from.up, e), picture: mix(from.picture, (e * 1.6).min(1.0)) * (1.0 - gone), real: mix(from.real, real) })
+}
+
+/// On the way down, from where it was. None: it is gone.
+fn sink(ms: f32, long: f32, from: Look) -> Option<Look> {
+    let x = part(ms, 0.0, long * from.up);
+    let e = swing(x);
+    (x < 1.0).then(|| Look { up: from.up * (1.0 - e), picture: from.picture * (1.0 - e), real: 0.0 })
+}
+
+/// What is shown while the taskbar itself is unseen
+enum Kind {
+    /// A live picture, by the window manager. Good for the way up, when the taskbar is open but
+    /// was never to be seen. Windows trims a taskbar that it closes, and this with it.
+    Live(isize),
+    /// A still one, taken from the screen with blur and all. Good for the way down.
+    Still(HDC, HBITMAP),
+}
+
+/// A picture of a taskbar that moves while the taskbar itself is unseen.
 struct Picture {
     win: HWND,
-    thumb: isize,
+    kind: Kind,
+    /// left and top of the open taskbar
+    at: (i32, i32),
     size: (i32, i32),
     begin: Instant,
     long: f32,
+    down: bool,
+    from: Look,
+    look: Look,
 }
 
 unsafe extern "system" fn picture_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     DefWindowProcW(h, m, w, l)
 }
 
+/// What is on the screen here
+unsafe fn photo(at: (i32, i32), size: (i32, i32)) -> Option<(HDC, HBITMAP)> {
+    let screen = GetDC(None);
+    let dc = CreateCompatibleDC(Some(screen));
+    let map = CreateCompatibleBitmap(screen, size.0, size.1);
+    SelectObject(dc, map.into());
+    let good = BitBlt(dc, 0, 0, size.0, size.1, Some(screen), at.0, at.1, SRCCOPY).is_ok();
+    ReleaseDC(None, screen);
+    if !good {
+        let _ = DeleteDC(dc);
+        let _ = DeleteObject(map.into());
+    }
+    good.then_some((dc, map))
+}
+
 impl Picture {
-    fn start(bar: &Bar, long: f32) -> Option<Picture> {
+    /// `live`: the kind for the way up, unseen at first. Otherwise it takes the place of a
+    /// taskbar that can be seen. It does not move before `head`.
+    fn new(bar: &Bar, live: bool) -> Option<Picture> {
         const CLASS: windows::core::PCWSTR = w!("IvyTaskbarPicture");
         let r = rect_of(bar.h)?;
         let size = (r.right - r.left, r.bottom - r.top);
+        // Where it is when open, whatever Windows does with it just now.
+        let at = (r.left, bar.screen.bottom - size.1);
+        let look = if live { GONE } else { THERE };
         unsafe {
             let inst = GetModuleHandleW(None).ok()?;
             // Registering it again does nothing.
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(picture_proc), hInstance: inst.into(), lpszClassName: CLASS, ..Default::default() });
-            let look = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP;
-            let win = CreateWindowExW(look, CLASS, w!(""), WS_POPUP, r.left, r.top, size.0, size.1, None, None, Some(inst.into()), None).ok()?;
-            let _ = SetLayeredWindowAttributes(win, COLORREF(0), 255, LWA_ALPHA);
-            let Ok(thumb) = DwmRegisterThumbnail(win, bar.h) else {
-                let _ = DestroyWindow(win);
-                return None;
+            // The photo first, before there is anything of ours to be seen on it.
+            let still = if live { None } else { Some(photo(at, size)?) };
+            let style = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED | if live { WS_EX_NOREDIRECTIONBITMAP } else { WINDOW_EX_STYLE(0) };
+            let win = CreateWindowExW(style, CLASS, w!(""), WS_POPUP, at.0, at.1, size.0, size.1, None, None, Some(inst.into()), None).ok();
+            let kind = match (still, win) {
+                (Some((dc, map)), _) => Kind::Still(dc, map),
+                (None, Some(win)) => {
+                    let _ = SetLayeredWindowAttributes(win, COLORREF(0), 255, LWA_ALPHA);
+                    match DwmRegisterThumbnail(win, bar.h) {
+                        Ok(thumb) => Kind::Live(thumb),
+                        Err(_) => {
+                            let _ = DestroyWindow(win);
+                            return None;
+                        }
+                    }
+                }
+                (None, None) => return None,
             };
-            let p = Picture { win, thumb, size, begin: Instant::now(), long };
-            p.draw(0.0, 0);
-            let _ = SetWindowPos(win, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            let p = Picture { win: win.unwrap_or_default(), kind, at, size, begin: Instant::now(), long: 0.0, down: !live, from: look, look };
+            if p.win.is_invalid() {
+                return None;
+            }
+            p.draw();
+            let _ = SetWindowPos(p.win, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
             Some(p)
         }
     }
 
-    /// The window ends where the monitor ends, so nothing shows on the one below.
-    fn draw(&self, up: f32, opacity: u8) {
+    /// It ends where the monitor ends, so nothing shows on the one below.
+    fn draw(&self) {
         let (w, h) = self.size;
-        let y = ((1.0 - up) * h as f32).round() as i32;
-        let p = DWM_THUMBNAIL_PROPERTIES { dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY, rcDestination: RECT { left: 0, top: y, right: w, bottom: y + h }, opacity, fVisible: true.into(), fSourceClientAreaOnly: false.into(), ..Default::default() };
-        let _ = unsafe { DwmUpdateThumbnailProperties(self.thumb, &p) };
+        let (y, opacity) = (((1.0 - self.look.up) * h as f32).round() as i32, (255.0 * self.look.picture) as u8);
+        match self.kind {
+            Kind::Live(thumb) => {
+                let p = DWM_THUMBNAIL_PROPERTIES { dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY, rcDestination: RECT { left: 0, top: y, right: w, bottom: y + h }, opacity, fVisible: true.into(), fSourceClientAreaOnly: false.into(), ..Default::default() };
+                let _ = unsafe { DwmUpdateThumbnailProperties(thumb, &p) };
+            }
+            Kind::Still(dc, _) => {
+                let (to, size) = (POINT { x: self.at.0, y: self.at.1 + y }, SIZE { cx: w, cy: (h - y).max(1) });
+                let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, SourceConstantAlpha: opacity, ..Default::default() };
+                let _ = unsafe { UpdateLayeredWindow(self.win, None, Some(&to), Some(&size), Some(dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA) };
+            }
+        }
     }
 
-    /// One more picture. False: the real taskbar stands alone now.
-    fn go(&self, bar: &Bar) -> bool {
-        let Some((up, picture, real)) = glide(self.begin.elapsed().as_secs_f32() * 1000.0, self.long) else { return false };
-        self.draw(up, picture);
-        bar.alpha(real);
+    /// Turns round at any moment, from where it is.
+    fn head(&mut self, down: bool, long: f32) {
+        (self.down, self.long, self.from, self.begin) = (down, long, self.look, Instant::now());
+    }
+
+    /// One more picture. False: it is at the end of its way.
+    fn go(&mut self, bar: &Bar) -> bool {
+        let ms = self.begin.elapsed().as_secs_f32() * 1000.0;
+        let Some(look) = (if self.down { sink(ms, self.long, self.from) } else { rise(ms, self.long, self.from, matches!(self.kind, Kind::Live(_))) }) else { return false };
+        self.look = look;
+        self.draw();
+        // Going up it takes clicks from the start, and for that it must not be wholly unseen.
+        let real = (255.0 * look.real) as u8;
+        bar.alpha(if self.down { real } else { real.max(1) });
         true
     }
 }
@@ -482,7 +620,15 @@ impl Picture {
 impl Drop for Picture {
     fn drop(&mut self) {
         unsafe {
-            let _ = DwmUnregisterThumbnail(self.thumb);
+            match self.kind {
+                Kind::Live(thumb) => {
+                    let _ = DwmUnregisterThumbnail(thumb);
+                }
+                Kind::Still(dc, map) => {
+                    let _ = DeleteDC(dc);
+                    let _ = DeleteObject(map.into());
+                }
+            }
             let _ = DestroyWindow(self.win);
         }
     }
@@ -587,12 +733,18 @@ struct Watch {
     /// Windows keeps the taskbar behind the other windows while something is full screen on its
     /// monitor, even when that is covered by now. Brought to the front here, it goes back later.
     raised: bool,
+    /// it was made layered here
+    dressed: bool,
+    /// Windows keeps the blur of a taskbar until something about it changes, and with it the
+    /// colors of a picture that stood behind it and is gone. So its alpha changes a little,
+    /// so many more times.
+    polish: u8,
     picture: Option<Picture>,
 }
 
 impl Watch {
     fn new(bar: Bar) -> Watch {
-        Watch { bar, state: State::Rest, armed: true, before: None, sunk: false, was_on_bar: false, raised: false, picture: None }
+        Watch { bar, state: State::Rest, armed: true, before: None, sunk: false, was_on_bar: false, raised: false, dressed: false, polish: 0, picture: None }
     }
 
     /// Looks once and does what is to do. Returns whether it should look again soon.
@@ -625,11 +777,15 @@ impl Watch {
             barred: !calm && (sys::full_screen_on(&m) || inside && covers(p, &m)),
             jumpy: STEADY.load(Relaxed) && (other || rising && self.sunk),
             glides: GLIDES.load(Relaxed) > 0,
+            fades: FADES.load(Relaxed) as u64,
             early: bar.main(),
         };
         self.before = Some(at);
         if self.state == State::Rest && at == Place::Hidden && std::mem::take(&mut self.raised) {
             bar.layer(HWND_NOTOPMOST);
+        }
+        if self.state == State::Rest && at == Place::Hidden && std::mem::take(&mut self.dressed) {
+            bar.unveil();
         }
         // Opened from far up it may have closed again before the pointer got there.
         if !v.reached || on_bar && !self.was_on_bar {
@@ -644,11 +800,32 @@ impl Watch {
             self.armed = false;
         }
         self.state = next;
-        if let Some(pic) = &self.picture {
-            // Windows closes it already: no more show.
-            if at != Place::Open || !pic.go(&bar) {
-                bar.unveil();
+        if self.polish > 0 && self.picture.is_none() {
+            self.polish -= 1;
+            if !matches!(self.state, State::Shown { .. }) {
+                self.polish = 0;
+            } else {
+                bar.alpha(if self.polish % 2 == 1 { 254 } else { 255 });
+            }
+        }
+        if let Some(pic) = &mut self.picture {
+            let moving = pic.go(&bar);
+            if pic.down && !moving {
+                // Unseen until Windows has put it away.
+                bar.alpha(0);
                 self.picture = None;
+            } else if !pic.down && (!moving || at != Place::Open) {
+                // Or Windows closes it already: no more show. The picture is made unseen and the
+                // taskbar seen in the same moment; only after that the picture goes.
+                pic.look.picture = 0.0;
+                pic.draw();
+                bar.reveal();
+                unsafe {
+                    let _ = DwmFlush();
+                }
+                bar.alpha(254);
+                self.picture = None;
+                self.polish = 5;
             }
         }
         near || self.state != State::Rest
@@ -659,21 +836,42 @@ impl Watch {
         match d {
             Do::Veil => {
                 self.picture = None;
+                self.dressed = true;
                 bar.veil();
             }
             Do::Unveil => {
                 bar.unveil();
+                self.dressed = false;
                 self.picture = None;
             }
             Do::Show => {
                 let long = GLIDES.load(Relaxed);
-                self.picture = if long > 0 { Picture::start(&bar, long as f32) } else { None };
-                if self.picture.is_some() {
-                    // As good as unseen, but clicks are for the taskbar from now on.
-                    bar.alpha(1);
-                    bar.set_style(bar.style() & !WS_EX_TRANSPARENT.0);
-                } else {
-                    bar.unveil();
+                if long > 0 && self.picture.is_none() {
+                    self.picture = Picture::new(&bar, true);
+                }
+                match &mut self.picture {
+                    Some(p) if long > 0 => {
+                        p.head(false, long as f32);
+                        // As good as unseen, but clicks are for the taskbar from now on.
+                        bar.alpha(((255.0 * p.look.real) as u8).max(1));
+                        bar.set_style(bar.style() & !WS_EX_TRANSPARENT.0);
+                    }
+                    _ => {
+                        bar.reveal();
+                        self.picture = None;
+                    }
+                }
+            }
+            Do::Hide => {
+                // Still on its way up it turns round. Otherwise a still picture takes its place.
+                if !self.picture.as_ref().is_some_and(|p| p.look.up < 1.0) {
+                    self.picture = Picture::new(&bar, false);
+                }
+                // In the same moment, so there is never none or both of them.
+                self.dressed = true;
+                bar.veil();
+                if let Some(p) = &mut self.picture {
+                    p.head(true, FADES.load(Relaxed) as f32);
                 }
             }
             Do::Open => {
@@ -690,6 +888,9 @@ impl Watch {
     fn free(&mut self) {
         self.picture = None;
         self.bar.free();
+        if std::mem::take(&mut self.dressed) {
+            self.bar.unveil();
+        }
         self.state = State::Rest;
         self.before = None;
     }
@@ -773,7 +974,7 @@ mod tests {
     use super::*;
     const SCREEN: RECT = RECT { left: 0, top: 0, right: 3440, bottom: 1440 };
     fn seen(now: u64, place: Place) -> Seen {
-        Seen { now, place, rising: false, near: false, key: false, reached: false, on_bar: false, shell: false, held: false, barred: false, jumpy: true, glides: false, early: true }
+        Seen { now, place, rising: false, near: false, key: false, reached: false, on_bar: false, shell: false, held: false, barred: false, jumpy: true, glides: false, fades: 0, early: true }
     }
     fn bar(top: i32) -> RECT {
         RECT { left: 0, top, right: 3440, bottom: top + 48 }
@@ -943,20 +1144,76 @@ mod tests {
         assert!(c.on && c.steady && c.reach == REACH.1);
     }
 
+    /// No step bigger than a picture a millisecond later may have
+    fn smooth(a: Look, b: Look) -> bool {
+        (a.up - b.up).abs() < 0.03 && (a.picture - b.picture).abs() < 0.04 && (a.real - b.real).abs() < 0.03
+    }
+
     #[test]
     fn glides_up_and_hands_over() {
-        // Unseen at first, and the real one takes clicks from the start.
-        assert_eq!(glide(0.0, 250.0), Some((0.0, 0, 1)));
-        let (mut up, mut real) = (0.0, 0);
-        for ms in 0..420 {
-            let (u, picture, r) = glide(ms as f32, 250.0).unwrap();
-            assert!(u >= up && r >= real, "at {ms}");
+        let mut was = rise(0.0, 250.0, GONE, true).unwrap();
+        assert_eq!(was, GONE);
+        for ms in 1..420 {
+            let now = rise(ms as f32, 250.0, GONE, true).unwrap();
+            assert!(now.up >= was.up && now.real >= was.real && smooth(was, now), "at {ms}: {now:?}");
             // Never a hole: the picture goes only when the real one is all there.
-            assert!(ms < 200 || picture == 255 || r == 255, "at {ms}: {picture} {r}");
-            (up, real) = (u, r);
+            assert!(ms < 200 || now.picture == 1.0 || now.real == 1.0, "at {ms}: {now:?}");
+            was = now;
         }
-        assert_eq!((up, real), (1.0, 255));
-        assert_eq!(glide(421.0, 250.0), None);
+        assert_eq!((was.up, was.real), (1.0, 1.0));
+        assert_eq!(rise(421.0, 250.0, GONE, true), None);
+    }
+
+    #[test]
+    fn sinks_and_fades_without_a_step() {
+        let mut was = sink(0.0, 250.0, THERE).unwrap();
+        assert_eq!(was, THERE);
+        for ms in 1..250 {
+            let now = sink(ms as f32, 250.0, THERE).unwrap();
+            assert!(now.up <= was.up && now.real == 0.0 && smooth(was, now), "at {ms}: {now:?}");
+            was = now;
+        }
+        assert!(was.up < 0.01 && was.picture < 0.01);
+        assert_eq!(sink(250.0, 250.0, THERE), None);
+    }
+
+    #[test]
+    fn turns_round_at_any_moment() {
+        for at in [0, 30, 60, 100, 130, 200, 249] {
+            let half = sink(at as f32, 250.0, THERE).unwrap();
+            if at > 0 {
+                assert!(smooth(half, rise(0.0, 250.0, half, false).unwrap()), "up at {at}: {half:?}");
+            }
+            // All the way up again the still picture is as the real one: no blending.
+            assert_eq!(rise(250.0, 250.0, half, false), None);
+            let half = rise(at as f32, 250.0, GONE, true).unwrap();
+            assert!(smooth(half, sink(0.0, 250.0, half).unwrap()), "down at {at}: {half:?}");
+        }
+    }
+
+    #[test]
+    fn fades_and_comes_back() {
+        let v = |now, place| Seen { jumpy: false, fades: 250, ..seen(now, place) };
+        let used = State::Shown { since: 500, used: true, needed: 1000, tries: 0 };
+        assert!(step(used, &v(1000 + HOLD - 1, Place::Open), true).1.is_empty());
+        let (s, d) = step(used, &v(1000 + HOLD, Place::Open), true);
+        assert_eq!(d, [Do::Hide]);
+        // Back in time: up again from where it is.
+        let (again, d) = step(s, &Seen { on_bar: true, ..v(1300, Place::Open) }, true);
+        assert!(d == [Do::Show] && matches!(again, State::Shown { used: true, .. }));
+        // Not back: closed when nobody sees it any more, and the veil goes last.
+        let (s, d) = step(s, &v(1000 + HOLD + 250, Place::Open), true);
+        assert_eq!(d, [Do::Close]);
+        assert!(step(s, &v(1900, Place::Moving), true).1.is_empty());
+        assert_eq!(step(s, &v(2000, Place::Hidden), true), (State::Rest, &[Do::Unveil][..]));
+        // Back while Windows puts it away: as soon as it listens.
+        let back = |now, place| Seen { on_bar: true, ..v(now, place) };
+        let (s, _) = step(s, &back(1900, Place::Moving), true);
+        let (s, d) = step(s, &back(2000, Place::Hidden), true);
+        assert!(d.is_empty());
+        assert_eq!(step(s, &back(2000 + DEAF, Place::Hidden), true).1, [Do::Open]);
+        // Windows was quicker than we are.
+        assert_eq!(step(used, &v(1050, Place::Moving), true).1, [Do::Hide]);
     }
 
     #[test]
@@ -1025,6 +1282,10 @@ mod tests {
         None
     }
 
+    fn ms_of(name: &str) -> u32 {
+        std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(0)
+    }
+
     fn go(x: i32, y: i32) {
         unsafe {
             let _ = SetCursorPos(x, y);
@@ -1038,19 +1299,19 @@ mod tests {
     fn real_taskbars() {
         sys::real_pixels();
         assert!(hides(), "Windows is not set to hide the taskbar");
-        let long: u32 = std::env::var("GLIDE_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+        let (long, fade) = (ms_of("GLIDE_MS"), ms_of("FADE_MS"));
         let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
         let (old, all) = (sys::pointer(), Bar::all(&[]));
         let mut bad = vec![];
         let begin = Instant::now();
-        apply(&TaskbarCfg { glide: long, ..Default::default() });
+        apply(&TaskbarCfg { glide: long, fade, ..Default::default() });
         // OTHERS=1 leaves the main monitor out.
         let skip = std::env::var("OTHERS").is_ok() as usize;
         if skip == 0 {
             own_window(all[0].screen);
         }
         start();
-        println!("{} taskbars, glide {long} ms", all.len());
+        println!("{} taskbars, glide {long} ms, fade {fade} ms", all.len());
         for (i, b) in all.iter().enumerate().skip(skip) {
             let m = b.screen;
             let x = (m.left + m.right) / 2;
@@ -1107,8 +1368,8 @@ mod tests {
         sys::real_pixels();
         let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
         let (old, all) = (sys::pointer(), Bar::all(&[]));
-        let long: u32 = std::env::var("GLIDE_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
-        apply(&TaskbarCfg { glide: long, ..Default::default() });
+        let (long, fade) = (ms_of("GLIDE_MS"), ms_of("FADE_MS"));
+        apply(&TaskbarCfg { glide: long, fade, ..Default::default() });
         own_window(all[0].screen);
         start();
         let mut bad = 0;
@@ -1127,10 +1388,10 @@ mod tests {
                 let t = Instant::now();
                 let mut off = 0;
                 while t.elapsed() < Duration::from_millis(1100) {
-                    off += (b.place() != Some(Place::Open)) as u32;
+                    off += (b.place() != Some(Place::Open) || b.veiled()) as u32;
                     wait(2);
                 }
-                let left = b.place() != Some(Place::Open);
+                let left = b.place() != Some(Place::Open) || b.veiled();
                 let p = sys::pointer();
                 let moved = p != (x, m.bottom - 30);
                 println!("{} dpi at {}: away {away} ms, {}, not fully open for about {} ms{}", b.dpi, m.left, if left { "CLOSED" } else { "open" }, off * 2, if moved { format!(", but somebody moved the pointer to {p:?} by {} ms", t.elapsed().as_millis()) } else { String::new() });
