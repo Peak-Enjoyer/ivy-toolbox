@@ -137,23 +137,31 @@ let deco, heroDeco, fresh = 0;
 function applyTheme() {
   const t = THEME(UI.theme), p = applyColors(t, UI.day);
   UI.back = p.bg1; UI.bar = p.menu1; UI.ink = p.ink;
-  pcBackKey = ""; sizeDeco();
+  pcBackKey = ""; applyGlass(); sizeDeco();
 }
-const edgeOf = () => $("#menuback").offsetWidth;
+const edgeOf = () => $("#menuback").offsetWidth, decoEdge = () => glaze.on ? 0 : edgeOf();
 function sizeDeco() {
   const t = THEME(UI.theme), quiet = more().plain ? { ...t, motif: "none" } : t;
   deco ||= new Deco($("#deco"), {}); heroDeco ||= new Deco($("#herodeco"), { dense: 2.1, least: .16, size: 1.05, big: 1.25, frame: true });
-  deco.set(quiet, UI.day, edgeOf()); if (view === "home") { heroDeco.set(quiet, UI.day, 1e5); heroDeco.edge = 0; heroDeco.pageColors = heroDeco.menuColors; }
+  deco.set(quiet, UI.day, decoEdge()); if (view === "home") { heroDeco.set(quiet, UI.day, 1e5); heroDeco.edge = 0; heroDeco.pageColors = heroDeco.menuColors; }
   drawArt(); fresh = 1;
 }
 // The drawings move thirty times a second, however fast the monitor is, and only while you look at this window.
-const moving = () => !more().still && !more().plain && document.hasFocus() && !document.hidden && deco && deco.motif !== "none";
+const moving = () => !more().still && document.hasFocus() && !document.hidden && (glaze.on || !more().plain && deco && deco.motif !== "none");
 let decoAt = 0, decoTime = 20;
 function tick() {
   if (!moving() && !fresh) { tick.on = false; return; }
   const now = performance.now(); decoTime += moving() ? Math.min(.1, (now - decoAt) / 1000) : 0; decoAt = now; fresh = 0;
+  if (glaze.on) return tickGlass(now);
   deco.draw(decoTime); if (view === "home") heroDeco.draw(decoTime + 9);
   setTimeout(tick, Math.max(4, 33 - (performance.now() - now)));
+}
+// Water wants sixty pictures a second while you touch it, and half of that when left alone. The drawings keep to thirty.
+function tickGlass(now) {
+  const was = tick.at || now, ms = now - was; tick.at = now; tick.turn = !tick.turn; const quick = now - (lamp.at || 0) < 2600; if (lamp.new) lamp.at = now;
+  water.draw(Math.min(.08, ms / 1000)); catchLight(); if (!quick || tick.turn) { deco.draw(decoTime); if (view === "home") heroDeco.draw(decoTime + 9); }
+  const want = quick ? 15 : 31; if (ms < 400) pace(ms, want + 2); const next = () => performance.now() - now >= want - 3 ? tick() : requestAnimationFrame(next); requestAnimationFrame(next);
+
 }
 const wake = () => { if (!tick.on && deco) { tick.on = true; decoAt = performance.now(); tick(); } };
 addEventListener("focus", wake); document.addEventListener("visibilitychange", wake);
@@ -161,7 +169,7 @@ function setTheme(id, day = UI.day) {
   if (UI.theme === id && UI.day === day) return;
   const run = () => { UI.theme = id; UI.day = day; applyTheme(); if (S) again(); };
   // The whole window melts from one theme into the other.
-  if (document.startViewTransition && !more().still && !document.hidden) document.startViewTransition(run); else run();
+  if (document.startViewTransition && !more().still && !document.hidden) { const r = document.documentElement.style; r.setProperty("--vx", Math.max(0, lamp.x) + "px"); r.setProperty("--vy", Math.max(0, lamp.y) + "px"); document.startViewTransition(run); } else run();
   wake(); saveUi();
 }
 let toastT;
@@ -279,6 +287,7 @@ function go(v, back) {
   tab = v === "side" ? SIDE : lightTab; notice(null);
   drawHead(); PAGES[v](); drawDots(); sendSlot();
   if (v === "home") { sizeDeco(); wake(); } else drawArt();
+  rise();
 }
 // Everything on the open page once more, after a change.
 function again() { drawHead(); PAGES[view](); drawDots(); drawSaving(); }
@@ -286,7 +295,7 @@ const goBack = () => { const v = past.pop(); if (v) go(v, true); };
 let sizeT = 0;
 function resized() { if (sizeT) return; sizeT = requestAnimationFrame(() => { sizeT = 0; narrow(); drawFold(); drawAdjust(); if (!S) return; if (view === "home") drawHome(true); else if (view === "light") place(); else if (view === "side") drawDesk(); else if (view === "glow") { sizePc(); drawPc(); drawMonitor(); } else if (view === "themes") drawThemePictures(); }); }
 let decoT;
-addEventListener("resize", () => { resized(); clearTimeout(decoT); decoT = setTimeout(() => { sizeDeco(); wake(); }, 60); });
+addEventListener("resize", () => { resized(); clearTimeout(decoT); decoT = setTimeout(() => { if (glaze.on) applyGlass(); sizeDeco(); wake(); }, 60); });
 
 /* ---- search: every page, light, preset, picture, theme and setting */
 let foundAt = 0, foundList = [];
@@ -300,6 +309,7 @@ function everything() {
   add("Turn off screens", "Action", "screen", () => send("screen_off"), "monitors sleep");
   for (const m of S.modes) add(m.name, "Light mode", "light", () => { go("light"); tab = m.group; choose(m.id); drawTabs(); drawGrid(); drawSide(); }, m.group + " " + m.about);
   for (const e of S.library) add(e.name, "Cooler: " + e.group, "frost", () => { F().item = e.id; F().on = true; frostSave(); shelf = e.group; go("frost"); });
+  add(glaze.on ? "Liquid glass off" : "Liquid glass on", "Look", "themes", () => setGlass({ on: !glaze.on }), "transparent glassy transparency blur water effects animation");
   for (const t of THEMES) if (t.id) add(t.name, "Theme", "themes", () => setTheme(t.id), t.about + " pony color");
   add(UI.day ? "Night colors" : "Day colors", "Theme", UI.day ? "moon" : "sun", () => setTheme(UI.theme, !UI.day), "dark light mode day night");
   add("Everything bigger", "Size", "plus", () => zoomBy(1), "zoom in"); add("Everything smaller", "Size", "minus", () => zoomBy(-1), "zoom out"); add("Usual size", "Size", "search", () => setZoom(1), "zoom reset 100%");
@@ -1601,7 +1611,7 @@ function drawThemes() {
   const card = t => { const half = (day, name) => { const b = el("button", { className: "half", "aria-label": t.name + ", " + name, "aria-pressed": UI.theme === t.id && !!UI.day === day, onclick: () => setTheme(t.id, day) }), s = el("span"); s.append(icon(day ? "sun" : "moon"), name); s.firstChild.style.width = "14px"; b.append(s); return b; };
     return el("article", { className: "theme" + (UI.theme === t.id ? " on" : "") }, el("canvas", { "data-theme": t.id }), half(true, "Day"), half(false, "Night"), face(t), el("div", { className: "words" }, el("b", {}, t.name), el("small", {}, t.about))); };
   const kids = [...(choosing ? [chooser()] : []), el("div", { className: "boxes" },
-    el("div", { className: "stack" }, pictureBox(), setBox("Day or night", el("div", { className: "two", role: "tablist", style: "margin:4px 0 6px" }, ...[[true, "Day"], [false, "Night"]].map(([d, n]) => el("button", { role: "tab", "aria-selected": !!UI.day === d, onclick: () => setTheme(UI.theme, d) }, n))), el("p", { className: "hint" }, "Every theme has both. Click the left half of a picture for its day, the right half for its night."))),
+    glassBox(), el("div", { className: "stack" }, pictureBox(), setBox("Day or night", el("div", { className: "two", role: "tablist", style: "margin:4px 0 6px" }, ...[[true, "Day"], [false, "Night"]].map(([d, n]) => el("button", { role: "tab", "aria-selected": !!UI.day === d, onclick: () => setTheme(UI.theme, d) }, n))), el("p", { className: "hint" }, "Every theme has both. Click the left half of a picture for its day, the right half for its night."))),
     setBox("Sizes", size, slider("Size of cards and pictures", 70, 160, Math.round((m.card || 1) * 100), v => v + "%", v => put("card", v / 100)), slider("Round corners", 0, 180, Math.round((m.round ?? 1) * 100), v => v + "%", v => put("round", v / 100)),
       el("p", { className: "hint" }, "Ctrl + mouse wheel works everywhere. Pull the edges between the parts of the window to give each one more room."), el("div", { className: "tools" }, button("Usual sizes", () => { delete m.card; delete m.round; delete m.sizes; applySizes(); setZoom(1); sizeDeco(); wake(); saveUi(); drawThemes(); }))),
     setBox("Movement", flip("Drawings in the background", !m.plain, v => { put("plain", v ? undefined : true); sizeDeco(); wake(); }, "Stars, petals, bubbles: whatever belongs to the theme."), flip("Landscapes and pictures", !m.noart, v => { put("noart", v ? undefined : true); sizeDeco(); wake(); drawThemes(); }, "On the home page and at the top of every page."), flip("Let everything move", !m.still, v => { put("still", v ? undefined : true); fresh = 1; wake(); }, "It rests by itself while you use another program.")))];
@@ -1609,6 +1619,13 @@ function drawThemes() {
   kids.push(el("h2", { className: "group" }, "My own"), el("div", { className: "themes" }, card(ownTheme()), el("section", { className: "box" }, el("div", { className: "sides", style: "margin-top:0" }, ownColor("base", "Mood"), ownColor("first", "Buttons"), ownColor("second", "Sparkle")),
     field("Drawings", MOTIF_NAMES, own.motif, v => { own.motif = v; m.own = { ...own }; if (UI.theme === "own") applyTheme(), wake(); saveUi(); drawThemePictures("own"); }))));
   box.replaceChildren(...kids); box.scrollTop = y; drawThemePictures();
+}
+// Liquid glass: on or off, ready-made looks, and its four sliders. The whole window shows every change while you pull.
+function glassBox() {
+  const own = (k, label, hint) => { const s = slider(label, 0, 100, Math.round(glaze[k]), v => v + "%", v => { setGlass({ [k]: v }, true); mark(); }); s.title = hint; s.querySelector("input").dataset.glass = k; return s; };
+  const same = v => Object.keys(v).every(k => Math.round(glaze[k]) === v[k]), chips = GLASS_LOOKS.map(([n, v]) => el("button", { "aria-pressed": same(v), onclick: () => { setGlass(v); mark(); } }, n)), mark = () => chips.forEach((c, i) => c.setAttribute("aria-pressed", same(GLASS_LOOKS[i][1])));
+  return el("section", { className: "box glassbox" }, el("h2", {}, "Liquid glass"), flip("Everything out of glass", glaze.on, v => setGlass({ on: v }), "Over every theme: moving water behind, and panels that bend the light."),
+    ...(glaze.on ? [el("div", { className: "chips" }, ...chips), own("clear", "Transparency", "How much you see through the panels. What is written on them always stays readable."), own("thick", "Glassiness", "How thick the glass is: how much it bends and shines at the edges."), own("frost", "Frost", "How milky the glass is."), own("flow", "Liquid", "How lively the water is. At 0 it lies still.")] : []));
 }
 /* The picture of the theme in use, and where to get another one */
 const setPic = (id, v) => { const m = more(), p = { ...(m.pics || {}) }, was = picOf(THEME(id)); v === undefined ? delete p[id] : p[id] = v; m.pics = p; if (!Object.keys(p).length) delete m.pics; if (picOf(THEME(id)) !== was) setFit(id, null); saveUi(); drawArt(); if (view === "themes") drawThemes(); };
@@ -2004,7 +2021,7 @@ function pour(old, now) {
   return old;
 }
 // Nobody gets a list closed or a field emptied under their hands: the page is drawn anew when they are done.
-let late = false; const busyField = () => { const e = document.activeElement; return !!$(".fitter.held") || !!e && e.matches("#pages select, #pages input:not([type=range]):not([type=checkbox])"); };
+const OPENS = CSS.supports("selector(select:open)"); let late = false; const busyField = () => { const e = document.activeElement; return !!$(".fitter.held") || !!e && OPENS && !!e.closest("#pages select:open") || !!e && e.matches("#pages select, #pages input:not([type=range]):not([type=checkbox])"); };
 addEventListener("focusout", () => setTimeout(() => { if (late && !busyField()) { late = false; again(); } }, 60));
 window.ivy = {
   state(s) { const first = !S; S = pour(S, s); drawSaving(); if (K().active !== !!$("#menu [data-go=keyboard]")) { drawMenu(); if ($("#h_light")) drawTiles(); } if (first) return go(s.view || "home"); if (busyField()) { late = true; return; } again(); },

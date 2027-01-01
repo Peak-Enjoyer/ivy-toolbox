@@ -6,13 +6,15 @@ const FRAME: &str = include_str!("../ui/index.html");
 const STYLE: &str = include_str!("../ui/style.css");
 const THEMES: &str = include_str!("../ui/themes.js");
 const ART: &str = include_str!("../ui/art.js");
+const GLASS: &str = include_str!("../ui/glass.js");
+const GLASS_STYLE: &str = include_str!("../ui/glass.css");
 const KEYS: &str = include_str!("../ui/keyboard.js");
 const TOUCH: &str = include_str!("../ui/touch.js");
 const SCRIPT: &str = include_str!("../ui/app.js");
 
 /// The page in one piece.
 pub fn html() -> String {
-    FRAME.replacen("/*STYLE*/", STYLE, 1).replacen("/*SCRIPT*/", &format!("\"use strict\";\n{THEMES}\n{ART}\n{KEYS}\n{TOUCH}\n{SCRIPT}"), 1)
+    FRAME.replacen("/*STYLE*/", &format!("{STYLE}{GLASS_STYLE}"), 1).replacen("/*SCRIPT*/", &format!("\"use strict\";\n{THEMES}\n{ART}\n{GLASS}\n{KEYS}\n{TOUCH}\n{SCRIPT}"), 1)
 }
 
 /// What the page has to know before it draws anything, so it opens in the right colors.
@@ -34,7 +36,7 @@ mod tests {
         assert!(!h.contains("/*STYLE*/") && !h.contains("/*SCRIPT*/"));
         assert!(h.contains("const THEMES") && h.contains("function drawHome") && h.contains("#menuback"));
         // One of these inside a script would end it in the middle.
-        for part in [THEMES, ART, KEYS, TOUCH, SCRIPT] {
+        for part in [THEMES, ART, GLASS, KEYS, TOUCH, SCRIPT] {
             assert!(!part.contains("</script"));
         }
         // What the page asks for by name has to be there.
