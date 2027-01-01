@@ -345,7 +345,7 @@ pub fn slot(home: isize, slot: Option<[i32; 4]>, zones: [i32; 2]) {
 
 /// A place beside all monitors for a window of this size, as near to the monitor it is on as it can be. Near another
 /// one with another scaling it would be told to change its size.
-unsafe fn aside(r: &RECT) -> (i32, i32) {
+pub(crate) unsafe fn aside(r: &RECT) -> (i32, i32) {
     let all = [SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN].map(|m| GetSystemMetrics(m));
     let (w, h) = (r.right - r.left, r.bottom - r.top);
     let mine = MonitorFromRect(r, MONITOR_DEFAULTTONEAREST);
@@ -365,7 +365,7 @@ pub fn let_go() {
     }
 }
 
-fn frame_of(h: HWND) -> RECT {
+pub(crate) fn frame_of(h: HWND) -> RECT {
     let mut r = RECT::default();
     unsafe {
         if DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as *mut _, 16).is_err() {
@@ -375,7 +375,7 @@ fn frame_of(h: HWND) -> RECT {
     r
 }
 
-fn rect_of(h: HWND) -> RECT {
+pub(crate) fn rect_of(h: HWND) -> RECT {
     let mut r = RECT::default();
     unsafe {
         let _ = GetWindowRect(h, &mut r);
@@ -396,7 +396,7 @@ fn framed(h: HWND) -> bool {
 }
 
 /// Full screen, on purpose: not just big.
-fn fills(h: HWND) -> bool {
+pub(crate) fn fills(h: HWND) -> bool {
     let (r, m) = (rect_of(h), monitor_of(h).rcMonitor);
     !framed(h) && r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
 }
@@ -415,7 +415,7 @@ fn inside(h: HWND) -> Option<Place> {
 }
 
 /// A place inside our window, as it lies on the screen. Nothing when that window is not to be seen.
-fn on_screen(home: isize, slot: [i32; 4]) -> Option<RECT> {
+pub(crate) fn on_screen(home: isize, slot: [i32; 4]) -> Option<RECT> {
     let h = HWND(home as *mut _);
     unsafe {
         if home == 0 || !IsWindow(Some(h)).as_bool() || IsIconic(h).as_bool() {

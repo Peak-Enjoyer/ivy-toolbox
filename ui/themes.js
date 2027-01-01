@@ -333,7 +333,7 @@ class Deco {
   waves(t) { const { g, W, H } = this, list = this.motif === "sun" ? ["#8cdee4", "#80a4ee", "#e599f2", "#50cda5"] : [this.p.second, this.p.third, this.p.first]; g.save(); g.beginPath(); g.rect(this.edge, 0, W, H); g.clip();
     list.forEach((c, k) => { g.globalAlpha = (this.day ? .28 : .16) * (this.opt.alpha || 1); g.strokeStyle = c; g.lineWidth = H * .045 + 10; g.lineCap = "round"; g.beginPath(); for (let x = -40; x <= W + 40; x += 24) g.lineTo(x, H * (.62 + k * .09) + Math.sin(x / 210 + t * .12 + k * .7) * H * .1 + Math.sin(x / 90 - t * .09) * 9); g.stroke(); }); g.restore(); g.globalAlpha = 1; }
   stripes() { const { g, W, H } = this, list = ["#ec4141", "#ef7135", "#fdf28a", "#5fbb4e", "#1b98d1", "#632e86"], w = Math.min(15, H * .03 + 3); g.globalAlpha = (this.day ? .5 : .42) * (this.opt.alpha || 1); g.lineWidth = w + .5; g.save(); g.beginPath(); g.rect(this.edge, 0, W, H); g.clip();
-    list.forEach((c, i) => { g.strokeStyle = c; g.beginPath(); g.arc(W * .72, H * 1.25, H * .95 - i * w, Math.PI, TAU); g.stroke(); }); g.restore(); g.globalAlpha = 1; }
+    list.forEach((c, i) => { g.strokeStyle = c; g.beginPath(); g.arc(W * .72, H * 1.25, Math.max(0, H * .95 - i * w), Math.PI, TAU); g.stroke(); }); g.restore(); g.globalAlpha = 1; }
   turning(t) { const { g, W, H, p } = this, z = this.opt.size || 1;
     for (const [x, y, r, v] of this.edge ? [[this.edge * .5, H - 60, 118, 1], [W - 120, H * .24, 170, -.7], [W * .55, H * .94, 230, .5]] : [[W * .66, H * .52, H * .37, 1], [W * .93, H * 1.1, H * .62, -.6]]) {
       g.save(); g.translate(x, y); g.lineWidth = Math.max(3, r * .09 * z); g.lineCap = "round"; g.globalAlpha = .09; g.strokeStyle = p.first; g.beginPath(); g.arc(0, 0, r, 0, TAU); g.stroke(); g.rotate(t * .55 * v);

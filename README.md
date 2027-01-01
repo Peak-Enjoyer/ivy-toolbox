@@ -4,7 +4,7 @@ One Windows program for the lights, screens and mouse of the PC, the lights of t
 
 **[Download the newest version](../../releases/latest)** · [Full guide](README.txt) · [Technical notes](TECHNICAL.md)
 
-## The eleven apps
+## The twelve apps
 
 | App | What it does |
 | --- | --- |
@@ -19,6 +19,7 @@ One Windows program for the lights, screens and mouse of the PC, the lights of t
 | **IVY Volume** | The mouse wheel at the bottom of a monitor turns the volume |
 | **IVY Gear** | The mouse (IVY Mouse): buttons, DPI, macros, profiles, battery and light. Optional: the keyboard on its cable (IVY Keyboard): light for every key, changed keys, layers, macros, game mode |
 | **IVY Touch** | Your Android phone in a window, over Wi-Fi: tap with the mouse, type with the keyboard. Floats, or snaps into the program |
+| **IVY AI** | The real Claude app inside the window, with your chats and Claude Code. Only its window moves in; nothing in it is read |
 
 **Sync Presets** set the light strip, the PC, the cooler screen and the side monitors together with one click. IVY Halo stands on its own.
 
@@ -38,6 +39,7 @@ The window has 52 themes (ponies, Claude, places, pastels, classics), each for d
 | IVY Halo | Bluetooth in the PC and a strip that works with HappyLighting (`QHM-9A1C`) |
 | IVY Gear | the Inphic IN9 mouse with its wireless receiver (USB `248A:5B2F`); the CIY X79 keyboard on its cable (USB `258A:0049`) (optional) |
 | IVY Touch | an Android phone with wireless debugging in the same Wi-Fi; tested with a POCO X8 Pro on Android 17 |
+| IVY AI | the [Claude app](https://claude.com/download) for Windows, signed in by yourself |
 
 ## Install
 

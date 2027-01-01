@@ -8,7 +8,7 @@ WHAT IT IS
 ----------
 
 One program for the lights, screens and mouse of the PC and for your phone,
-with eleven apps in it:
+with twelve apps in it:
 
   IVY Light       light modes for the LED strip behind the main monitor
   Side Monitors   the other monitors glow in the colors of the main one
@@ -32,6 +32,8 @@ with eleven apps in it:
                   layers and game mode
   IVY Touch       your Android phone in a window on the PC, over Wi-Fi: tap
                   with the mouse, type with the keyboard
+  IVY AI          the real Claude app inside this window, with your chats and
+                  Claude Code
 
 Sync Presets sets the strip, the PC and the cooler screen together.
 
@@ -39,6 +41,9 @@ Sync Presets sets the strip, the PC and the cooler screen together.
 NEW SINCE 4.2 (not in a download yet)
 -------------------------------------
 
+  - IVY AI: the Claude app in the window of IVY Toolbox. It is the real one,
+    with the same chats, Claude Code, sign-in and settings; only its window
+    moves in. Pull it out again at any time.
   - 18 new themes, 52 in all. Nine belong to Claude: Clay, Claude Ivory,
     Claude Code, Claude Thinking, Opus, Sonnet, Haiku, Fable and Claude at
     Night. Ten are places: Northern Lights, Galaxy, Synthwave, Coral Reef,
@@ -51,6 +56,11 @@ NEW SINCE 4.2 (not in a download yet)
     ponies, click the + on the card, or drop a picture on the page Themes.
     PNG, JPG, WebP and GIF work, and so do your pictures in IVY Frost. Your
     own files stay on this PC, in data\pictures.
+  - Move and resize that picture in its round frame: click it on the card, or
+    "Change or resize" under Themes. Drag it, turn the mouse wheel over it or
+    use the slider. The arrow keys, + and - work too.
+  - Fixed: with the theme Rainbow Dash the drawings in the background could
+    stand still after the window opened.
   - "Landscapes and pictures" under Themes, Movement switches it all off.
 
 
@@ -279,6 +289,9 @@ WHAT YOU NEED FIRST
     newer) in the same Wi-Fi as the PC. Made and tested with a POCO X8 Pro
     with Android 17. It needs the free program scrcpy, which IVY Touch gets
     from its makers when you press "Get scrcpy" (12 MB, once).
+
+  - IVY AI: the Claude app for Windows (claude.com/download), where you have
+    signed in yourself.
 
 You can use one app without having the hardware of the others.
 
@@ -548,6 +561,21 @@ HOW TO USE IT
 
   Screenshots are in Pictures\IVY Touch, recordings in Videos\IVY Touch. Apps
   for banking and films may show a black picture: their own protection.
+
+  IVY AI: open it in the menu and press "Bring Claude in here". From then on
+  Claude lies in this page whenever you open it, and opens by itself if it was
+  closed (there is a switch for that). On other pages it is hidden and keeps
+  working. Click into it before you type.
+
+  To get it out: "Pull it out" puts it back where it was before. Dragging it
+  out at its top or making it big works, too. When you close the window of IVY
+  Toolbox, Claude gets its own window back as well. If Claude was hidden just
+  then, it waits in the taskbar.
+
+  If the page says that Claude needs more room, make the window bigger, or the
+  menu smaller with Ctrl+B. IVY Toolbox only moves Claude's window. It does not
+  read your chats, does not know your account and keeps nothing about them.
+  Claude is a product of Anthropic; IVY Toolbox is not made or checked by them.
 
   Left out of the original program: the Windows sliders for pointer speed,
   double-click and scrolling (they are in Windows' own settings), the
