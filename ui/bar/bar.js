@@ -2,7 +2,7 @@
 // has to be (`pieces`), in every picture while something moves. Nothing runs while all is still.
 const $ = s => document.querySelector(s);
 const say = o => window.chrome.webview.postMessage(JSON.stringify(o));
-const S = { cfg: null, presets: [], sense: null, apps: [], icons: {}, lift: 0, ink: false };
+const S = { cfg: null, presets: [], sense: null, apps: [], icons: {}, };
 const STILL = matchMedia("(prefers-reduced-motion: reduce)");
 const el = (tag, more = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(more)) k in e ? e[k] = v : e.setAttribute(k, v); e.append(...kids); return e; };
 const CROSS = '<svg viewBox="0 0 48 48"><path d="M10 10L38 38M38 10L10 38"/></svg>';
@@ -60,12 +60,12 @@ const pops = { tip: pop("#tip", .55, 9, 520, 34), menu: pop("#menu", .80), peek:
 function open_(p, x) { p.at = x; p.open = true; p.grow.to = 1; p.e.classList.add("open"); p.w = p.e.offsetWidth; p.h = p.e.offsetHeight; wake(); }
 function close_(p) { if (!p.open) return; p.open = false; p.grow.to = 0; p.e.classList.remove("open"); wake(); }
 
-function tipFor(t, words, x) { if (pops.menu.open || pops.looks.open || peek.open) return; $("#tip span").textContent = words; tip = t; open_(pops.tip, x); }
+function tipFor(t, words, x) { if (pops.menu.open || pops.looks.open || pops.begin.open || peek.open) return; $("#tip span").textContent = words; tip = t; open_(pops.tip, x); }
 let tip = null;
 const middle = e => { const r = e.getBoundingClientRect(); return r.left + r.width / 2; };
 
 const line = (words, act, sure) => { const b = el("button", { role: "menuitem", className: sure ? "sure" : "", onclick: () => { close_(pops.menu); act(); } }, el("span", {}, words)); return b; };
-function showMenu(x, ...kids) { hidePeek(); close_(pops.tip); close_(pops.looks); $("#menu").replaceChildren(...kids); open_(pops.menu, x); }
+function showMenu(x, ...kids) { shutStart(); hidePeek(); close_(pops.tip); close_(pops.looks); $("#menu").replaceChildren(...kids); open_(pops.menu, x); }
 function appMenu(it) {
   const a = it.data, k = [el("h4", {}, a.name)];
   for (const [win, title] of a.wins.slice(0, 8)) k.push(line(title, () => say({ cmd: "show", win })));
@@ -78,8 +78,8 @@ function appMenu(it) {
 const set = (at, v) => say({ cmd: "set", at, v });
 function barMenu(x) {
   const c = S.cfg;
-  showMenu(x, line("Glass and looks…", openLooks), el("hr"), el("h4", {}, "Hide the bar"),
-    line("When a window covers it", () => set("/hide", "overlap"), c.hide === "overlap"), line("Always", () => set("/hide", "always"), c.hide === "always"), line("Never", () => set("/hide", "never"), c.hide === "never"),
+  showMenu(x, line("Customize…", () => openLooks("glass")), el("hr"), el("h4", {}, "Hide the bar"),
+    line("By itself, always", () => set("/hide", "always"), c.hide === "always"), line("When a window covers it", () => set("/hide", "overlap"), c.hide === "overlap"), line("Never", () => set("/hide", "never"), c.hide === "never"),
     el("hr"), line("On every monitor", () => set("/everywhere", !c.everywhere), c.everywhere), line("Close the bar", () => say({ cmd: "quit" })));
 }
 
@@ -94,7 +94,7 @@ function fillPeek(a) {
   }));
   if (peek.open) open_(pops.peek, middle(peek.it.e));
 }
-function showPeek(it) { if (pops.menu.open || pops.looks.open || !it.data.wins.length) return; peek.it = it; peek.sig = ""; fillPeek(it.data); close_(pops.tip); peek.open = true; open_(pops.peek, middle(it.e)); }
+function showPeek(it) { if (pops.menu.open || pops.looks.open || pops.begin.open || !it.data.wins.length) return; peek.it = it; peek.sig = ""; fillPeek(it.data); close_(pops.tip); peek.open = true; open_(pops.peek, middle(it.e)); }
 function hidePeek() { clearTimeout(peek.timer); if (!peek.open) return; peek.open = false; peek.it = null; close_(pops.peek); }
 let thumbsSaid = "[]";
 function thumbs() {
@@ -106,23 +106,37 @@ function thumbs() {
 /* ---- the gallery */
 const DYES = ["#ffffff", "#101218", "#4a3596", "#2f7fb8", "#15b58a", "#3d8f4f", "#ffb547", "#ff7a59", "#ff6fa8", "#b04ad8"];
 function knob(name, at, lo, hi, words) {
-  const [a, b] = at.slice(1).split("/"), turned = name === "See-through"; let v = S.cfg[a][b]; if (turned) v = 100 - v;
+  const turned = name === "See-through"; let v = at.slice(1).split("/").reduce((o, k) => o[k], S.cfg); if (turned) v = 100 - v;
   const out = el("output"), rail = el("div", { className: "rail" }, el("i")), show = () => { rail.style.setProperty("--v", (v - lo) / (hi - lo) * 100 + "%"); out.textContent = words ? words(v) : Math.round(v) + " %"; };
   const go = e => { const r = rail.getBoundingClientRect(); v = Math.round(lo + Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * (hi - lo)); show(); set(at, turned ? 100 - v : v); };
   rail.onpointerdown = e => { rail.setPointerCapture(e.pointerId); go(e); rail.onpointermove = go; }; rail.onpointerup = () => { rail.onpointermove = null; };
   show(); return el("div", { className: "knob" }, el("span", {}, name), out, rail);
 }
+let tab = "glass";
+const LAYS = [["tiles", "Tiles", "width:96px;grid-template-columns:repeat(5,1fr)", 10], ["classic", "Classic", "width:118px;grid-template-columns:2.4fr repeat(4,1fr)", 15], ["spot", "Spotlight", "width:112px;bottom:26px;grid-template-columns:repeat(6,1fr)", 6], ["slim", "Slim", "width:54px;grid-template-columns:1fr", 5]];
 function drawLooks() {
-  const c = S.cfg, px = v => Math.round(v) + " px", chip = (w, sure, act) => el("button", { className: "chip" + (sure ? " sure" : ""), onclick: act }, w);
+  const c = S.cfg, px = v => Math.round(v) + " px", st = c.start, chip = (w, sure, act) => el("button", { className: "chip" + (sure ? " sure" : ""), onclick: act }, w);
   const shut = el("button", { "aria-label": "Close", innerHTML: CROSS, onclick: () => close_(pops.looks) });
-  $("#looks").replaceChildren(el("header", {}, el("h3", {}, "Glass and looks"), shut),
+  const seg = el("div", { className: "seg" }, ...[["glass", "Glass"], ["icons", "Icons"], ["start", "Start menu"], ["place", "Hide and place"]].map(([id, w]) => el("button", { className: id === tab ? "sure" : "", onclick: () => { tab = id; drawLooks(); } }, w)));
+  const header = el("header", {}, el("h3", {}, "Customize"), seg, shut), row = (...k) => el("div", { className: "row" }, ...k), flag = (w, at, v) => chip(w, v, () => set(at, !v));
+  if (tab === "icons") $("#looks").replaceChildren(header, el("div", { className: "knobs" }, knob("Icon size", "/shape/icon", 16, 80, px), knob("Distance between icons", "/shape/space", 0, 40, px), knob("Room at the ends", "/shape/ends", 0, 40, px), knob("Height of the bar", "/shape/tall", 40, 88, px), knob("Icons grow under the pointer", "/shape/grow", 0, 100), knob("Marks under open apps", "/shape/dots", 0, 8, v => v ? px(v) : "None"), knob("Size of the clock", "/shape/clock", 60, 160)),
+    row(flag("Only the icons", "/shape/slim", c.shape.slim)));
+  else if (tab === "start") $("#looks").replaceChildren(header, el("div", { className: "lays" }, ...LAYS.map(([id, name, css, n]) => { const p = el("p", {}, el("b")); p.style.cssText = css; for (let i = 0; i < n; i++) p.append(el("i")); return el("button", { className: "card" + (st.style === id ? " sure" : ""), onclick: () => set("/start/style", id) }, el("div", { className: "lay" }, p), name); })),
+    el("div", { className: "knobs" }, knob("Icons in a row", "/start/cols", 3, 10, v => Math.round(v)), knob("Icon size", "/start/size", 28, 72, px), knob("Filled behind the writing", "/start/fill", 0, 100)),
+    row(flag("In the middle", "/start/middle", st.middle), flag("Names", "/start/names", st.names), flag("Most used", "/start/used", st.used), flag("Folders", "/start/places", st.places), flag("Power buttons", "/start/power", st.power), el("i", { className: "gap" }), chip("Open it", false, () => { close_(pops.looks); setTimeout(openStart, 120); }), chip("Use the one of Windows", !st.on, () => set("/start/on", !st.on))));
+  else if (tab === "place") $("#looks").replaceChildren(header, row(el("span", {}, "Hide the bar"), chip("By itself, always", c.hide === "always", () => set("/hide", "always")), chip("When a window covers it", c.hide === "overlap", () => set("/hide", "overlap")), chip("Never", c.hide === "never", () => set("/hide", "never"))),
+    el("div", { className: "knobs" }, knob("Opens this far from the bottom", "/reach", 2, 200, px), knob("Floats this high", "/gap", 0, 160, px), knob("Speed", "/pace", 0, 100), knob("Stays when the mouse leaves", "/linger", 0, 3000, v => (v / 1000).toFixed(1) + " s")),
+    row(flag("On every monitor", "/everywhere", c.everywhere), flag("Show in screenshots", "/shots", c.shots)));
+  else {
+  $("#looks").replaceChildren(header,
     el("div", { className: "cards" }, ...S.presets.map(p => el("button", { className: "card" + (p.id === c.preset ? " sure" : ""), title: "", onclick: () => say({ cmd: "look", id: p.id }) }, glassSample(p), p.name))),
-    el("div", { className: "knobs" }, knob("See-through", "/glass/solid", 0, 100), knob("Blur", "/glass/blur", 0, 100), knob("Bent edge", "/glass/bend", 0, 100), knob("Height", "/shape/tall", 40, 88, px), knob("Roundness", "/shape/round", 0, 100), knob("Icons grow", "/shape/grow", 0, 100)),
+    el("div", { className: "knobs" }, knob("See-through", "/glass/solid", 0, 100), knob("Blur", "/glass/blur", 0, 100), knob("Bent edge", "/glass/bend", 0, 100), knob("Light on the rim", "/glass/rim", 0, 100), knob("Rainbow in the edge", "/glass/prism", 0, 100), knob("Roundness", "/shape/round", 0, 100)),
     el("div", { className: "row" }, el("span", {}, "Color"), ...DYES.map(d => { const b = el("button", { className: "dye" + (c.glass.tint === d ? " sure" : ""), "aria-label": "Color " + d, onclick: () => { set("/glass/tint", d); set("/glass/tint2", d); } }); b.style.background = d; return b; }),
-      el("i", { className: "gap" }), chip("Three drops", c.shape.split, () => set("/shape/split", !c.shape.split)), chip("Full width", c.shape.wide, () => set("/shape/wide", !c.shape.wide)), chip("Show in screenshots", c.shots, () => set("/shots", !c.shots))));
+      el("i", { className: "gap" }), chip("Three drops", c.shape.split, () => set("/shape/split", !c.shape.split)), chip("Full width", c.shape.wide, () => set("/shape/wide", !c.shape.wide))));
+  }
   if (pops.looks.open) { pops.looks.w = $("#looks").offsetWidth; pops.looks.h = $("#looks").offsetHeight; }
 }
-function openLooks() { close_(pops.menu); hidePeek(); close_(pops.tip); drawLooks(); open_(pops.looks, innerWidth / 2); }
+function openLooks(which) { if (typeof which === "string") tab = which; shutStart(); close_(pops.menu); hidePeek(); close_(pops.tip); drawLooks(); open_(pops.looks, innerWidth / 2); }
 
 /* ---- clock, volume, network */
 const time = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }), date = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
@@ -143,8 +157,8 @@ function frame(t) {
   const dt = Math.min(.05, Math.max(.001, (t - last) / 1000)); last = t; let moves = false;
   const c = S.cfg, tall = c.shape.tall, list = [...$("#apps").children].map(e => items.get(e.dataset.key)).filter(Boolean);
   // Too many programs for this monitor: everything a little smaller.
-  const rest = $("#left").offsetWidth + $("#right").offsetWidth + 60, fit = Math.min(1, Math.max(.45, (innerWidth - rest) / Math.max(1, list.length * (tall * .66 + 12))));
-  const pic = Math.round(tall * .66 * fit), step = pic + 12 * fit; document.documentElement.style.setProperty("--pic", pic + "px");
+  const rest = $("#left").offsetWidth + $("#right").offsetWidth + 60, size = Math.min(c.shape.icon, tall - 6), fit = Math.min(1, Math.max(.4, (innerWidth - rest) / Math.max(1, list.length * (size + c.shape.space))));
+  const pic = Math.round(size * fit), step = pic + c.shape.space * fit; document.documentElement.style.setProperty("--pic", pic + "px");
   const box = $("#bar").getBoundingClientRect(), apps = $("#apps").getBoundingClientRect(), mid = (apps.left + apps.right) / 2, from = mid - list.length * step / 2;
   const grow = c.shape.grow / 100, near = mouse && !drag && !pops.looks.open && mouse.y > box.top - 6 && grow > 0;
   list.forEach((it, i) => {
@@ -165,10 +179,10 @@ function frame(t) {
   for (const p of Object.values(pops)) {
     moves = p.grow.step(dt) || moves; const k = p.grow.x; p.e.style.opacity = Math.max(0, Math.min(1, (k - .35) * 1.9)); if (k <= .01 && !p.open) { p.e.style.transform = "translateY(-9999px)"; continue; }
     // It comes out of the bar like a drop and stays above the button it belongs to.
-    const w = p.w, h = p.h, x = Math.max(10, Math.min(innerWidth - w - 10, p.at - w / 2)), lift = p === pops.tip ? pic * grow * .62 : 0, y = bar.top - p.gap - lift - h, ox = Math.min(Math.max(p.at - x, 24), w - 24);
+    const w = p.w, h = p.h, x = Math.max(10, Math.min(innerWidth - w - 10, p.flush ? bar.left : p.at - w / 2)), lift = p === pops.tip ? pic * grow * .62 : 0, y = bar.top - p.gap - lift - h, ox = Math.min(Math.max(p.at - x, 24), w - 24);
     p.e.style.transformOrigin = `${ox}px 100%`; const sx = .25 + .75 * k, sy = Math.max(.05, k), sink = (1 - k) * (p.gap + lift + 6);
     p.e.style.transform = `translate(${x}px,${y + sink}px) scale(${sx},${sy})`;
-    pieces.push({ x: x + ox * (1 - sx), y: y + sink + h * (1 - sy), w: w * sx, h: h * sy, r: p === pops.tip ? h / 2 : 20, a: Math.max(0, Math.min(1, k * 2.2)), bar: false, fill: p.fill * Math.max(0, Math.min(1, k)) });
+    pieces.push({ x: x + ox * (1 - sx), y: y + sink + h * (1 - sy), w: w * sx, h: h * sy, r: p === pops.tip ? h / 2 : 12 + 18 * c.shape.round / 100, a: Math.max(0, Math.min(1, k * 2.2)), bar: false, fill: p.fill * Math.max(0, Math.min(1, k)) });
     if (p === pops.peek && p.open) solid.push({ x, y: y + h - 2, w, h: p.gap + 4 });
     if (p.open && p !== pops.tip) busy = true;
   }
@@ -200,23 +214,22 @@ document.documentElement.addEventListener("pointerleave", () => { mouse = null; 
 addEventListener("pointerdown", e => { const out = (p, id) => p.open && !e.target.closest(id); if (out(pops.menu, "#menu")) close_(pops.menu); if (out(pops.looks, "#looks") && !e.target.closest("#menu")) close_(pops.looks); }, true);
 addEventListener("contextmenu", e => { e.preventDefault(); if (!e.target.closest(".app") && e.target.closest("#bar")) barMenu(e.clientX); });
 addEventListener("wheel", e => { if (e.target.closest("#bar")) { say({ cmd: "volume", by: e.deltaY < 0 ? 2 : -2 }); if (S.sense) { tip = "volume"; hidePeek(); tipFor("volume", volumeWords(), middle($("#quick").offsetWidth ? $("#quick") : $("#bar"))); } } }, { passive: true });
-$("#start").onclick = () => say({ cmd: "start" }); $("#search").onclick = () => say({ cmd: "search" }); $("#quick").onclick = () => say({ cmd: "quick" }); $("#clock").onclick = () => say({ cmd: "notes" });
+$("#search").onclick = () => say({ cmd: "search" }); $("#quick").onclick = () => say({ cmd: "quick" }); $("#clock").onclick = () => say({ cmd: "notes" });
 $("#quick").onauxclick = e => { if (e.button === 1) say({ cmd: "volume", mute: true }); };
 addEventListener("resize", wake);
 
 /* ---- what the program tells */
 window.chrome.webview.addEventListener("message", e => {
   const m = e.data; Object.assign(S.icons, m.icons || {});
-  for (const k of ["presets", "sense", "lift", "apps"]) if (k in m) S[k] = m[k];
+  for (const k of ["presets", "sense", "apps"]) if (k in m) S[k] = m[k];
   if (m.ink) ["#left", "body", "#right"].forEach((q, i) => { const c = $(q).classList; c.toggle("day", m.ink[i]); c.toggle("night", !m.ink[i]); });
-  if (m.cfg) { S.cfg = m.cfg; const s = S.cfg.shape, b = document.body.classList; b.toggle("wide", s.wide); b.toggle("split", s.split); b.toggle("slim", s.slim); document.documentElement.style.setProperty("--tall", s.tall + "px"); if (pops.looks.open && !document.querySelector(".rail:active")) drawLooks(); }
-  if ("lift" in m) $("#bar").style.bottom = 12 + S.lift + "px";
+  if (m.cfg) { S.cfg = m.cfg; const s = S.cfg.shape, b = document.body.classList; b.toggle("wide", s.wide); b.toggle("split", s.split); b.toggle("slim", s.slim); for (const [k, v] of [["tall", s.tall + "px"], ["ends", s.ends + "px"], ["dots", s.dots + "px"], ["clock", s.clock / 100]]) document.documentElement.style.setProperty("--" + k, v); $("#bar").style.bottom = S.cfg.gap + "px"; if (pops.looks.open && !document.querySelector(".rail:active")) drawLooks(); }
   if (!S.cfg) return;
   if (m.apps) { for (const k of Object.keys(S.icons)) if (!S.apps.some(a => a.key === k)) delete S.icons[k]; drawApps(); }
   if (m.sense) drawSense(); wake();
   // For tests: what is to be open is said in words.
   if (m.test) { close_(pops.menu); close_(pops.looks); hidePeek(); }
-  if (m.test === "where") say({ cmd: "wrong", what: JSON.stringify({ y: $("#bar").getBoundingClientRect().top + 24, apps: Object.fromEntries([...items.values()].map(i => [i.key, Math.round(middle(i.e))])) }) });
+  if (m.test === "where") say({ cmd: "wrong", what: JSON.stringify({ open: Object.entries(pops).filter(([, p]) => p.open).map(([k]) => k).join(), drag: !!drag, sel: ($("#begin .tile.sel") || {}).innerText || "", w: innerWidth, h: innerHeight, start: Math.round(middle($("#start"))), y: $("#bar").getBoundingClientRect().top + 24, apps: Object.fromEntries([...items.values()].map(i => [i.key, Math.round(middle(i.e))])) }) });
   if (m.test === "looks") openLooks(); if (m.test === "menu") appMenu([...items.values()].find(i => i.data.wins.length) || [...items.values()][0]); if (m.test === "peek") { const i = [...items.values()].find(i => i.data.wins.some(w => !w[2])); if (i) showPeek(i); } if (m.test === "mouse") { mouse = { x: middle($("#apps")), y: $("#bar").getBoundingClientRect().top + 20 }; wake(); }
 });
-tick(); say({ cmd: "ready" });
+tick();

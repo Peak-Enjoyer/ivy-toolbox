@@ -2,11 +2,13 @@
 //! The floating taskbar as a program of its own. It reads which windows are open, tells its page,
 //! and does what is clicked there. The Windows taskbar is never touched here.
 //!
-//! `--quit` ends the running one. for tests: `--stay` never hides it, `--seen` lets the bar be photographed, `--for 20`
+//! `--quit` ends the running one. Always set `IVY_BAR_TEST=1` for tests, or the orders go to the
+//! bar that is in use. for tests: `--stay` never hides it, `--seen` lets the bar be photographed, `--for 20`
 //! ends it after so many seconds, `--say {"cmd":"look","id":"frost"}` gives the running one an order,
 //! `--look frost` starts with another look without saving it.
 use ivy::bar::apps::{self, Click, Known, Win};
 use ivy::bar::glass::{seen_light, Piece};
+use ivy::bar::start::{self, Clerk, Job, Used};
 use ivy::bar::view::{self, Place, Stage, View};
 use ivy::bar::{self, BarCfg};
 use ivy::sys;
@@ -32,10 +34,7 @@ const LOOK: usize = 1;
 const TURN: usize = 2;
 const WINDOWS_CHANGED: u32 = WM_APP + 1;
 const SENSED: u32 = WM_APP + 2;
-/// Room for the Windows taskbar below the bar, which slides up there, before scaling
-const LIFT: f32 = 52.0;
-/// The same for a hidden bar: so close to the bottom brings it up
-const REACH: f32 = 44.0;
+const LOOKED_UP: u32 = WM_APP + 3;
 
 thread_local! {
     static DIRTY: Cell<bool> = const { Cell::new(true) };
@@ -148,6 +147,13 @@ struct App {
     /// the window of each program that was in front last
     last: HashMap<String, isize>,
     ears: Ears,
+    /// for the Start menu: who looks things up, what was found, what is used most
+    clerk: Clerk,
+    all: Value,
+    all_at: Option<Instant>,
+    used: Used,
+    /// the window that had the keyboard before the Start menu
+    before: isize,
     seen: bool,
     save: Option<Instant>,
     fast: bool,
@@ -184,7 +190,30 @@ impl App {
         let mut c = serde_json::to_value(&self.cfg).unwrap_or_default();
         // What is pinned the page hears with the programs.
         c.as_object_mut().map(|c| c.remove("pins"));
+        c["start"].as_object_mut().map(|c| c.remove("pins"));
         c
+    }
+
+    /// What stands in the Start menu, besides all the apps.
+    fn begin(&self) -> Value {
+        json!({ "pins": self.cfg.start.pins.iter().map(|p| json!([p.key, p.name])).collect::<Vec<_>>(), "best": self.used.best(14) })
+    }
+
+    fn tell_all(&self, v: &Value) {
+        self.bars.iter().filter(|b| b.ready).for_each(|b| b.v.tell(v));
+    }
+
+    fn looked_up(&mut self) {
+        for d in self.clerk.done() {
+            if !d["all"].is_null() {
+                self.all = d["all"].clone();
+            }
+            self.tell_all(&d);
+        }
+    }
+
+    fn slow(&self) -> f32 {
+        2f32.powf((50.0 - self.cfg.pace) / 28.0)
     }
 
     fn sense(&self) -> Value {
@@ -238,12 +267,13 @@ impl App {
         match m["cmd"].as_str().unwrap_or("") {
             "ready" => {
                 let set = self.settings();
-                let (sense, main) = (self.sense(), bar::presets());
+                let (sense, main, begin, all) = (self.sense(), bar::presets(), self.begin(), self.all.clone());
+                let (pages, places): (Vec<_>, Vec<_>) = (start::SETTINGS.iter().collect(), start::PLACES.iter().map(|p| (p.0, p.1)).collect());
                 if let Some(b) = self.bars.iter_mut().find(|b| b.v.win.0 as isize == from) {
                     b.ready = true;
                     eprintln!("{}: ready after {} ms", b.v.place.name, b.born.elapsed().as_millis());
                     b.icons.clear();
-                    b.v.tell(&json!({ "cfg": set, "presets": main, "sense": sense, "lift": LIFT, "ink": b.ink }));
+                    b.v.tell(&json!({ "cfg": set, "presets": main, "sense": sense, "ink": b.ink, "begin": begin, "all": all, "pages": pages, "places": places }));
                 }
                 self.refresh();
             }
@@ -294,6 +324,78 @@ impl App {
                 self.refresh();
             }
             "start" => chord(&[VK_LWIN]),
+            "power_menu" => chord(&[VK_LWIN, VK_X]),
+            // The Start menu opened or closed on this monitor.
+            "focus" => {
+                let f = unsafe { GetForegroundWindow() }.0 as isize;
+                let ours = self.bars.iter().any(|b| b.v.win.0 as isize == f);
+                if m["v"].as_bool() == Some(true) {
+                    if !ours {
+                        self.before = f;
+                    }
+                    if let Some(b) = self.bars.iter().find(|b| b.v.win.0 as isize == from) {
+                        b.v.take_keys();
+                    }
+                    // New programs show up at the latest when it is opened a minute later.
+                    if self.all_at.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
+                        self.all_at = Some(Instant::now());
+                        self.clerk.ask(Job::All);
+                    }
+                } else if ours && unsafe { IsWindow(Some(HWND(self.before as *mut _))).as_bool() } {
+                    let _ = unsafe { SetForegroundWindow(HWND(self.before as *mut _)) };
+                }
+            }
+            "away" => {
+                if let Some(b) = self.bars.iter().find(|b| b.v.win.0 as isize == from) {
+                    b.v.tell(&json!({ "away": true }));
+                }
+            }
+            "pics" => {
+                let keys: Vec<String> = m["keys"].as_array().into_iter().flatten().filter_map(|k| k.as_str()).map(String::from).collect();
+                let pins = self.cfg.start.pins.iter().chain(&self.cfg.pins).cloned().collect();
+                self.clerk.ask(Job::Icons(keys, pins));
+            }
+            "go" => {
+                let pins: Vec<_> = self.cfg.start.pins.iter().chain(&self.cfg.pins).cloned().collect();
+                if let Some(a) = start::address(&key, &pins) {
+                    if !a.starts_with("shell:") || a.starts_with("shell:AppsFolder") {
+                        self.count(&key, m["name"].as_str().unwrap_or(""));
+                    }
+                    start::open(a);
+                }
+            }
+            "files" => {
+                // Windows' own search for files, in a window of the Explorer.
+                let words: String = m["words"].as_str().unwrap_or("").chars().filter(|c| c.is_alphanumeric() || " .-_".contains(*c)).take(80).collect();
+                start::open(format!("search-ms:query={}", words.replace(' ', "%20")));
+            }
+            "power" => start::power(m["what"].as_str().unwrap_or("")),
+            "start_pin" => {
+                let name = m["name"].as_str().unwrap_or("");
+                if let Some(k) = self.cfg.start.pins.iter().position(|p| p.key == key) {
+                    self.cfg.start.pins.remove(k);
+                } else if let Some(open) = start::address(&key, &self.cfg.pins) {
+                    self.cfg.start.pins.push(bar::Pin { key: key.clone(), open, name: name.into() });
+                }
+                self.save = Some(Instant::now());
+                self.tell_all(&json!({ "begin": self.begin() }));
+            }
+            "start_order" => {
+                let keys: Vec<&str> = m["keys"].as_array().into_iter().flatten().filter_map(|k| k.as_str()).collect();
+                self.cfg.start.pins.sort_by_key(|p| keys.iter().position(|x| *x == p.key).unwrap_or(usize::MAX));
+                self.save = Some(Instant::now());
+                self.tell_all(&json!({ "begin": self.begin() }));
+            }
+            // From the Start menu into the bar.
+            "bar_pin" => {
+                if !self.cfg.pins.iter().any(|p| p.key == key) {
+                    if let Some(open) = start::address(&key, &self.cfg.start.pins) {
+                        self.cfg.pins.push(bar::Pin { key: key.clone(), open, name: m["name"].as_str().unwrap_or("").into() });
+                        self.save = Some(Instant::now());
+                        self.refresh();
+                    }
+                }
+            }
             "search" => chord(&[VK_LWIN, VK_S]),
             "quick" => chord(&[VK_LWIN, VK_A]),
             "notes" => chord(&[VK_LWIN, VK_N]),
@@ -322,12 +424,15 @@ impl App {
                 }
             }
             "wrong" => eprintln!("the page: {}", m["what"]),
-            "test" => self.bars.iter().for_each(|b| b.v.tell(&json!({ "test": m["what"] }))),
+            "where" => self.bars.iter().for_each(|b| b.v.tell(&json!({ "test": "where" }))),
+            "test" => self.bars.iter().filter(|b| b.v.place.main).for_each(|b| b.v.tell(&json!({ "test": m["what"] }))),
             "broken" => (self.anew, self.places) = (true, Some(Instant::now())),
             // IVY Toolbox changed the settings. What is pinned is only ever changed here.
             "reload" => {
                 let all = self.cfg.everywhere;
-                self.cfg = BarCfg { pins: std::mem::take(&mut self.cfg.pins), ..BarCfg::load() };
+                let (pins, mine) = (std::mem::take(&mut self.cfg.pins), std::mem::take(&mut self.cfg.start.pins));
+                self.cfg = BarCfg { pins, ..BarCfg::load() };
+                self.cfg.start.pins = mine;
                 self.changed();
                 self.save = None;
                 if all != self.cfg.everywhere {
@@ -346,27 +451,32 @@ impl App {
     }
 
     fn launch(&mut self, key: &str) {
-        let open = self.cfg.pins.iter().find(|p| p.key == key).map(|p| p.open.clone()).or_else(|| apps::pin_of(key, "", &self.wins).map(|p| p.open));
-        if let Some(o) = open {
+        let pin = self.cfg.pins.iter().find(|p| p.key == key).cloned().or_else(|| apps::pin_of(key, "", &self.wins));
+        if let Some(p) = pin {
+            self.count(key, &p.name);
             // Some programs take their time to start, and the bar must not wait for them.
-            std::thread::spawn(move || {
-                unsafe {
-                    let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-                }
-                apps::open(&o);
-            });
+            start::open(p.open);
         }
+    }
+
+    fn count(&mut self, key: &str, name: &str) {
+        self.used.count(key, name);
+        if !self.seen {
+            self.used.save();
+        }
+        self.tell_all(&json!({ "begin": self.begin() }));
     }
 
     /// Where the pointer is: for clicks that go through, and for a hidden bar.
     fn look(&mut self) {
         let (x, y) = sys::pointer();
+        let gone = Duration::from_millis((260.0 * self.slow().max(0.6)) as u64);
         let mut near = false;
         for b in &mut self.bars {
             b.on = b.v.look(x, y);
             let a = b.v.area;
             near |= x >= a.left && x < a.right && y >= a.top && y < a.bottom && b.v.is_up();
-            if b.sinking.is_some_and(|t| t.elapsed() > Duration::from_millis(260)) {
+            if b.sinking.is_some_and(|t| t.elapsed() > gone) {
                 b.sinking = None;
                 b.v.sunk();
             }
@@ -388,21 +498,22 @@ impl App {
         let here = x >= r.left && x < r.right && y >= r.top && y < r.bottom;
         let full = sys::full_screen_on(&r);
         let more = (26.0 * s) as i32;
-        let by_hand = b.on || b.busy || here && if b.v.is_up() { y >= hull.top - more && x >= hull.left - more && x < hull.right + more } else { y >= r.bottom - (REACH * s) as i32 };
+        let by_hand = b.on || b.busy || here && if b.v.is_up() { y >= hull.top - more && x >= hull.left - more && x < hull.right + more } else { y >= r.bottom - (self.cfg.reach * s).max(2.0) as i32 };
         let want = !full && (by_hand || match self.cfg.hide.as_str() {
             "never" => true,
             "always" => false,
             _ => !self.covered(&hull),
         });
+        let (slow, linger) = (self.slow(), Duration::from_millis(self.cfg.linger as u64));
         let b = &mut self.bars[i];
         if want || full {
             b.left = Instant::now();
         }
         // It does not run away the moment the pointer leaves it.
-        let up = want || !full && b.v.is_up() && b.left.elapsed() < Duration::from_millis(420);
+        let up = want || !full && b.v.is_up() && b.left.elapsed() < linger;
         if up != b.v.is_up() {
             b.sinking = (!up).then(Instant::now);
-            b.v.rise(up);
+            b.v.rise(up, slow);
         }
     }
 
@@ -498,7 +609,7 @@ fn main() -> windows::core::Result<()> {
         return Ok(());
     }
     unsafe {
-        let _one = CreateMutexW(None, false, w!("Local\\IvyBarRunning"));
+        let _one = CreateMutexW(None, false, if std::env::var_os("IVY_BAR_TEST").is_some() { w!("Local\\IvyBarTesting") } else { w!("Local\\IvyBarRunning") });
         if GetLastError() == ERROR_ALREADY_EXISTS {
             return Ok(());
         }
@@ -516,12 +627,19 @@ fn main() -> windows::core::Result<()> {
         if seen || args.iter().any(|a| a == "--stay") {
             cfg.hide = "never".into();
         }
+        if !cfg.start.ready {
+            // The Start menu begins with what is pinned in the bar.
+            (cfg.start.pins, cfg.start.ready) = (cfg.pins.clone(), true);
+            if !seen {
+                let _ = cfg.save();
+            }
+        }
         if let Some(l) = after("--look") {
             cfg.wear(&l);
         }
         let inst: HINSTANCE = GetModuleHandleW(None)?.into();
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(desk), hInstance: inst, lpszClassName: bar::DESK, ..Default::default() });
-        let h = CreateWindowExW(WS_EX_TOOLWINDOW, bar::DESK, PCWSTR::null(), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst), None)?;
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(desk), hInstance: inst, lpszClassName: bar::desk_name(), ..Default::default() });
+        let h = CreateWindowExW(WS_EX_TOOLWINDOW, bar::desk_name(), PCWSTR::null(), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst), None)?;
         DESK.set(h.0 as isize);
         HOOK.set(RegisterWindowMessageW(w!("SHELLHOOK")));
         let _ = RegisterShellHookWindow(h);
@@ -529,7 +647,9 @@ fn main() -> windows::core::Result<()> {
             SetWinEventHook(a, z, None, Some(event), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         }
         let stage = Stage::new()?;
-        let mut app = App { desk: h, cfg, stage, bars: vec![], known: Known::default(), wins: vec![], front: 0, last: HashMap::new(), ears: Ears::start(h.0 as isize), seen, save: None, fast: false, places: None, anew: false, quit: false };
+        let mut app = App { desk: h, cfg, stage, bars: vec![], known: Known::default(), wins: vec![], front: 0, last: HashMap::new(), ears: Ears::start(h.0 as isize), clerk: Clerk::start(h.0 as isize, LOOKED_UP), all: Value::Null, all_at: Some(Instant::now()), used: Used::load(), before: 0, seen, save: None, fast: false, places: None, anew: false, quit: false };
+        // So the Start menu is filled when it is opened for the first time.
+        app.clerk.ask(Job::All);
         app.open_bars();
         SetTimer(Some(h), LOOK, 50, None);
         SetTimer(Some(h), TURN, 250, None);
@@ -544,7 +664,13 @@ fn main() -> windows::core::Result<()> {
             if m.hwnd == h {
                 match (m.message, m.wParam.0) {
                     (WM_TIMER, LOOK) => app.look(),
-                    (WM_TIMER, TURN) => app.turn(),
+                    // What was looked up is fetched here as well: a message that comes while the
+                    // bars are being made is gone.
+                    (WM_TIMER, TURN) => {
+                        app.turn();
+                        app.looked_up();
+                    }
+                    (LOOKED_UP, _) => app.looked_up(),
                     (SENSED, _) => {
                         let s = app.sense();
                         app.bars.iter().for_each(|b| b.v.tell(&json!({ "sense": s })));

@@ -1,5 +1,5 @@
 :root, .night { --ink: #fff; --ink2: rgba(255,255,255,.72); --hover: rgba(255,255,255,.16); --press: rgba(255,255,255,.26); --line: rgba(255,255,255,.16); --mark: #fff; --shade: rgba(0,0,0,.55); }
-:root { --tall: 58px; --pic: 38px; --soft: cubic-bezier(.2,.9,.25,1); }
+:root { --tall: 58px; --pic: 38px; --ends: 8px; --dots: 3px; --clock: 1; --hue: var(--press); --soft: cubic-bezier(.2,.9,.25,1); }
 .day { --ink: #12141b; --ink2: rgba(18,20,27,.70); --hover: rgba(18,20,27,.10); --press: rgba(18,20,27,.18); --line: rgba(18,20,27,.14); --mark: #12141b; --shade: rgba(255,255,255,.95); }
 * { box-sizing: border-box; margin: 0; user-select: none; -webkit-user-drag: none; }
 html, body { height: 100%; overflow: hidden; background: transparent; font: 13px/1.35 "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--ink); cursor: default; }
@@ -8,7 +8,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 3.6; stroke-linecap: round
 
 #bar { position: absolute; left: 50%; bottom: 64px; height: var(--tall); transform: translateX(-50%); display: flex; align-items: stretch; white-space: nowrap; }
 body.wide #bar { left: 12px; right: 12px; transform: none; justify-content: space-between; }
-.isle { display: flex; align-items: center; padding: 0 8px; }
+.isle { display: flex; align-items: center; padding: 0 var(--ends); }
 body.split #bar { gap: 14px; }
 #left:empty, #right:empty { display: none; }
 .clock b, .clock span, #start svg, #search svg, .pair svg { filter: drop-shadow(0 0 2px var(--shade)) drop-shadow(0 0 5px var(--shade)); }
@@ -21,8 +21,8 @@ body.split #bar { gap: 14px; }
 .pair { display: flex; align-items: center; gap: 9px; padding: 0 13px; }
 .pair svg { width: calc(var(--tall) * .34); height: calc(var(--tall) * .34); }
 .clock { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; padding: 0 14px; line-height: 1.2; }
-.clock b { font-weight: 600; font-size: calc(var(--tall) * .245); font-variant-numeric: tabular-nums; }
-.clock span { font-size: calc(var(--tall) * .195); color: var(--ink2); }
+.clock b { font-weight: 600; font-size: calc(var(--tall) * .245 * var(--clock)); font-variant-numeric: tabular-nums; }
+.clock span { font-size: calc(var(--tall) * .195 * var(--clock)); color: var(--ink2); }
 body.slim #search, body.slim #quick, body.slim .clock span { display: none; }
 .sep { width: 1px; height: 44%; background: var(--line); margin: 0 5px; flex: none; }
 
@@ -32,11 +32,11 @@ body.slim #search, body.slim #quick, body.slim .clock span { display: none; }
 .app img { width: 100%; height: 100%; display: block; filter: drop-shadow(0 2px 4px rgba(0,0,0,.34)); transition: filter .15s; }
 .app .pic i { position: absolute; inset: 0; border-radius: 26%; display: grid; place-items: center; background: linear-gradient(150deg, #8a93ab, #545c75); color: #fff; font: 600 18px "Segoe UI"; }
 .app:active img { filter: drop-shadow(0 1px 2px rgba(0,0,0,.4)) brightness(.84); }
-.app .on { position: absolute; bottom: 3px; left: 50%; height: 3px; width: 4px; margin-left: -2px; border-radius: 3px; background: var(--mark); opacity: 0; transition: width .4s cubic-bezier(.3,1.6,.5,1), margin .4s cubic-bezier(.3,1.6,.5,1), opacity .25s; }
+.app .on { position: absolute; bottom: 3px; left: 50%; height: var(--dots); width: calc(var(--dots) * 1.35); transform: translateX(-50%); border-radius: 9px; background: var(--mark); opacity: 0; transition: width .4s cubic-bezier(.3,1.6,.5,1), opacity .25s; }
 .app.open .on { opacity: .62; }
-.app.many .on { width: 9px; margin-left: -4.5px; }
-.app.active .on { width: 18px; margin-left: -9px; opacity: 1; }
-.app.calls .on { opacity: 1; background: #ff9f43; width: 18px; margin-left: -9px; animation: call 1.2s ease-in-out infinite; }
+.app.many .on { width: calc(var(--dots) * 3); }
+.app.active .on { width: calc(var(--dots) * 6); opacity: 1; }
+.app.calls .on { opacity: 1; background: #ff9f43; width: calc(var(--dots) * 6); animation: call 1.2s ease-in-out infinite; }
 @keyframes call { 50% { opacity: .35; } }
 .app.drag { z-index: 3; }
 
@@ -65,11 +65,18 @@ body.slim #search, body.slim #quick, body.slim .clock span { display: none; }
 .win .shot { height: 118px; border-radius: 8px; background: var(--hover); display: grid; place-items: center; color: var(--ink2); font-size: 12px; }
 
 #looks { width: 752px; padding: 16px 18px 15px; }
+.seg { display: flex; gap: 3px; padding: 3px; border-radius: 17px; background: var(--hover); margin-right: 12px; }
+.seg button { padding: 5px 13px; border-radius: 14px; font-size: 12px; font-weight: 500; transition: background .2s; }
+.seg button:hover { background: var(--hover); } .seg button.sure { background: var(--mark); color: #fff; } body:not(.day) .seg button.sure { color: #12141b; }
+.lays { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.lay { position: relative; height: 92px; border-radius: 10px; overflow: hidden; margin-bottom: 5px; background: linear-gradient(160deg, #3c5bd6, #9a4fd0 60%, #f06a9b); }
+.lay p { position: absolute; left: 50%; bottom: 9px; transform: translateX(-50%); border-radius: 7px; background: rgba(20,22,34,.5); border: 1px solid rgba(255,255,255,.35); padding: 5px; display: grid; gap: 3px; align-content: start; }
+.lay p i { height: 7px; border-radius: 2.5px; background: rgba(255,255,255,.8); } .lay p b { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: rgba(255,255,255,.35); }
 #looks header { display: flex; align-items: center; margin-bottom: 11px; }
 #looks h3 { font: 600 17px "Segoe UI Variable Display", "Segoe UI"; flex: 1; }
-#looks header button { width: 28px; height: 28px; border-radius: 14px; display: grid; place-items: center; }
-#looks header button:hover { background: var(--hover); }
-#looks header svg { width: 14px; height: 14px; stroke-width: 5; }
+#looks header > button { width: 28px; height: 28px; border-radius: 14px; display: grid; place-items: center; }
+#looks header > button:hover { background: var(--hover); }
+#looks header > button svg { width: 14px; height: 14px; stroke-width: 5; }
 .cards { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
 .card { padding: 5px 5px 6px; border-radius: 14px; transition: background .15s, transform .45s cubic-bezier(.3,1.7,.5,1); text-align: center; font-size: 12px; font-weight: 500; }
 .card:hover { background: var(--hover); transform: translateY(-2px) scale(1.02); }

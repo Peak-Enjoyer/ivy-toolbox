@@ -364,9 +364,17 @@ A program of its own, `IVY Bar.exe` (`src/bin/ivy_bar.rs`, `src/bar`, page in `u
   IVY Toolbox writes that file and sends `reload` (`bar::change`, `WM_COPYDATA` to the window `IvyBarDesk`).
 - A page that fails or never answers is made anew with a new browser part. It happens when the bar is started while another one is just ending.
 - Measured on 2027-01-01 on the 3440 x 1440 monitor with moving pictures behind it: 0.3 % of the processor, 124 MB with the browser part (23 MB its own).
-- To look at it: `cargo build --bin ivy_bar`, then `--stay` never hides it, `--seen` lets it be photographed (the glass then looks behind itself only once), `--look frost`, `--for 20`,
-  `--say "{\"cmd\":\"test\",\"what\":\"looks\"}"` (also `menu`, `peek`, `mouse`). Development builds read `ui/bar` from the project, so the page changes without building.
-- Not done yet: icons of the programs next to the clock, hiding the Windows taskbar and bringing it back after a crash.
+- To look at it: `cargo build --bin ivy_bar`, then with `IVY_BAR_TEST=1` `--stay` never hides it, `--seen` lets it be photographed (the glass then looks behind itself only once), `--look frost`, `--for 20`,
+  `--say "{\"cmd\":\"test\",\"what\":\"looks\"}"` (also `start`, `type calc`, `all`, `looks icons`, `looks start`, `looks place`, `menu`, `peek`, `mouse`). Development builds read `ui/bar` from the project, so the page changes without building.
+- **Always set `IVY_BAR_TEST=1` for tests.** Only one bar runs at a time, and without it the orders of a test go to the one the user has open and change or close it. Orders with `test` go to
+  the main monitor only: a Start menu on each of three monitors would take the keyboard from the others.
+- The Start menu (`start.rs`, `ui/bar/start.js`) is one more piece of the same glass. Apps come from `shell:AppsFolder`, looked up by a thread of its own; pictures are asked for when they can be seen.
+  While it is open the window has the keyboard (`View::take_keys`), on closing it goes back to the window before. It closes on `WM_ACTIVATE` of another window.
+  Enter opens the first hit, so the search must not guess: letters that are left out count only close together and from the start of a word.
+- `data/bar/used.json` holds which apps are opened how often. Like `bar.json` it is never uploaded.
+- A message posted while the bars are being made is lost (WebView2 waits with a loop of its own), so what the thread found is also fetched with the timer.
+- Hidden, a bar comes up when the pointer is `reach` pixels from the bottom of its monitor; `pace` stretches the springs, `linger` is how long it stays.
+- Not done yet: icons of the programs next to the clock, the Windows key for this Start menu, hiding the Windows taskbar and bringing it back after a crash.
 
 ## IVY AI (the Claude app in the window)
 

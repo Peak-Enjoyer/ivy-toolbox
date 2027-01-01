@@ -18,8 +18,8 @@ use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
 
-/// So many pieces of glass at once: three drops, a menu, a panel, and one to spare.
-pub const MOST: usize = 6;
+/// So many pieces of glass at once: three drops, a name, a menu, previews, the gallery and Start.
+pub const MOST: usize = 8;
 /// The softened pictures get half as big so many times.
 const DEEP: usize = 5;
 
@@ -81,7 +81,7 @@ struct Card {
 const SHADER: &str = r#"
 cbuffer B : register(b0) {
   float2 size; float time; float count;
-  float4 rect[6]; float4 more[6];
+  float4 rect[8]; float4 more[8];
   float4 tint; float4 tint2; float4 neon;
   float4 lens;  // how far it bends, how wide the edge is, rainbow, light on the rim
   float4 look;  // how much of the soft picture, strength of colors, lighter or darker, shadow
@@ -177,7 +177,9 @@ float4 glass(V v) : SV_Target {
   }
   // Menus are filled, so small writing can be read whatever is behind them.
   float full = 0; [loop] for (int j = 0; j < (int)count; j++) full = max(full, more[j].w * smoothstep(0, 10 * s, -box(p, rect[j], more[j].x)));
-  float3 wall = tint2.a > 0.5 ? float3(0.965, 0.972, 0.985) : float3(0.068, 0.072, 0.10);
+  // In the color of the glass, so a menu belongs to its bar.
+  float3 hue = color - dot(color, float3(0.2126, 0.7152, 0.0722));
+  float3 wall = tint2.a > 0.5 ? saturate(float3(0.965, 0.972, 0.985) + hue * 0.16) : saturate(float3(0.068, 0.072, 0.10) + hue * 0.22);
   c = lerp(c, wall, full); cover = lerp(cover, 1, full);
   float3 add = 0;
   // Light from the top left runs along the rim and comes out again on the other side.

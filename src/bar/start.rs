@@ -38,11 +38,13 @@ pub struct StartCfg {
     pub places: bool,
     pub power: bool,
     pub pins: Vec<Pin>,
+    /// the pins of the bar were taken over once
+    pub ready: bool,
 }
 
 impl Default for StartCfg {
     fn default() -> Self {
-        StartCfg { on: true, style: "tiles".into(), middle: false, cols: 6.0, size: 44.0, fill: 58.0, names: true, used: true, places: true, power: true, pins: vec![] }
+        StartCfg { on: true, style: "tiles".into(), middle: false, cols: 6.0, size: 44.0, fill: 58.0, names: true, used: true, places: true, power: true, pins: vec![], ready: false }
     }
 }
 

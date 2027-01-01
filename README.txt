@@ -20,8 +20,9 @@ with twelve apps in it:
                   place of the phone app HappyLighting
   IVY Bright      one brightness for all monitors, in place of a brightness
                   app such as Brightness Control
-  Floating Taskbar  a taskbar of liquid glass that hangs above your desktop,
-                  with your programs, live window previews and 13 looks
+  Floating Taskbar  a taskbar and a Start menu of liquid glass on every
+                  monitor, with your programs, live window previews and 13
+                  looks
   Taskbar Fix     a taskbar that hides by itself opens sooner, glides up
                   and fades out smoothly, and makes no jump, on every monitor
   IVY Volume      the mouse wheel at the bottom of any monitor turns the
@@ -362,9 +363,10 @@ HOW TO USE IT
   scroll. It cannot work while a program that runs as administrator is in
   front: Windows keeps the wheel from other programs then.
 
-  Floating Taskbar: switch it on on its page. A bar of glass shows up above
-  the bottom of the main monitor, with the programs pinned to your Windows
-  taskbar and everything that is open. The Windows taskbar stays as it is.
+  Floating Taskbar: switch it on on its page. Move the pointer to the bottom
+  of any monitor and a bar of glass comes up, with the programs pinned to
+  your Windows taskbar and everything that is open. The Windows taskbar
+  stays as it is.
   A click opens a program, brings its window to the front or puts it away;
   with several windows it goes from one to the next. Rest on an icon for
   live previews, right-click it for its windows, drag pinned ones to sort
@@ -372,13 +374,29 @@ HOW TO USE IT
   turns the volume. The clock opens Windows' calendar and notifications,
   the two icons beside it Windows' quick settings.
 
-  Its looks: right-click the bar between the icons, then "Glass and looks",
-  or use its page in IVY Toolbox. There are 13, from Liquid Glass and
-  Crystal to Acrylic, Aurora and Neon Edge. How see-through, blurred, bent,
-  tall and round it is can be set, and its color.
-  "Until a window covers it" hides the bar below other windows; move the
-  pointer to the bottom of the monitor and it comes back. It stays away from
-  full-screen games and videos.
+  Its Start menu opens with the leaf on the left, on the monitor where you
+  click it. Type to search apps and the pages of Windows' settings; Enter
+  opens the first one, the arrow keys choose, Esc closes. Right-click an app
+  to pin it to Start or to the bar, drag pinned ones to sort them. At the
+  bottom are folders, the looks, lock, sleep, restart and shut down; the
+  last two ask once more. The Windows key still opens the menu of Windows.
+  What you open often is remembered on this PC only.
+
+  Customize it: right-click the bar between the icons, then "Customize", or
+  use its page in IVY Toolbox.
+    Glass           13 looks, from Liquid Glass and Crystal to Acrylic,
+                    Aurora and Neon Edge, and how see-through, blurred, bent
+                    and round it is, and its color. The Start menu follows.
+    Icons           their size, the distance between them, the room at the
+                    ends, the height of the bar, the marks under open apps
+                    and the size of the clock
+    Start menu      four layouts (Tiles, Classic, Spotlight, Slim), icons in
+                    a row, their size, and what is shown
+    Hide and place  whether it hides by itself, only below a window or
+                    never; how far from the bottom the pointer brings it up;
+                    how high it floats; its speed; how long it stays; and on
+                    which monitors
+  It stays away from full-screen games and videos.
   Real glass cannot be seen in screenshots, because it has to leave itself
   out of its picture of the screen. "Show in screenshots" uses Windows'
   acrylic instead. If the bar should ever be stuck, end "IVY Bar.exe" in the

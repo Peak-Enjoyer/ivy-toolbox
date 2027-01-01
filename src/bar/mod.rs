@@ -10,6 +10,7 @@
 //! ignores: never put them into `config.json`, that file is public.
 pub mod apps;
 pub mod glass;
+pub mod start;
 pub mod view;
 
 use serde::{Deserialize, Serialize};
@@ -75,11 +76,19 @@ pub struct Shape {
     pub grow: f32,
     /// only the icons: no search, no volume, no date
     pub slim: bool,
+    /// size of the icons, room between them and at the ends of the bar, in pixels
+    pub icon: f32,
+    pub space: f32,
+    pub ends: f32,
+    /// size of the mark under open programs, 0 is none
+    pub dots: f32,
+    /// size of the clock in percent
+    pub clock: f32,
 }
 
 impl Default for Shape {
     fn default() -> Self {
-        Shape { tall: 58.0, round: 100.0, wide: false, split: false, grow: 45.0, slim: false }
+        Shape { tall: 58.0, round: 100.0, wide: false, split: false, grow: 45.0, slim: false, icon: 38.0, space: 12.0, ends: 8.0, dots: 3.0, clock: 100.0 }
     }
 }
 
@@ -101,7 +110,7 @@ pub fn presets() -> Vec<Preset> {
     let p = |id, name, about, glass, shape| Preset { id, name, about, glass, shape };
     vec![
         p("liquid", "Liquid Glass", "Clear glass that bends what is behind it", g(), s()),
-        p("crystal", "Crystal", "Nearly invisible, with a rainbow in its edge", Glass { blur: 5.0, solid: 8.0, bend: 90.0, edge: 24.0, prism: 85.0, rim: 95.0, vivid: 115.0, ..g() }, Shape { tall: 62.0, ..s() }),
+        p("crystal", "Crystal", "Nearly invisible, with a rainbow in its edge", Glass { blur: 5.0, solid: 8.0, bend: 90.0, edge: 24.0, prism: 85.0, rim: 95.0, vivid: 115.0, ..g() }, Shape { tall: 62.0, icon: 41.0, ..s() }),
         p("frost", "Frosted", "Milky and soft, like a cold window", Glass { blur: 62.0, solid: 30.0, tint: "#f4f8ff".into(), tint2: "#e4ecfb".into(), bend: 30.0, edge: 14.0, prism: 8.0, rim: 60.0, grain: 22.0, ..g() }, s()),
         p("smoke", "Smoked Glass", "Dark glass, good above bright pictures", Glass { blur: 34.0, solid: 52.0, tint: "#101218".into(), tint2: "#191c26".into(), bend: 45.0, prism: 16.0, rim: 50.0, vivid: 140.0, shade: 60.0, ..g() }, s()),
         p("acrylic", "Acrylic", "The blur of Windows itself, lightest on the PC", { let (tint, tint2) = both("#20222c"); Glass { live: false, blur: 60.0, solid: 46.0, tint, tint2, bend: 0.0, prism: 0.0, rim: 38.0, grain: 18.0, ..g() } }, Shape { round: 42.0, grow: 0.0, ..s() }),
@@ -111,8 +120,8 @@ pub fn presets() -> Vec<Preset> {
         p("blossom", "Blossom", "Warm pink and peach", Glass { blur: 30.0, solid: 36.0, tint: "#ff9ec4".into(), tint2: "#ffd0a6".into(), bend: 55.0, prism: 25.0, rim: 80.0, light: 4.0, ..g() }, s()),
         p("aurora", "Aurora", "Green and violet light that drifts slowly", Glass { blur: 46.0, solid: 50.0, tint: "#15b58a".into(), tint2: "#7a3ff2".into(), bend: 50.0, prism: 30.0, rim: 60.0, vivid: 150.0, flow: 100.0, ..g() }, s()),
         p("neon", "Neon Edge", "Black glass with a shining line around it", Glass { blur: 30.0, solid: 64.0, tint: "#07070d".into(), tint2: "#0c0a18".into(), bend: 35.0, prism: 10.0, rim: 20.0, neon: 80.0, neon_color: "#4fd8ff".into(), ..g() }, Shape { round: 60.0, ..s() }),
-        p("pebble", "Pebble", "Small and thick, only the icons", Glass { blur: 12.0, solid: 14.0, bend: 100.0, edge: 28.0, prism: 45.0, rim: 100.0, shade: 60.0, ..g() }, Shape { tall: 52.0, grow: 70.0, slim: true, ..s() }),
-        p("shelf", "Glass Shelf", "From one side of the monitor to the other", Glass { blur: 24.0, solid: 20.0, bend: 50.0, edge: 14.0, rim: 65.0, ..g() }, Shape { tall: 52.0, round: 50.0, wide: true, grow: 20.0, ..s() }),
+        p("pebble", "Pebble", "Small and thick, only the icons", Glass { blur: 12.0, solid: 14.0, bend: 100.0, edge: 28.0, prism: 45.0, rim: 100.0, shade: 60.0, ..g() }, Shape { tall: 52.0, icon: 34.0, grow: 70.0, slim: true, ..s() }),
+        p("shelf", "Glass Shelf", "From one side of the monitor to the other", Glass { blur: 24.0, solid: 20.0, bend: 50.0, edge: 14.0, rim: 65.0, ..g() }, Shape { tall: 52.0, icon: 34.0, round: 50.0, wide: true, grow: 20.0, ..s() }),
     ]
 }
 
@@ -139,6 +148,15 @@ pub struct BarCfg {
     pub everywhere: bool,
     /// "never", "overlap" or "always"
     pub hide: String,
+    /// So close to the bottom of the monitor the pointer brings a hidden bar up, in pixels.
+    pub reach: f32,
+    /// So high above the bottom it floats, in pixels.
+    pub gap: f32,
+    /// how quickly it comes and goes, 0 to 100
+    pub pace: f32,
+    /// so long it stays after the pointer left it, in milliseconds
+    pub linger: f32,
+    pub start: start::StartCfg,
     /// Can be seen in screenshots. Real glass has to look past itself, so it cannot then.
     pub shots: bool,
     pub pins: Vec<Pin>,
@@ -148,7 +166,7 @@ pub struct BarCfg {
 
 impl Default for BarCfg {
     fn default() -> Self {
-        BarCfg { on: false, preset: "liquid".into(), glass: Glass::default(), shape: Shape::default(), everywhere: false, hide: "overlap".into(), shots: false, pins: vec![], asked: false }
+        BarCfg { on: false, preset: "liquid".into(), glass: Glass::default(), shape: Shape::default(), everywhere: true, hide: "always".into(), reach: 44.0, gap: 64.0, pace: 50.0, linger: 400.0, start: Default::default(), shots: false, pins: vec![], asked: false }
     }
 }
 
@@ -156,7 +174,7 @@ impl BarCfg {
     pub fn tidy(mut self) -> BarCfg {
         let d = Glass::default();
         let g = &mut self.glass;
-        for (v, lo, hi, usual) in [(&mut g.blur, 0.0, 100.0, d.blur), (&mut g.solid, 0.0, 100.0, d.solid), (&mut g.vivid, 0.0, 200.0, d.vivid), (&mut g.light, -50.0, 50.0, d.light), (&mut g.bend, 0.0, 100.0, d.bend), (&mut g.edge, 4.0, 40.0, d.edge), (&mut g.prism, 0.0, 100.0, d.prism), (&mut g.rim, 0.0, 100.0, d.rim), (&mut g.neon, 0.0, 100.0, d.neon), (&mut g.shade, 0.0, 100.0, d.shade), (&mut g.grain, 0.0, 100.0, d.grain), (&mut g.flow, 0.0, 100.0, d.flow), (&mut self.shape.tall, 40.0, 88.0, 58.0), (&mut self.shape.round, 0.0, 100.0, 100.0), (&mut self.shape.grow, 0.0, 100.0, 45.0)] {
+        for (v, lo, hi, usual) in [(&mut g.blur, 0.0, 100.0, d.blur), (&mut g.solid, 0.0, 100.0, d.solid), (&mut g.vivid, 0.0, 200.0, d.vivid), (&mut g.light, -50.0, 50.0, d.light), (&mut g.bend, 0.0, 100.0, d.bend), (&mut g.edge, 4.0, 40.0, d.edge), (&mut g.prism, 0.0, 100.0, d.prism), (&mut g.rim, 0.0, 100.0, d.rim), (&mut g.neon, 0.0, 100.0, d.neon), (&mut g.shade, 0.0, 100.0, d.shade), (&mut g.grain, 0.0, 100.0, d.grain), (&mut g.flow, 0.0, 100.0, d.flow), (&mut self.shape.tall, 40.0, 88.0, 58.0), (&mut self.shape.round, 0.0, 100.0, 100.0), (&mut self.shape.grow, 0.0, 100.0, 45.0), (&mut self.shape.icon, 16.0, 80.0, 38.0), (&mut self.shape.space, 0.0, 40.0, 12.0), (&mut self.shape.ends, 0.0, 40.0, 8.0), (&mut self.shape.dots, 0.0, 8.0, 3.0), (&mut self.shape.clock, 60.0, 160.0, 100.0), (&mut self.reach, 2.0, 200.0, 44.0), (&mut self.gap, 0.0, 160.0, 64.0), (&mut self.pace, 0.0, 100.0, 50.0), (&mut self.linger, 0.0, 3000.0, 400.0)] {
             *v = if v.is_finite() { v.clamp(lo, hi) } else { usual };
         }
         for c in [&mut g.tint, &mut g.tint2, &mut g.neon_color] {
@@ -165,8 +183,9 @@ impl BarCfg {
             }
         }
         if !["never", "overlap", "always"].contains(&self.hide.as_str()) {
-            self.hide = "overlap".into();
+            self.hide = "always".into();
         }
+        self.start.tidy();
         self.pins.retain(|p| !p.key.is_empty());
         self.pins.truncate(60);
         self
@@ -182,7 +201,7 @@ impl BarCfg {
     /// Changes one setting by its place, such as "/glass/blur". Only what is there already can
     /// be changed, and only to something of the same kind.
     pub fn set(&mut self, at: &str, v: &serde_json::Value) -> bool {
-        let allowed = at.starts_with("/glass/") || at.starts_with("/shape/") || ["/everywhere", "/hide", "/shots", "/on"].contains(&at);
+        let allowed = at.starts_with("/glass/") || at.starts_with("/shape/") || at.starts_with("/start/") && at != "/start/pins" || ["/everywhere", "/hide", "/shots", "/on", "/reach", "/gap", "/pace", "/linger"].contains(&at);
         let Ok(mut all) = serde_json::to_value(&*self) else { return false };
         let Some(old) = all.pointer_mut(at).filter(|_| allowed) else { return false };
         if std::mem::discriminant(old) != std::mem::discriminant(v) {
@@ -223,13 +242,16 @@ fn file() -> PathBuf {
 
 // ---- the way in, for IVY Toolbox and for a second start of the program
 
-/// Its hidden window that takes orders.
-pub const DESK: PCWSTR = w!("IvyBarDesk");
+/// Its hidden window that takes orders. A bar started for tests has another name (`IVY_BAR_TEST`),
+/// so it never gives orders to the one that is in use, and both can run.
+pub fn desk_name() -> PCWSTR {
+    if std::env::var_os("IVY_BAR_TEST").is_some() { w!("IvyBarDeskTest") } else { w!("IvyBarDesk") }
+}
 pub const EXE: &str = "IVY Bar.exe";
 const MARK: usize = 0x4956_5942;
 
 pub fn desk() -> Option<HWND> {
-    unsafe { FindWindowW(DESK, None).ok().filter(|h| !h.is_invalid()) }
+    unsafe { FindWindowW(desk_name(), None).ok().filter(|h| !h.is_invalid()) }
 }
 
 /// Hands an order to the running bar. False if none runs or it does not answer.
@@ -316,7 +338,10 @@ mod tests {
         assert!(c.set("/glass/blur", &json!(900)) && c.glass.blur == 100.0);
         assert!(c.set("/glass/tint", &json!("#102030")) && c.glass.tint == "#102030");
         assert!(c.set("/glass/tint", &json!("red")) && c.glass.tint == "#ffffff");
-        assert!(c.set("/hide", &json!("sideways")) && c.hide == "overlap");
+        assert!(c.set("/hide", &json!("sideways")) && c.hide == "always");
+        assert!(c.set("/reach", &json!(120)) && c.reach == 120.0 && c.set("/gap", &json!(-9)) && c.gap == 0.0);
+        assert!(c.set("/start/style", &json!("slim")) && c.start.style == "slim" && c.set("/start/cols", &json!(7)) && c.start.cols == 7.0);
+        assert!(!c.set("/start/pins", &json!([])));
         // Not what it is, not there, or none of the page's business.
         assert!(!c.set("/glass/blur", &json!("much")) && !c.set("/glass/nothing", &json!(1)) && !c.set("/pins", &json!([])));
     }

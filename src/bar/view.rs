@@ -35,11 +35,11 @@ use windows_numerics::Vector2;
 const CLASS: PCWSTR = w!("IvyBar");
 const HOME: &str = "https://ivy.bar/";
 /// Room above the bar for menus and the gallery, before scaling
-pub const ROOM: f32 = 640.0;
+pub const ROOM: f32 = 780.0;
 
 const FRAME: &str = include_str!("../../ui/bar/bar.html");
-const STYLE: &str = include_str!("../../ui/bar/bar.css");
-const SCRIPT: &str = include_str!("../../ui/bar/bar.js");
+const STYLE: &str = concat!(include_str!("../../ui/bar/bar.css"), include_str!("../../ui/bar/start.css"));
+const SCRIPT: &str = concat!(include_str!("../../ui/bar/bar.js"), include_str!("../../ui/bar/start.js"));
 /// The pictures of the looks, shared with the page in IVY Toolbox
 pub const LOOKS: &str = include_str!("../../ui/bar/looks.js");
 pub const LOOKS_STYLE: &str = include_str!("../../ui/bar/looks.css");
@@ -49,7 +49,7 @@ pub fn html() -> String {
     #[cfg(debug_assertions)]
     {
         let read = |n: &str| std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/ui/bar/").to_string() + n);
-        if let (Ok(f), Ok(s), Ok(j)) = (read("bar.html"), read("looks.css").and_then(|a| Ok(a + &read("bar.css")?)), read("looks.js").and_then(|a| Ok(a + &read("bar.js")?))) {
+        if let (Ok(f), Ok(s), Ok(j)) = (read("bar.html"), read("looks.css").and_then(|a| Ok(a + &read("bar.css")? + &read("start.css")?)), read("looks.js").and_then(|a| Ok(a + &read("bar.js")? + &read("start.js")?))) {
             return f.replacen("/*STYLE*/", &s, 1).replacen("/*SCRIPT*/", &format!("\"use strict\";\n{j}"), 1);
         }
     }
@@ -348,7 +348,8 @@ impl View {
     }
 
     /// Up it comes with a small bounce, down it goes softly. Turning round on the way is fine.
-    pub fn rise(&self, up: bool) {
+    /// `slow` is 1 for the usual speed, 2 takes twice as long.
+    pub fn rise(&self, up: bool, slow: f32) {
         if self.up.replace(up) == up {
             return;
         }
@@ -361,12 +362,12 @@ impl View {
             }
             let move_ = self.compositor.CreateSpringScalarAnimation()?;
             move_.SetDampingRatio(if up { 0.68 } else { 1.0 })?;
-            move_.SetPeriod(time(if up { 62 } else { 48 }))?;
+            move_.SetPeriod(time(((if up { 62.0 } else { 48.0 }) * slow) as i64))?;
             move_.SetFinalValue(&number(if up { 0.0 } else { 46.0 * self.place.scale })?)?;
             self.root.StartAnimation(&HSTRING::from("Offset.Y"), &move_)?;
             let fade = self.compositor.CreateScalarKeyFrameAnimation()?;
             fade.InsertKeyFrame(1.0, if up { 1.0 } else { 0.0 })?;
-            fade.SetDuration(time(if up { 130 } else { 190 }))?;
+            fade.SetDuration(time(((if up { 130.0 } else { 190.0 }) * slow) as i64))?;
             self.root.StartAnimation(&HSTRING::from("Opacity"), &fade)
         })();
     }
@@ -380,6 +381,14 @@ impl View {
                 let _ = self.control.SetIsVisible(false);
                 let _ = ShowWindow(self.win, SW_HIDE);
             }
+        }
+    }
+
+    /// The keyboard goes to the page, for typing into the Start menu. Only when it was opened by hand.
+    pub fn take_keys(&self) {
+        unsafe {
+            let _ = SetForegroundWindow(self.win);
+            let _ = self.control.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
         }
     }
 
@@ -459,6 +468,13 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
     let Some(v) = view else { return DefWindowProcW(h, m, wp, lp) };
     let kind = match m {
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+        // Another window is used now: the Start menu closes.
+        WM_ACTIVATE => {
+            if wp.0 & 0xFFFF == 0 {
+                say(h.0 as isize, serde_json::json!({ "cmd": "away" }));
+            }
+            return DefWindowProcW(h, m, wp, lp);
+        }
         WM_MOUSEMOVE => COREWEBVIEW2_MOUSE_EVENT_KIND_MOVE,
         WM_LBUTTONDOWN => COREWEBVIEW2_MOUSE_EVENT_KIND_LEFT_BUTTON_DOWN,
         WM_LBUTTONUP => COREWEBVIEW2_MOUSE_EVENT_KIND_LEFT_BUTTON_UP,
