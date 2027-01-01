@@ -214,7 +214,7 @@ document.documentElement.addEventListener("pointerleave", () => { mouse = null; 
 addEventListener("pointerdown", e => { const out = (p, id) => p.open && !e.target.closest(id); if (out(pops.menu, "#menu")) close_(pops.menu); if (out(pops.looks, "#looks") && !e.target.closest("#menu")) close_(pops.looks); }, true);
 addEventListener("contextmenu", e => { e.preventDefault(); if (!e.target.closest(".app") && e.target.closest("#bar")) barMenu(e.clientX); });
 addEventListener("wheel", e => { if (e.target.closest("#bar")) { say({ cmd: "volume", by: e.deltaY < 0 ? 2 : -2 }); if (S.sense) { tip = "volume"; hidePeek(); tipFor("volume", volumeWords(), middle($("#quick").offsetWidth ? $("#quick") : $("#bar"))); } } }, { passive: true });
-$("#search").onclick = () => say({ cmd: "search" }); $("#quick").onclick = () => say({ cmd: "quick" }); $("#clock").onclick = () => say({ cmd: "notes" });
+$("#quick").onclick = () => say({ cmd: "quick" }); $("#clock").onclick = () => say({ cmd: "notes" });
 $("#quick").onauxclick = e => { if (e.button === 1) say({ cmd: "volume", mute: true }); };
 addEventListener("resize", wake);
 

@@ -102,8 +102,10 @@ addEventListener("pointermove", e => {
   home.insertBefore(held.t, all.indexOf(o) > all.indexOf(held.t) ? o.nextSibling : o); all.forEach((t, i) => { const r = t.getBoundingClientRect(), x = was[i].left - r.left, y = was[i].top - r.top; if (x || y) t.animate([{ transform: `translate(${x}px,${y}px)` }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(.2,1.25,.4,1)" }); });
 });
 addEventListener("pointerup", () => { if (!held) return; const h = held; h.t.classList.remove("drag"); if (h.moved) say({ cmd: "start_order", keys: [...h.t.parentNode.children].map(t => t.dataset.key) }); setTimeout(() => { held = null; }, 0); });
-addEventListener("pointerdown", e => { const c = $("#begin .ctx"); if (c && !e.target.closest(".ctx")) c.remove(); if (pops.begin.open && !e.target.closest("#begin") && !e.target.closest("#start")) shutStart(); }, true);
-$("#start").onclick = openStart; $("#start").oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); shutStart(); showMenu(middle($("#start")), line("Customize the Start menu…", () => openLooks("start")), line("Windows tools (Win + X)", () => say({ cmd: "power_menu" })), line("Start menu of Windows", () => say({ cmd: "start" }))); };
+addEventListener("pointerdown", e => { const c = $("#begin .ctx"); if (c && !e.target.closest(".ctx")) c.remove(); if (pops.begin.open && !e.target.closest("#begin") && !e.target.closest("#start, #search")) shutStart(); }, true);
+$("#start").onclick = openStart;
+// The magnifier opens the same menu, with the field for searching. Once it is open it only goes back to that field.
+$("#search").onclick = () => { if (!begin().on) return say({ cmd: "search" }); if (!pops.begin.open) return openStart(); say({ cmd: "focus", v: true }); $("#seek").focus(); }; $("#start").oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); shutStart(); showMenu(middle($("#start")), line("Customize the Start menu…", () => openLooks("start")), line("Windows tools (Win + X)", () => say({ cmd: "power_menu" })), line("Start menu of Windows", () => say({ cmd: "start" }))); };
 window.chrome.webview.addEventListener("message", e => {
   const m = e.data; for (const k of ["pages", "places"]) if (k in m) S[k] = m[k]; let draw = false;
   if (m.all) { draw = JSON.stringify(m.all) !== JSON.stringify(S.all); S.all = m.all; } if (m.begin) { S.begin = m.begin; draw = true; }
