@@ -165,7 +165,7 @@ function tickGlass(now) {
   const want = quick ? 15 : 31; if (ms < 400) pace(ms, want + 2); const next = () => performance.now() - now >= want - 3 ? tick() : requestAnimationFrame(next); requestAnimationFrame(next);
 
 }
-const wake = () => { if (!tick.on && deco) { tick.on = true; decoAt = performance.now(); tick(); } };
+const wake = () => { if (!tick.on && deco) { tick.on = true; decoAt = performance.now(); try { tick(); } catch (e) { tick.on = false; console.error(e); } } };
 addEventListener("focus", wake); document.addEventListener("visibilitychange", wake);
 // `UI.theme` is the theme one sees, `UI.mine` one's own. They differ while a sync preset brought its own look.
 const dress = () => (S && S.dress) || {};
@@ -205,17 +205,11 @@ function drawKeep() {
 }
 const colorsOf = id => (THEME(id).n || "").split(" ");
 // What a preset wears; what it leaves alone is shown as it is now.
-function lookOf(id, name) {
-  const o = (dress().all || {})[id]; if (!o || dress().off || !o.theme && !o.bar && !o.start) return null;
-  const own = (S.bar || {}).cfg, e = outfitSample(colorsOf(o.theme || UI.mine), o.bar || (own ? { glass: own.glass, round: own.shape.round, split: own.shape.split } : null), o.start || (own ? own.start : null));
-  e.title = `The look of ${name}: ${[o.theme && "theme " + THEME(o.theme).name, o.bar && "its own taskbar", o.start && "its own Start menu"].filter(Boolean).join(", ")}`; return e;
-}
-const lookSwitch = () => el("section", { className: "box lookline" }, flip("Change the look with the sync preset", !dress().off, v => { dress().off = !v; send("dress", { do: "off", v: !v }); drawSync(); }, "Each preset brings a theme, a taskbar and a Start menu that go with it. Your own look comes back when it ends. Screen Ambience and PC Load & Heat leave everything as it is."));
+const lookSwitch = () => flip("Change the look with the sync preset", !dress().off, v => { dress().off = !v; send("dress", { do: "off", v: !v }); drawSync(); }, "Each preset brings its theme, taskbar and Start menu. Your own look comes back when it ends. Screen Ambience and PC Load & Heat leave it as it is, until you choose something on their Edit page.");
 // Theme, taskbar and Start menu for one preset, each from a list with pictures.
 let lookOpen = "";
 function lookBox(id, name) {
   const mineAt = id.startsWith("mine:") ? +id.slice(5) : -1, set = S.outfits.sets.find(x => x.id === id), had = (mineAt < 0 ? (S.cfg.sync.looks || {})[id] : S.mine.places[mineAt].dress) || {}, now = { theme: "", bar: "", start: "", ...had }, o = (dress().all || {})[id] || {};
-  if (mineAt < 0 && !set) return null;
   const choose = (what, v) => { now[what] = v; if (mineAt < 0) (S.cfg.sync.looks ||= {})[id] = now; else S.mine.places[mineAt].dress = now; lookOpen = ""; send("dress", { do: "choose", id, what, v }); };
   const own = S.bar && S.bar.cfg, ownBar = own ? { glass: own.glass, round: own.shape.round, split: own.shape.split } : null, base = colorsOf(o.theme || UI.mine);
   const pic = (colors, bar, start) => outfitSample(colors, bar, start), LAY = { tiles: "Tiles", classic: "Classic", spot: "Spotlight", slim: "Slim" };
@@ -449,7 +443,7 @@ function drawVolume() {
 
 /* ---- Floating Taskbar */
 function drawBar() {
-  const b = S.bar, page = $("#pbar"); if (glassWheel.held) return; if (document.activeElement && document.activeElement.matches("#pbar input[type=range]")) return;
+  const b = S.bar, page = $("#pbar"); if (glassWheel.held || keyRow.on && page.contains(document.activeElement)) return; if (document.activeElement && document.activeElement.matches("#pbar input[type=range]")) return;
   if (!b || !b.there) return page.replaceChildren(el("div", { className: "tool" }, el("section", { className: "box" }, el("p", { className: "hint", style: "margin-top:0" }, 'The file "IVY Bar.exe" is missing next to IVY Toolbox. It is part of the download.'))));
   const c = b.cfg, g = c.glass, s = c.shape, set = (at, v) => { const [, o, k] = at.split("/"); k ? c[o][k] = v : c[o] = v; send("bar_set", { at, v }); }, now = (at, v) => { set(at, v); drawBar(); };
   const knob = (label, lo, hi, v, show, on) => { const k = slider(label, lo, hi, v, show, on); k.querySelector("input").addEventListener("change", e => e.target.blur()); return k; }, pc = v => Math.round(v) + " %";
@@ -473,6 +467,8 @@ function drawBar() {
         flip("The Windows key opens it", t.key, v => now("/start/key", v), "Pressed alone. Win+E, Win+L and all other shortcuts stay as they are, and games in full screen get the key untouched. While a program with administrator rights is in front, Windows opens its own menu."),
         flip("In the middle of the monitor", t.middle, v => now("/start/middle", v)), flip("Names under the icons", t.names, v => now("/start/names", v)), flip("Most used apps", t.used, v => now("/start/used", v)), flip("Folders", t.places, v => now("/start/places", v)), flip("Power buttons", t.power, v => now("/start/power", v))] : [])),
     el("section", { className: "box" }, el("h2", {}, "Hide and place"),
+      flip("Keep it on the screen", c.stay || c.hide === "never", v => { if (!v && c.hide === "never") now("/hide", "always"); now("/stay", v); }, "It does not hide until you switch this off again. The pin on the bar does the same."),
+      keyRow(c.stay_key, "bar_key", k => c.stay_key = k, b.key_ok === false ? "Another program already uses this one. Click to pick another." : "Keeps the bar on the screen or lets it hide again, from anywhere."),
       el("div", { className: "row" }, choice("Hides by itself", c.hide === "always", () => now("/hide", "always")), choice("Hides when a window covers it", c.hide === "overlap", () => now("/hide", "overlap")), choice("Never hides", c.hide === "never", () => now("/hide", "never"))),
       el("p", { className: "hint" }, "Hidden, it comes back when the pointer is this close to the bottom of the monitor. It stays away from full-screen games and videos."),
       knob("Opens this far from the bottom", 2, 200, c.reach, px, v => set("/reach", v)), knob("Floats this high above the bottom", 0, 160, c.gap, px, v => set("/gap", v)), knob("Speed", 0, 100, c.pace, pc, v => set("/pace", v)), knob("Stays when the pointer leaves", 0, 3000, c.linger, v => (v / 1000).toFixed(1) + " seconds", v => set("/linger", v)),
@@ -929,8 +925,8 @@ function keyRow(now, cmd, set, note, name = "Shortcut") {
   const nice = k => k.split("+").join(" + ");
   const key = el("button", { className: "btn" }, nice(now));
   key.onclick = () => {
-    key.textContent = "Press the keys…"; send(cmd, { v: "" });
-    const done = k => { removeEventListener("keydown", press, true); key.onblur = null; if (k) { now = k; set(k); } key.textContent = nice(now); send(cmd, { v: now }); };
+    key.textContent = "Press the keys…"; send(cmd, { v: "" }); keyRow.on = true;
+    const done = k => { keyRow.on = false; removeEventListener("keydown", press, true); key.onblur = null; if (k) { now = k; set(k); } key.textContent = nice(now); send(cmd, { v: now }); };
     const press = e => {
       e.preventDefault(); e.stopPropagation();
       if (e.code === "Escape") return done();
@@ -1124,13 +1120,21 @@ const presetColors = p => {
   if (mixed(mode(p.mode), tweaksOf(p)["/modes/" + p.mode])) return [];
   return kept.length ? kept : p.colors.length ? p.colors : own.length ? own : mode(p.mode).colors;
 };
-let syncTab = "ready", renaming = -1, deleting = -1;
+let syncTab = "ready", renaming = -1, asking = "";
 const mineName = i => S.mine.places[i].name || "My preset " + (i + 1);
 const mine = (what, i, more) => send("mine", { do: what, i, ...more });
-function syncSwitch() {
-  return el("div", { className: "two switch", role: "tablist" }, ...[["ready", "Ready-made"], ["mine", "My presets"]].map(([k, name]) =>
-    el("button", { role: "tab", "aria-selected": syncTab === k, onclick: () => { syncTab = k; renaming = deleting = -1; drawSync(); } }, name)));
+// The presets stand in one narrow column, so the picture of the theme is seen beside it. Where, the user chooses.
+const SIDES = [["left", "On the left", 2], ["mid", "In the middle", 8.5], ["right", "On the right", 15]];
+const columnAt = () => SIDES.some(x => x[0] === more().column) ? more().column : "left";
+function syncHead(...tools) {
+  const side = SIDES.map(([k, name, x]) => { const b = el("button", { title: name, "aria-label": name, "aria-pressed": columnAt() === k, onclick: () => { more().column = k; saveUi(); drawSync(); } }); b.innerHTML = `<svg viewBox="0 0 24 18" aria-hidden="true"><rect x="1" y="1" width="22" height="16" rx="4"/><rect class="col" x="${x + 1.5}" y="4" width="4.5" height="10" rx="1.6"/></svg>`; return b; });
+  return el("div", { className: "head" }, el("div", { className: "two switch", role: "tablist" }, ...[["ready", "Ready-made"], ["mine", "My presets"]].map(([k, name]) =>
+    el("button", { role: "tab", "aria-selected": syncTab === k, onclick: () => { syncTab = k; renaming = -1; asking = ""; drawSync(); } }, name))),
+    el("div", { className: "two sides", role: "group", "aria-label": "Where the list stands" }, ...side), ...(tools.length ? [el("div", { className: "tools" }, ...tools)] : []));
 }
+// What is seldom needed is folded away under the list.
+const syncMore = (...kids) => { const d = el("details", { className: "box syncmore", open: !!syncMore.open }, el("summary", {}, "Options"), ...kids); d.ontoggle = () => syncMore.open = d.open; return d; };
+const drawColumn = (wide, ...kids) => { const page = $("#sync"); page.dataset.at = columnAt(); page.classList.toggle("wide", wide); page.replaceChildren(...kids); };
 function renameBox(i) {
   const box = el("input", { className: "text", value: mineName(i), maxLength: 40, "aria-label": "Name" });
   let over = false;
@@ -1140,33 +1144,29 @@ function renameBox(i) {
   setTimeout(() => { box.focus(); box.select(); });
   return box;
 }
-function placeCard(p, i) {
-  if (!p.used) return el("div", { className: "pbox" }, el("button", { className: "preset blank", onclick: () => mine("load", i) },
-    el("span", { className: "plus" }, "+"), el("b", {}, mineName(i)), el("small", {}, "Empty. Click to start it from what is on now.")));
-  const colors = p.colors || [], on = S.mine.at === i;
-  const chip = (text, run) => button(text, run, "");
-  return el("div", { className: "pbox" },
-    el("button", { className: "preset", "aria-pressed": on, onclick: () => mine("load", i) },
-      p.cooler ? el("img", { src: url("thumb", p.cooler), alt: "" }) : el("span", { className: "nopic" }, "Cooler screen off"),
-      el("span", { className: "bar", style: colors.length > 1 ? `background:linear-gradient(90deg,${colors.join(",")})` : colors.length ? `background:${colors[0]}` : "" }),
-      el("span", { className: "words" }, el("b", {}, mineName(i)), el("small", {}, (p.effect || "") + (on ? " · on now" : ""))), ...[lookOf("mine:" + i, mineName(i))].filter(Boolean)),
-    el("button", { className: "edit", title: "Change its settings", "aria-label": "Edit " + mineName(i), onclick: () => openPlace(i) }, "Edit"),
-    renaming === i ? renameBox(i) : el("div", { className: "chips quick" },
-
-      chip("Rename", () => { renaming = i; deleting = -1; drawSync(); }),
-      ...(on ? [] : [chip("Save what's on here", () => mine("save", i))]),
-      chip(deleting === i ? "Really delete?" : "Delete", () => { if (deleting === i) { deleting = -1; mine("delete", i); } else { deleting = i; drawSync(); } })));
+// One preset is one slim line with its name; what else can be done with it stands at its end.
+const presetLine = (name, on, hint, act, tools, more) => el("div", { className: "prow" + (on ? " on" : "") },
+  typeof name === "string" ? el("button", { className: "name", "aria-pressed": on, title: hint, onclick: act }, name) : name, el("span", { className: "do" }, ...tools), ...(more ? [el("div", { className: "more" }, ...more)] : []));
+const editButton = (name, act) => el("button", { title: "Change its settings", "aria-label": "Edit " + name, onclick: act }, "Edit");
+function placeLine(p, i) {
+  const on = S.mine.at === i, name = mineName(i);
+  // What cannot be taken back is asked once more, on the button itself.
+  const twice = (what, text, sure, hint) => el("button", { title: hint, className: asking === what + i ? "sure" : "", onclick: () => { const go = asking === what + i; asking = go ? "" : what + i; go ? mine(what, i) : drawSync(); } }, asking === what + i ? sure : text);
+  return presetLine(renaming === i ? renameBox(i) : name, on, p.effect || "", () => mine("load", i), renaming === i ? [] : [
+    el("button", { onclick: () => { renaming = i; asking = ""; drawSync(); } }, "Rename"),
+    ...(on ? [] : [twice("save", "Save", "Replace it?", "Puts what is on now into this preset")]), twice("delete", "Delete", "Really delete?", ""), editButton(name, () => openPlace(i))]);
 }
 // It is put on first, like a ready-made one, so every change can be seen.
-function openPlace(i) { editing = "mine:" + i; syncTab = "mine"; lookOpen = ""; renaming = deleting = -1; if (S.mine.at !== i) mine("load", i); $("#sync").scrollTop = 0; drawSync(); }
+function openPlace(i) { editing = "mine:" + i; syncTab = "mine"; lookOpen = ""; renaming = -1; asking = ""; if (S.mine.at !== i) mine("load", i); $("#sync").scrollTop = 0; drawSync(); }
 function drawMine() {
-  const at = S.mine.at;
+  const at = S.mine.at, free = S.mine.places.findIndex(p => !p.used);
   const apps = [["light", "IVY Light"], ["side", "Side Monitors"], ["frost", "IVY Frost"], ["glow", "IVY Glow"]];
-  $("#sync").replaceChildren(el("div", { className: "head" }, syncSwitch(),
-      el("div", { className: "tools" }, ...(at === null ? [] : [button("Done", () => mine("done"))]), ...(S.mine.back ? [button("Back to how it was", () => mine("back"))] : []))),
-    el("section", { className: "box mineinfo" }, el("div", {}, el("p", {}, "Fifteen places of your own. While one is on, everything you change in the apps is saved into it: the lights, the theme, the taskbar and its Start menu."),
-      ...(at === null ? [] : [el("div", { className: "chips changing" }, el("span", {}, "Change " + mineName(at) + " in:"), ...apps.map(([v, name]) => button(name, () => go(v), "")))])), flip("Keep the brightness of the monitors, too", S.mine.level, v => { S.mine.level = v; send("mine", { do: "level", v }); }, "Each preset then brings its own IVY Bright.")), lookSwitch(),
-    el("div", { className: "cards" }, ...S.mine.places.map(placeCard)));
+  drawColumn(false, syncHead(...(at === null ? [] : [button("Done", () => mine("done"))]), ...(S.mine.back ? [button("Back to how it was", () => mine("back"))] : [])),
+    el("section", { className: "box plist" }, ...S.mine.places.map((p, i) => p.used ? placeLine(p, i) : null).filter(Boolean),
+      ...(free < 0 ? [] : [presetLine("+  New preset", false, "Starts from what is on now", () => mine("load", free), [])])),
+    syncMore(el("p", { className: "hint" }, "Fifteen places of your own. While one is on, everything you change in the apps is saved into it: the lights, the theme, the taskbar and its Start menu."),
+      ...(at === null ? [] : [el("div", { className: "chips changing" }, el("span", {}, "Change " + mineName(at) + " in:"), ...apps.map(([v, name]) => button(name, () => go(v), "")))]),
+      flip("Keep the brightness of the monitors, too", S.mine.level, v => { S.mine.level = v; send("mine", { do: "level", v }); }, "Each preset then brings its own IVY Bright."), lookSwitch()));
 }
 /* the label at the top while a place takes every change */
 function drawSaving() {
@@ -1183,19 +1183,10 @@ function drawSync() {
   if (nr >= 0) { if (S.mine.places[nr].used) return drawPreset({ id: editing, place: nr, name: mineName(nr), mode: S.cfg.mode, cooler: S.cfg.frost.item, side: false, colors: [] }); editing = null; }
   if (syncTab === "mine") return drawMine();
   const on = S.presets_sync.find(presetOn);
-  const card = p => {
-    const colors = presetColors(p);
-    return el("div", { className: "pbox" + (COOLERS[p.id] ? " wide" : "") },
-      el("button", { className: "preset", "aria-pressed": on === p, onclick: () => send("preset", { id: p.id }) },
-        el("img", { src: url("thumb", p.cooler), alt: "", loading: "lazy" }),
-        el("span", { className: "bar", style: colors.length > 1 ? `background:linear-gradient(90deg,${colors.join(",")})` : "" }),
-        el("span", { className: "words" }, el("b", {}, p.name), el("small", {}, p.about)), ...[lookOf(p.id, p.name)].filter(Boolean)),
-      el("button", { className: "edit", title: "Change its settings", "aria-label": "Edit " + p.name, onclick: () => openPreset(p) }, "Edit"),
-      ...(COOLERS[p.id] ? [el("div", { className: "wide1" }, p.id === "load" ? quickPick(p) : stylePick(p), coolerPick(p))] : []));
-  };
-  $("#sync").replaceChildren(el("div", { className: "head" }, syncSwitch(),
-      ...(S.cfg.sync.before ? [button("Back to how it was", () => send("preset_off"))] : [])), lookSwitch(),
-    el("div", { className: "cards" }, ...S.presets_sync.map(card)));
+  // The quick choices unfold under the one that is on. All of them are on its Edit page, too.
+  const row = p => presetLine(p.name, on === p, p.about, () => send("preset", { id: p.id }), [editButton(p.name, () => openPreset(p))], on === p && COOLERS[p.id] ? [p.id === "load" ? quickPick(p) : stylePick(p), coolerPick(p)] : null);
+  drawColumn(false, syncHead(...(S.cfg.sync.before ? [button("Back to how it was", () => send("preset_off"))] : [])),
+    el("section", { className: "box plist" }, ...S.presets_sync.map(row)), syncMore(lookSwitch()));
 }
 // Settings are changed while the preset runs, so every change can be seen.
 function openPreset(p) { editing = p.id; if (p.id === "mic") send("mics"); if (!presetOn(p)) send("preset", { id: p.id }); $("#sync").scrollTop = 0; drawSync(); }
@@ -1366,7 +1357,7 @@ function drawPreset(p) {
   const more = el("details", { className: "more", open: moreOpen }, el("summary", {}, "Settings for each app"),
     el("div", { className: "editor" }, part("IVY Light", ...light), part("Side Monitors", ...side), part("IVY Frost", ...frost), part("IVY Glow", ...glow), part("IVY Bright", ...bright), ...(c.gear.mouse ? [part("IVY Mouse", ...mice)] : []), ...(c.keyboard.active && c.keyboard.on ? [part("IVY Keyboard", ...board)] : [])));
   more.ontoggle = () => moreOpen = more.open;
-  $("#sync").replaceChildren(
+  drawColumn(true,
     isMine ? el("div", { className: "head" }, el("div", {}, el("button", { className: "back", onclick: () => { editing = null; drawSync(); } }, "← My presets"), renaming === at ? renameBox(at) : el("h2", {}, p.name),
         el("p", {}, "Everything here is saved into this preset at once, and comes back together when you start it.")),
       el("div", { className: "tools" }, button("Rename", () => { renaming = at; drawSync(); }))) :
@@ -1375,7 +1366,7 @@ function drawPreset(p) {
       el("div", { className: "tools" }, ...(presetOn(p) ? [] : [button("Run it", () => send("preset", { id: p.id }))]),
         button("Reset to default", () => { delete c.sync.tweaks[p.id]; send("preset_reset", { id: p.id }); }),
         ...(c.sync.before ? [button("Back to how it was", () => { editing = null; send("preset_off"); })] : []))),
-    el("section", { className: "app all" }, el("h3", {}, "Everything at once"), ...all), ...[lookBox(p.id, p.name)].filter(Boolean), more);
+    el("section", { className: "app all" }, el("h3", {}, "Everything at once"), ...all), lookBox(p.id, p.name), more);
 }
 
 /* ---- IVY Halo: the strip on the walls */
@@ -1719,7 +1710,7 @@ function drawSettings() {
         field("Monitor", S.displays.map(d => [d.name, d.label]), S.displays.some(d => d.name === c.display) ? c.display : (S.displays.find(d => d.primary) || {}).name, v => set("display", v)),
         field("Color order", ["RGB", "RBG", "GRB", "GBR", "BRG", "BGR"].map(x => [x, x]), c.wire, v => set("wire", v)),
         slider("Detail", 8, Math.max(9, fits), Math.min(c.max_segs, fits), v => v + " zones", v => set("max_segs", v)), button("Show test colors", () => send("test")), el("p", { className: "hint" }, "Left turns red, the top green, right blue."))],
-    keys: () => [setBox("Everywhere", keyRow(c.side.key, "side_key", k => c.side.key = k, "The glow on and off.", "Side monitors"), keyRow(c.glow.key, "glow_key", k => c.glow.key = k, "Side monitors, strip and PC at once.", "All the ambience"), keyRow(c.halo.key, "halo_key", k => c.halo.key = k, "On and off.", "Room lights"), keyRow(c.touch.key || "Alt+T", "touch_key", k => c.touch.key = k, "Its window opens and closes.", "Phone"),
+    keys: () => [setBox("Everywhere", keyRow(c.side.key, "side_key", k => c.side.key = k, "The glow on and off.", "Side monitors"), keyRow(c.glow.key, "glow_key", k => c.glow.key = k, "Side monitors, strip and PC at once.", "All the ambience"), keyRow(c.halo.key, "halo_key", k => c.halo.key = k, "On and off.", "Room lights"), keyRow(c.touch.key || "Alt+T", "touch_key", k => c.touch.key = k, "Its window opens and closes.", "Phone"), ...(S.bar && S.bar.there ? [keyRow(S.bar.cfg.stay_key, "bar_key", k => S.bar.cfg.stay_key = k, "It stays on the screen, or hides by itself again.", "Floating taskbar")] : []),
         el("div", { className: "keys" }, key(nice(c.main_key), "Glow over the main monitor")),
         flip("More shortcuts for the light strip", c.hotkeys, v => { set("hotkeys", v); drawSettings(); }, "Ctrl + Alt + Shift with one more key:"), el("div", { className: "keys" + (c.hotkeys ? "" : " off3") }, key("L", "Light strip on or off"), key("N", "Next favorite"), key("↑ ↓", "Brighter, darker"))),
       setBox("In this window", el("div", { className: "keys" }, key("Ctrl + K", "Search"), key("Ctrl + and Ctrl −", "Everything bigger or smaller"), key("Ctrl + mouse wheel", "The same with the wheel"), key("Ctrl + 0", "Back to 100%"), key("Ctrl + B", "Small or wide menu"), key("Ctrl + ,", "Settings"), key("Alt + ←", "Back to the page before"))),

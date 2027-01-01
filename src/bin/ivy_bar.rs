@@ -34,6 +34,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const LOOK: usize = 1;
+/// the shortcut that keeps the bar on the screen
+const STAY: usize = 2;
 const TURN: usize = 2;
 const WINDOWS_CHANGED: u32 = WM_APP + 1;
 const SENSED: u32 = WM_APP + 2;
@@ -170,6 +172,8 @@ struct App {
     key: WinKey,
     /// Windows let us have the shortcut that calls for the Start menu
     key_ok: bool,
+    /// the shortcut for staying, as Windows has it from us
+    stay_key: String,
     turns: u32,
     /// a page is gone, so its browser part has to be new as well
     anew: bool,
@@ -456,6 +460,7 @@ impl App {
                     self.changed();
                 }
             }
+            "stay" => self.stay(m["v"].as_bool().unwrap_or(!self.cfg.stay)),
             "set" => {
                 let all = self.cfg.everywhere;
                 if self.cfg.set(m["at"].as_str().unwrap_or(""), &m["v"]) {
@@ -561,7 +566,7 @@ impl App {
         let full = sys::full_screen_on(&r);
         let more = (26.0 * s) as i32;
         let by_hand = b.on || b.busy || b.called.is_some_and(|t| t.elapsed() < Duration::from_millis(900)) || here && if b.v.is_up() { y >= hull.top - more && x >= hull.left - more && x < hull.right + more } else { y >= r.bottom - (self.cfg.reach * s).max(2.0) as i32 };
-        let want = !full && (by_hand || match self.cfg.hide.as_str() {
+        let want = !full && (by_hand || self.cfg.stay || match self.cfg.hide.as_str() {
             "never" => true,
             "always" => false,
             _ => !self.covered(&hull),
@@ -586,6 +591,28 @@ impl App {
             // Windows have a border of some pixels that cannot be seen.
             !IsIconic(h).as_bool() && IsWindowVisible(h).as_bool() && GetWindowRect(h, &mut r).is_ok() && r.left + 9 < hull.right && hull.left < r.right - 9 && r.top < hull.bottom && hull.top < r.bottom - 9
         })
+    }
+
+    /// Stays on the screen, or hides by itself again.
+    fn stay(&mut self, on: bool) {
+        self.cfg.stay = on;
+        self.changed();
+        // The monitor with the pointer says it in words, as the key may be pressed anywhere.
+        self.bars.iter().for_each(|b| b.v.tell(&json!({ "stays": on })));
+    }
+
+    /// Asks Windows for the shortcut, when another one was chosen.
+    fn take_key(&mut self) {
+        let want = if self.quit || std::env::var_os("IVY_BAR_TEST").is_some() { "" } else { self.cfg.stay_key.as_str() };
+        if want == self.stay_key {
+            return;
+        }
+        unsafe {
+            let _ = UnregisterHotKey(Some(self.desk), STAY as i32);
+            let ok = want.is_empty() || sys::parse_key(want).is_some_and(|(mods, key)| RegisterHotKey(Some(self.desk), STAY as i32, HOT_KEY_MODIFIERS(mods) | MOD_NOREPEAT, key).is_ok());
+            let _ = if ok { RemovePropW(self.desk, bar::NO_KEY).map(|_| ()) } else { SetPropW(self.desk, bar::NO_KEY, Some(HANDLE(1 as *mut _))) };
+        }
+        self.stay_key = want.to_string();
     }
 
     /// Stands in for the taskbars of Windows, or gives them back.
@@ -639,6 +666,7 @@ impl App {
         // Not in a game, and not in a test: there it would be taken from the bar in use.
         let f = unsafe { GetForegroundWindow() };
         let full = self.bars.iter().any(|b| sys::full_screen_on(&b.v.place.rect)) && !self.bars.iter().any(|b| b.v.win == f);
+        self.take_key();
         self.key.set(self.key_ok && self.cfg.start.on && self.cfg.start.key && !full && !self.quit);
         let shown = self.cfg.shown().glass;
         for b in self.bars.iter_mut().filter(|b| b.ready) {
@@ -771,7 +799,7 @@ fn main() -> windows::core::Result<()> {
             SetWinEventHook(a, z, None, Some(event), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         }
         let stage = Stage::new()?;
-        let mut app = App { desk: h, cfg, stage, bars: vec![], known: Known::default(), wins: vec![], front: 0, last: HashMap::new(), ears: Ears::start(h.0 as isize), clerk: Clerk::start(h.0 as isize, LOOKED_UP), all: Value::Null, all_at: Some(Instant::now()), used: Used::load(), before: 0, seen, save: None, fast: false, places: None, curtain: None, guard: None, key: WinKey::start(), key_ok: false, turns: 0, anew: false, quit: false };
+        let mut app = App { desk: h, cfg, stage, bars: vec![], known: Known::default(), wins: vec![], front: 0, last: HashMap::new(), ears: Ears::start(h.0 as isize), clerk: Clerk::start(h.0 as isize, LOOKED_UP), all: Value::Null, all_at: Some(Instant::now()), used: Used::load(), before: 0, seen, save: None, fast: false, places: None, curtain: None, guard: None, key: WinKey::start(), key_ok: false, stay_key: String::new(), turns: 0, anew: false, quit: false };
         // So the Start menu is filled when it is opened for the first time.
         app.clerk.ask(Job::All);
         app.open_bars();
@@ -799,6 +827,7 @@ fn main() -> windows::core::Result<()> {
                         }
                     }
                     (WM_HOTKEY, 1) => app.call_start(),
+                    (WM_HOTKEY, STAY) => app.stay(!app.cfg.stay),
                     (LOOKED_UP, _) => app.looked_up(),
                     (SENSED, _) => {
                         let s = app.sense();

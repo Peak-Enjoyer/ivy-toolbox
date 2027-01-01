@@ -206,6 +206,10 @@ pub struct BarCfg {
     pub everywhere: bool,
     /// "never", "overlap" or "always"
     pub hide: String,
+    /// Stays on the screen whatever `hide` says, until it is switched off again.
+    pub stay: bool,
+    /// the shortcut that switches `stay`; empty: none
+    pub stay_key: String,
     /// So close to the bottom of the monitor the pointer brings a hidden bar up, in pixels.
     pub reach: f32,
     /// So high above the bottom it floats, in pixels.
@@ -228,7 +232,7 @@ pub struct BarCfg {
 
 impl Default for BarCfg {
     fn default() -> Self {
-        BarCfg { on: false, preset: "liquid".into(), glass: Glass::default(), shape: Shape::default(), everywhere: true, hide: "always".into(), reach: 44.0, gap: 64.0, pace: 50.0, linger: 400.0, start: Default::default(), worn: None, alone: true, shots: false, pins: vec![], asked: false }
+        BarCfg { on: false, preset: "liquid".into(), glass: Glass::default(), shape: Shape::default(), everywhere: true, hide: "always".into(), stay: false, stay_key: "Ctrl+Alt+B".into(), reach: 44.0, gap: 64.0, pace: 50.0, linger: 400.0, start: Default::default(), worn: None, alone: true, shots: false, pins: vec![], asked: false }
     }
 }
 
@@ -243,6 +247,9 @@ impl BarCfg {
             if crate::config::rgb(c).is_none() {
                 *c = "#ffffff".into();
             }
+        }
+        if !self.stay_key.is_empty() && crate::sys::parse_key(&self.stay_key).is_none() {
+            self.stay_key = BarCfg::default().stay_key;
         }
         if !["never", "overlap", "always"].contains(&self.hide.as_str()) {
             self.hide = "always".into();
@@ -297,7 +304,7 @@ impl BarCfg {
     /// Changes one setting by its place, such as "/glass/blur". Only what is there already can
     /// be changed, and only to something of the same kind.
     pub fn set(&mut self, at: &str, v: &serde_json::Value) -> bool {
-        let allowed = at.starts_with("/glass/") || at.starts_with("/shape/") || at.starts_with("/start/") && at != "/start/pins" || ["/everywhere", "/hide", "/alone", "/shots", "/on", "/reach", "/gap", "/pace", "/linger"].contains(&at);
+        let allowed = at.starts_with("/glass/") || at.starts_with("/shape/") || at.starts_with("/start/") && at != "/start/pins" || ["/everywhere", "/stay", "/stay_key", "/hide", "/alone", "/shots", "/on", "/reach", "/gap", "/pace", "/linger"].contains(&at);
         // What a preset brought is changed there, not in one's own look.
         let of_bar = at.starts_with("/glass/") || ["/shape/round", "/shape/split"].contains(&at);
         let of_start = ["/start/style", "/start/fill"].contains(&at);
@@ -374,6 +381,9 @@ pub const HOLDS: PCWSTR = w!("IvyHolds");
 pub fn stands_in() -> bool {
     desk().is_some_and(|h| unsafe { !GetPropW(h, HOLDS).is_invalid() })
 }
+
+/// On that window while the shortcut for staying belongs to somebody else.
+pub const NO_KEY: PCWSTR = w!("IvyNoKey");
 
 /// The watchdog: a second copy of the program without a window. It waits for the bar `pid` to end, in
 /// whatever way, and gives the taskbars of Windows back. Also when the bar does not answer any more.
@@ -469,7 +479,7 @@ pub fn turn(on: bool) -> std::io::Result<()> {
 pub fn about() -> serde_json::Value {
     let there = std::env::current_exe().is_ok_and(|e| e.with_file_name(EXE).exists());
     let c = BarCfg::load();
-    serde_json::json!({ "there": there, "runs": desk().is_some(), "cfg": c.shown(), "worn": c.worn.map(|w| serde_json::json!({ "name": w.name, "changed": w.changed })), "presets": presets() })
+    serde_json::json!({ "there": there, "runs": desk().is_some(), "key_ok": desk().is_none_or(|h| unsafe { GetPropW(h, NO_KEY).is_invalid() }), "cfg": c.shown(), "worn": c.worn.map(|w| serde_json::json!({ "name": w.name, "changed": w.changed })), "presets": presets() })
 }
 
 #[cfg(test)]
@@ -502,6 +512,10 @@ mod tests {
         assert!(c.set("/glass/tint", &json!("#102030")) && c.glass.tint == "#102030");
         assert!(c.set("/glass/tint", &json!("red")) && c.glass.tint == "#ffffff");
         assert!(c.set("/hide", &json!("sideways")) && c.hide == "always");
+        assert!(c.set("/stay", &json!(true)) && c.stay && c.hide == "always", "how it hides is kept for later");
+        assert!(c.set("/stay_key", &json!("Ctrl+Shift+F8")) && c.stay_key == "Ctrl+Shift+F8");
+        assert!(c.set("/stay_key", &json!("")) && c.stay_key.is_empty());
+        assert!(c.set("/stay_key", &json!("B")) && c.stay_key == "Ctrl+Alt+B", "a key alone would be lost for typing");
         assert!(c.alone && c.set("/alone", &json!(false)) && !c.alone);
         assert!(c.set("/reach", &json!(120)) && c.reach == 120.0 && c.set("/gap", &json!(-9)) && c.gap == 0.0);
         assert!(c.set("/start/style", &json!("slim")) && c.start.style == "slim" && c.set("/start/cols", &json!(7)) && c.start.cols == 7.0);

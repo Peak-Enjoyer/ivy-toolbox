@@ -84,7 +84,7 @@ const set = (at, v) => say({ cmd: "set", at, v });
 function barMenu(x) {
   const c = S.cfg;
   showMenu(x, line("Customize…", () => openLooks("glass")), el("hr"), el("h4", {}, "Hide the bar"),
-    line("By itself, always", () => set("/hide", "always"), c.hide === "always"), line("When a window covers it", () => set("/hide", "overlap"), c.hide === "overlap"), line("Never", () => set("/hide", "never"), c.hide === "never"),
+    ...(c.hide === "never" ? [] : [line("Keep it on the screen", () => say({ cmd: "stay" }), c.stay)]), line("By itself, always", () => set("/hide", "always"), c.hide === "always"), line("When a window covers it", () => set("/hide", "overlap"), c.hide === "overlap"), line("Never", () => set("/hide", "never"), c.hide === "never"),
     el("hr"), line("On every monitor", () => set("/everywhere", !c.everywhere), c.everywhere), ...(c.alone ? [line("Windows taskbar for a moment", () => say({ cmd: "tray" }))] : []), line("Close the bar", () => say({ cmd: "quit" })));
 }
 
@@ -129,7 +129,7 @@ function drawLooks() {
   else if (tab === "start") $("#looks").replaceChildren(header, el("div", { className: "lays" }, ...LAYS.map(([id, name, css, n]) => { const p = el("p", {}, el("b")); p.style.cssText = css; for (let i = 0; i < n; i++) p.append(el("i")); return el("button", { className: "card" + (st.style === id ? " sure" : ""), onclick: () => set("/start/style", id) }, el("div", { className: "lay" }, p), name); })),
     el("div", { className: "knobs" }, knob("Icons in a row", "/start/cols", 3, 10, v => Math.round(v)), knob("Icon size", "/start/size", 28, 72, px), knob("Filled behind the writing", "/start/fill", 0, 100)),
     row(flag("Windows key opens it", "/start/key", st.key), flag("In the middle", "/start/middle", st.middle), flag("Names", "/start/names", st.names), flag("Most used", "/start/used", st.used), flag("Folders", "/start/places", st.places), flag("Power buttons", "/start/power", st.power), el("i", { className: "gap" }), chip("Open it", false, () => { close_(pops.looks); setTimeout(openStart, 120); }), chip("Use the one of Windows", !st.on, () => set("/start/on", !st.on))));
-  else if (tab === "place") $("#looks").replaceChildren(header, row(el("span", {}, "Hide the bar"), chip("By itself, always", c.hide === "always", () => set("/hide", "always")), chip("When a window covers it", c.hide === "overlap", () => set("/hide", "overlap")), chip("Never", c.hide === "never", () => set("/hide", "never"))),
+  else if (tab === "place") $("#looks").replaceChildren(header, row(el("span", {}, "Hide the bar"), chip("Keep it on the screen", c.stay, () => say({ cmd: "stay" })), chip("By itself, always", c.hide === "always", () => set("/hide", "always")), chip("When a window covers it", c.hide === "overlap", () => set("/hide", "overlap")), chip("Never", c.hide === "never", () => set("/hide", "never"))),
     el("div", { className: "knobs" }, knob("Opens this far from the bottom", "/reach", 2, 200, px), knob("Floats this high", "/gap", 0, 160, px), knob("Speed", "/pace", 0, 100), knob("Stays when the mouse leaves", "/linger", 0, 3000, v => (v / 1000).toFixed(1) + " s")),
     row(flag("Hide the Windows taskbar", "/alone", c.alone), flag("On every monitor", "/everywhere", c.everywhere), flag("Show in screenshots", "/shots", c.shots)));
   else {
@@ -216,7 +216,7 @@ addEventListener("pointermove", e => {
   if (key !== over) { over = key; clearTimeout(peek.timer);
     if (it && !drag) { const go = () => { if (over !== it) return; it.data.wins.length ? showPeek(it) : (hidePeek(), tipFor(it, it.data.name, middle(it.e))); };
       if (peek.open) go(); else { tipFor(it, it.data.name, middle(it.e)); if (it.data.wins.length) peek.timer = setTimeout(go, 420); } }
-    else if (t) { hidePeek(); const w = { start: "Start", search: "Search", tray: "Icons next to the Windows clock", quick: S.sense ? volumeWords() : "", clock: new Intl.DateTimeFormat(undefined, { dateStyle: "full" }).format(new Date()) }[t.id]; if (w) { tipFor(t, w, middle(t)); if (t.id === "quick") tip = "volume"; } }
+    else if (t) { hidePeek(); const w = { start: "Start", search: "Search", tray: "Icons next to the Windows clock", quick: S.sense ? volumeWords() : "", stay: (S.cfg.stay ? "Let the bar hide again" : "Keep the bar on the screen") + (S.cfg.stay_key ? "  (" + S.cfg.stay_key.split("+").join(" + ") + ")" : ""), clock: new Intl.DateTimeFormat(undefined, { dateStyle: "full" }).format(new Date()) }[t.id]; if (w) { tipFor(t, w, middle(t)); if (t.id === "quick") tip = "volume"; } }
     else { close_(pops.tip); tip = null; peek.timer = setTimeout(() => { if (!over) hidePeek(); }, 220); } }
 });
 addEventListener("pointerup", () => { if (!drag) return; const d = drag; setTimeout(() => { drag = null; wake(); }, 0); if (d.moved) { d.it.slide.to = 0; d.it.e.classList.remove("drag"); say({ cmd: "order", keys: [...$("#apps").children].map(e => e.dataset.key) }); } });
@@ -224,6 +224,10 @@ document.documentElement.addEventListener("pointerleave", () => { mouse = null; 
 addEventListener("pointerdown", e => { const out = (p, id) => p.open && !e.target.closest(id); if (out(pops.menu, "#menu")) close_(pops.menu); if (out(pops.looks, "#looks") && !e.target.closest("#menu")) close_(pops.looks); }, true);
 addEventListener("contextmenu", e => { e.preventDefault(); if (!e.target.closest(".app") && e.target.closest("#bar")) barMenu(e.clientX); });
 addEventListener("wheel", e => { if (e.target.closest("#bar")) { say({ cmd: "volume", by: e.deltaY < 0 ? 2 : -2 }); if (S.sense) { tip = "volume"; hidePeek(); tipFor("volume", volumeWords(), middle($("#quick").offsetWidth ? $("#quick") : $("#bar"))); } } }, { passive: true });
+// One click and the bar stays, another one and it hides as it is set.
+const stayWords = on => on ? "Stays on the screen" : S.cfg.hide === "overlap" ? "Hides again when a window covers it" : "Hides by itself again";
+$("#stay").onclick = () => say({ cmd: "stay" });
+function stays(on) { const b = $("#stay"); if (!b.offsetWidth) return; tipFor("stays", stayWords(on), middle(b)); setTimeout(() => { if (tip === "stays") close_(pops.tip); }, 2400); }
 $("#quick").onclick = () => say({ cmd: "quick" }); $("#tray").onclick = () => say({ cmd: "tray" }); $("#clock").onclick = () => say({ cmd: "notes" });
 $("#quick").onauxclick = e => { if (e.button === 1) say({ cmd: "volume", mute: true }); };
 addEventListener("resize", wake);
@@ -239,6 +243,8 @@ window.chrome.webview.addEventListener("message", e => {
   if (m.sense) drawSense(); wake();
   // For tests: what is to be open is said in words.
   if (m.cannot) cannotEnd(m.cannot);
+  if (m.cfg) { const b = $("#stay"); b.setAttribute("aria-pressed", !!m.cfg.stay); b.hidden = m.cfg.hide === "never"; }
+  if ("stays" in m) stays(m.stays);
   if (m.test) { close_(pops.menu); close_(pops.looks); hidePeek(); }
   if (m.test === "where") say({ cmd: "wrong", what: JSON.stringify({ open: Object.entries(pops).filter(([, p]) => p.open).map(([k]) => k).join(), drag: !!drag, sel: ($("#begin .tile.sel") || {}).innerText || "", w: innerWidth, h: innerHeight, start: Math.round(middle($("#start"))), y: $("#bar").getBoundingClientRect().top + 24, apps: Object.fromEntries([...items.values()].map(i => [i.key, Math.round(middle(i.e))])) }) });
   if (m.test === "looks") openLooks(); if (m.test === "menu") appMenu([...items.values()].find(i => i.data.wins.length) || [...items.values()][0]); if (m.test === "peek") { const i = [...items.values()].find(i => i.data.wins.some(w => !w[2])); if (i) showPeek(i); } if (m.test === "mouse") { mouse = { x: middle($("#apps")), y: $("#bar").getBoundingClientRect().top + 20 }; wake(); }

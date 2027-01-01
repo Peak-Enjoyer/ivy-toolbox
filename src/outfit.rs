@@ -70,7 +70,8 @@ pub struct Outfit {
 /// three drops; layout and fill of the Start menu.
 type Row = (&'static str, &'static str, &'static str, [f32; 12], [&'static str; 3], f32, bool, &'static str, f32);
 
-/// Every preset but Screen Ambience and PC Load & Heat: with those one sees one's own look.
+/// Every preset but Screen Ambience and PC Load & Heat: with those one sees one's own look, until
+/// the user chooses another one for them.
 const SETS: [Row; 25] = [
     ("storm", "Storm Glass", "storm", [40.0, 50.0, 120.0, -6.0, 70.0, 20.0, 45.0, 80.0, 30.0, 75.0, 10.0, 25.0], ["#232a4d", "#4a3a78", "#cfd8ff"], 80.0, false, "tiles", 62.0),
     ("rain", "Wet Window", "rainy", [46.0, 34.0, 125.0, -4.0, 85.0, 24.0, 35.0, 85.0, 0.0, 55.0, 8.0, 0.0], ["#1f3a56", "#46708f", "#ffffff"], 100.0, false, "slim", 60.0),
@@ -150,14 +151,16 @@ fn own_bar() -> (BarLook, StartLook) {
 
 /// What is to be worn now. Empty: one's own look.
 pub fn wanted(c: &Config) -> Outfit {
-    // The ambience shortcut shows the screen, as Screen Ambience does, and that has no look.
-    if c.sync.own_look || c.glow.before.is_some() {
+    if c.sync.own_look {
         return Outfit::default();
     }
     let none = Choice::default();
-    if let Some(p) = crate::presets::active(c) {
-        let Some(s) = suggested(p.id) else { return Outfit::default() };
-        return Outfit { name: p.name.into(), ..with(c.sync.looks.get(p.id).unwrap_or(&none), s) };
+    // The ambience shortcut shows the screen, so it looks as Screen Ambience does.
+    let on = if c.glow.before.is_some() { crate::presets::PRESETS.iter().find(|p| p.id == "screen") } else { crate::presets::active(c) };
+    if let Some(p) = on {
+        let o = with(c.sync.looks.get(p.id).unwrap_or(&none), suggested(p.id).unwrap_or(Outfit { id: p.id.into(), ..Default::default() }));
+        // Without any part of its own it is the own look, and what is changed by hand belongs to that.
+        return if o.theme.is_none() && o.bar.is_none() && o.start.is_none() { Outfit::default() } else { Outfit { name: p.name.into(), ..o } };
     }
     if let Some((i, p)) = c.mine.at.and_then(|i| c.mine.places.get(i).map(|p| (i, p))) {
         let name = if p.name.is_empty() { format!("My preset {}", i + 1) } else { p.name.clone() };
@@ -170,7 +173,7 @@ pub fn wanted(c: &Config) -> Outfit {
 fn choice<'a>(c: &'a mut Config, id: &str) -> Option<&'a mut Choice> {
     match id.strip_prefix("mine:") {
         Some(i) => c.mine.places.get_mut(i.parse::<usize>().ok()?).map(|p| &mut p.dress),
-        None => suggested(id).map(|_| c.sync.looks.entry(id.into()).or_default()),
+        None => crate::presets::PRESETS.iter().any(|p| p.id == id).then(|| c.sync.looks.entry(id.into()).or_default()),
     }
 }
 
@@ -391,7 +394,7 @@ pub fn state(c: &Config) -> Value {
     let places: Vec<Value> = c.mine.places.iter().map(|p| json!(p.dress)).collect();
     // What each preset and each personal place wears, for the little pictures.
     let none = Choice::default();
-    let mut all: serde_json::Map<String, Value> = SETS.iter().filter_map(|r| suggested(r.0)).map(|s| (s.id.clone(), part(&with(c.sync.looks.get(&s.id).unwrap_or(&none), s)))).collect();
+    let mut all: serde_json::Map<String, Value> = crate::presets::PRESETS.iter().map(|p| (p.id.to_string(), part(&with(c.sync.looks.get(p.id).unwrap_or(&none), suggested(p.id).unwrap_or_default())))).collect();
     all.extend(c.mine.places.iter().enumerate().filter(|(_, p)| p.dress != none).map(|(i, p)| (format!("mine:{i}"), part(&with(&p.dress, Outfit::default())))));
     json!({ "all": all, "places": places, "theme": c.ui.shown(), "mine": c.ui.theme, "id": o.id, "name": o.name, "brings": o.theme.is_some(), "tried": c.ui.tried, "bar": bar, "off": c.sync.own_look })
 }
@@ -512,7 +515,7 @@ mod tests {
             assert_eq!(sh.cfg.lock().unwrap().ui.theme, "rarity", "the own one stays what it is");
         }
         presets::apply(&sh, "fire");
-        // The shortcut for the screen's colors has no look, as Screen Ambience has none.
+        // The shortcut for the screen's colors has no look as long as Screen Ambience has none.
         crate::glow::toggle_ambience(&sh);
         assert_eq!(shown(&sh), "rarity");
         crate::glow::toggle_ambience(&sh);
@@ -553,9 +556,42 @@ mod tests {
         reset(&sh, "fire");
         assert_eq!(wanted(&sh.cfg.lock().unwrap()).theme.as_deref(), Some("ember"));
         assert!(sh.cfg.lock().unwrap().sync.looks.is_empty());
-        // Those without a look take none.
-        choose(&sh, "screen", "theme", "sunset");
+        choose(&sh, "nonsense", "theme", "sunset");
         assert!(sh.cfg.lock().unwrap().sync.looks.is_empty());
+    }
+
+    #[test]
+    fn those_without_a_look_can_get_one() {
+        let sh = setup();
+        presets::apply(&sh, "screen");
+        assert_eq!(wanted(&sh.cfg.lock().unwrap()), Outfit::default());
+        // Each has its own, and only what was chosen is changed.
+        choose(&sh, "screen", "theme", "sunset");
+        choose(&sh, "load", "bar", "for:hole");
+        assert_eq!(shown(&sh), "sunset");
+        let o = wanted(&sh.cfg.lock().unwrap());
+        assert_eq!((o.id.as_str(), o.bar, o.start), ("screen", None, None));
+        presets::apply(&sh, "load");
+        assert_eq!(shown(&sh), "rarity");
+        assert_eq!(wanted(&sh.cfg.lock().unwrap()).bar, glass_called("for:hole"));
+        // What is tuned begins with the own glass and stays.
+        tune(&sh, "load", "/glass/blur", &json!(81));
+        tune(&sh, "screen", "/start/fill", &json!(37));
+        let text = serde_json::to_string(&*sh.cfg.lock().unwrap()).unwrap();
+        let c = serde_json::from_str::<Config>(&text).unwrap().tidy();
+        assert_eq!(wanted(&c).bar.unwrap().glass.blur, 81.0, "it is saved");
+        // The shortcut for the screen's colors looks the same as Screen Ambience.
+        presets::apply(&sh, "fire");
+        crate::glow::toggle_ambience(&sh);
+        assert_eq!(shown(&sh), "sunset");
+        assert_eq!(wanted(&sh.cfg.lock().unwrap()).start.unwrap().fill, 37.0);
+        crate::glow::toggle_ambience(&sh);
+        assert_eq!(shown(&sh), "ember");
+        presets::apply(&sh, "screen");
+        reset(&sh, "screen");
+        assert_eq!(shown(&sh), "rarity");
+        presets::stop(&sh);
+        assert_eq!(shown(&sh), "rarity");
     }
 
     #[test]

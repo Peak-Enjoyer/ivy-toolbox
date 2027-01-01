@@ -1325,6 +1325,7 @@ impl App {
                 self.make_tray();
                 self.push();
             }
+            "bar_key" => bar::change(|c| c.stay_key = text("v")),
             "glow_key" => {
                 let v = text("v");
                 if sys::parse_key(&v).is_some() {

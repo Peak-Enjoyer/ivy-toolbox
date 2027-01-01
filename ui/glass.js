@@ -94,24 +94,32 @@ const PANES = "#menu, #hero, #levels, #finder, #alert, .who, .level, .power, #ad
 // Big ones split the light into its colors at the edge, as real glass does.
 const RICH = "#menu, #hero, #levels, #finder, .aside, .box, .tile";
 /* A picture that says for every dot how far to look to the side. Near its edge glass is steep, so light that comes
-   through there was bent the most (Snell's law, glass 1.5); in the middle it goes straight through. */
+   through there was bent the most (Snell's law, glass 1.5); in the middle it goes straight through.
+   Only the four corners and one line out of each straight edge are pictures, a few hundred dots each, and the graphics card
+   stretches the lines: the whole browser hands these pictures on for every single frame, so their size is what counts. */
 const STEEP = (() => { const v = []; for (let i = 0; i <= 64; i++) { const x = Math.max(.012, i / 64), u = 1 - x, y = (1 - u ** 4) ** .25, a = Math.atan(u ** 3 * (1 - u ** 4) ** -.75), b = Math.asin(Math.sin(a) / 1.5); v.push((y + .55) * Math.tan(a - b)); } const top = Math.max(...v); return v.map(x => x / top); })();
-function bendPicture(w, h, r, rim) {
-  const k = clampTo(340 / Math.max(w, h), .36, 1), W = Math.max(4, Math.round(w * k)), H = Math.max(4, Math.round(h * k)), c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d"), im = g.createImageData(W, H), px = new Uint32Array(im.data.buffer); px.fill(0xff808080);
-  const q = Math.min(Math.max(r, rim), w / 2, h / 2), put = (x, y) => {
-    const X = (x + .5) / k, Y = (y + .5) / k, cx = clampTo(X, q, w - q), cy = clampTo(Y, q, h - q); let dx = cx - X, dy = cy - Y, l = Math.hypot(dx, dy); const far = l ? q - l : q; if (!l || far >= rim) return;
-    const at = clampTo(far / rim, 0, 1) * 64, i = Math.min(63, at | 0), m = STEEP[i] + (STEEP[i + 1] - STEEP[i]) * (at - i); px[y * W + x] = 0xff800000 | Math.round(128 + dy / l * m * 127) << 8 | Math.round(128 + dx / l * m * 127);
-  }, edge = Math.ceil(q * k) + 1;
-  for (let y = 0; y < H; y++) { const all = y < edge || y >= H - edge; for (let x = 0; x < W; x++) { if (!all && x === edge && W > edge * 2) x = W - edge; put(x, y); } }
-  g.putImageData(im, 0, 0); return c.toDataURL();
+const cuts = new Map();
+function bendPiece(q, rim, sx, sy) {
+  const key = [q, rim.toFixed(1), sx, sy].join(); let made = cuts.get(key); if (made) return made;
+  // sx, sy: which way the middle of the pane lies. Zero: the piece is the same all along this way.
+  const n = Math.max(6, Math.ceil(q * (sx && sy ? .6 : 1))), W = sx ? n : 1, H = sy ? n : 1, c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d"), im = g.createImageData(W, H), px = new Uint32Array(im.data.buffer); px.fill(0xff808080);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const dx = sx ? q - ((sx > 0 ? x : n - 1 - x) + .5) / n * q : 0, dy = sy ? q - ((sy > 0 ? y : n - 1 - y) + .5) / n * q : 0, l = Math.hypot(dx, dy), far = q - l; if (!l || far >= rim) continue;
+    const at = clampTo(far / rim, 0, 1) * 64, i = Math.min(63, at | 0), m = STEEP[i] + (STEEP[i + 1] - STEEP[i]) * (at - i); px[y * W + x] = 0xff800000 | Math.round(128 + sy * dy / l * m * 127) << 8 | Math.round(128 + sx * dx / l * m * 127);
+  }
+  g.putImageData(im, 0, 0); made = c.toDataURL(); if (cuts.size > 200) cuts.clear(); cuts.set(key, made); return made;
 }
 const bends = new Map(); let bendN = 0, tier = 0; // tier: 1 without colored edges, 2 bending only on the big ones, 3 only frosted
 function bendFor(w, h, r, rich) {
   const key = [w, h, r, rich].join(); let b = bends.get(key); if (b) { bends.delete(key); bends.set(key, b); return b.id; }
-  const rim = clampTo(9 + glaze.thick * .26, 6, Math.min(w, h) * .46), far = rim * glaze.thick / 100 * 3.2, map = bendPicture(w, h, Math.min(r, w / 2, h / 2), rim), id = "bend" + ++bendN;
+  const rim = clampTo(9 + glaze.thick * .26, 6, Math.min(w, h) * .46), far = rim * glaze.thick / 100 * 3.2, q = Math.min(Math.max(r, Math.ceil(rim)), Math.floor(w / 2), Math.floor(h / 2)), id = "bend" + ++bendN;
+  // The lines first, all along the edge, and the corners over their ends: so there is no seam.
+  const at = (sx, sy, x, y, W, H, n) => `<feImage href="${bendPiece(q, rim, sx, sy)}" x="${x}" y="${y}" width="${W}" height="${H}" preserveAspectRatio="none" result="${n}"/>`;
+  const parts = at(0, 1, 0, 0, w, q, "t") + at(0, -1, 0, h - q, w, q, "b0") + (h > q * 2 ? at(1, 0, 0, q, q, h - q * 2, "l") + at(-1, 0, w - q, q, q, h - q * 2, "r0") : "") + at(1, 1, 0, 0, q, q, "tl") + at(-1, 1, w - q, 0, q, q, "tr") + at(1, -1, 0, h - q, q, q, "bl") + at(-1, -1, w - q, h - q, q, q, "br");
+  const map = `<feFlood flood-color="rgb(128,128,128)" result="n"/>${parts}<feMerge result="m">${["n", "t", "b0", ...(h > q * 2 ? ["l", "r0"] : []), "tl", "tr", "bl", "br"].map(k => `<feMergeNode in="${k}"/>`).join("")}</feMerge>`;
   const move = (s, out) => `<feDisplacementMap in="SourceGraphic" in2="m" scale="${(far * s).toFixed(1)}" xChannelSelector="R" yChannelSelector="G" result="${out}"/>`, only = (i, from, out) => `<feColorMatrix in="${from}" values="${[0, 1, 2].map(j => i === j ? [0, 1, 2].map(n => n === j ? 1 : 0).join(" ") + " 0 0" : "0 0 0 0 0").join(" ")} 0 0 0 1 0" result="${out}"/>`;
   const f = document.createElementNS("http://www.w3.org/2000/svg", "filter"); for (const [k, v] of Object.entries({ id, x: 0, y: 0, width: w, height: h, filterUnits: "userSpaceOnUse", primitiveUnits: "userSpaceOnUse", "color-interpolation-filters": "sRGB" })) f.setAttribute(k, v);
-  f.innerHTML = `<feImage href="${map}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="m"/>` + (rich ? move(1.1, "a") + only(0, "a", "r") + move(1, "b") + only(1, "b", "g") + move(.88, "c") + only(2, "c", "u") + `<feBlend in="r" in2="g" mode="screen" result="x"/><feBlend in="x" in2="u" mode="screen"/>` : move(1, "a"));
+  f.innerHTML = map + (rich ? move(1.1, "a") + only(0, "a", "r") + move(1, "b") + only(1, "b", "g") + move(.88, "c") + only(2, "c", "u") + `<feBlend in="r" in2="g" mode="screen" result="x"/><feBlend in="x" in2="u" mode="screen"/>` : move(1, "a"));
   let box = $("#bends"); if (!box) { box = document.createElementNS("http://www.w3.org/2000/svg", "svg"); box.id = "bends"; box.setAttribute("aria-hidden", "true"); document.body.append(box); } box.append(f); bends.set(key, { id, f });
   while (bends.size > 90) { const [k, old] = bends.entries().next().value; old.f.remove(); bends.delete(k); }
   return id;
