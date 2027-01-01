@@ -541,6 +541,23 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
     LRESULT(0)
 }
 
+/// Nothing of this window can be seen: at twenty-five places spread over it another window lies on top.
+/// Windows one can see through do not count.
+pub fn covered(win: isize) -> bool {
+    unsafe {
+        let (me, mut r) = (HWND(win as *mut _), RECT::default());
+        if GetWindowRect(me, &mut r).is_err() {
+            return false;
+        }
+        (0..25).all(|i| {
+            let p = POINT { x: r.left + (r.right - r.left) * (2 * (i % 5) + 1) / 10, y: r.top + (r.bottom - r.top) * (2 * (i / 5) + 1) / 10 };
+            // Outside of every monitor there is nothing to see either.
+            let over = GetAncestor(WindowFromPoint(p), GA_ROOT);
+            over.is_invalid() || over != me && GetWindowLongW(over, GWL_EXSTYLE) as u32 & WS_EX_LAYERED.0 == 0
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

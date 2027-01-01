@@ -85,6 +85,14 @@ struct App {
     bar_said: Value,
     bar_at: Instant,
     cool_seen: usize,
+    /// what was sent last, so nothing is sent twice
+    frame_said: String,
+    side_said: Value,
+    /// orders for the page that go out together
+    bundle: std::cell::RefCell<Option<String>>,
+    /// other windows cover this one completely
+    covered: bool,
+    covered_at: Instant,
     proxy: EventLoopProxy<Ev>,
     web: WebContext,
     // The page has to go before its window does.
@@ -242,7 +250,7 @@ fn main() {
         _ => {}
     }));
 
-    let mut app = App { sh, strip, pc, halo: room, gear, gear_said: Value::Null, board, board_news, board_said: Value::Null, keys_said: String::new(), keys_at: Instant::now(), touch, touch_said: Value::Null, claude: Default::default(), front: false, cap_error, mic_state, mic_said: Value::Null, mic_at: Instant::now(), grids, side_at: Instant::now(), pc_at: Instant::now(), dots_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), room_said: Value::Null, bar_said: Value::Null, bar_at: Instant::now(), cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ticks: vec![], ready: false, said: String::new(), started: Instant::now() };
+    let mut app = App { sh, strip, pc, halo: room, gear, gear_said: Value::Null, board, board_news, board_said: Value::Null, keys_said: String::new(), keys_at: Instant::now(), touch, touch_said: Value::Null, claude: Default::default(), front: false, cap_error, mic_state, mic_said: Value::Null, mic_at: Instant::now(), grids, side_at: Instant::now(), pc_at: Instant::now(), dots_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), room_said: Value::Null, bar_said: Value::Null, bar_at: Instant::now(), cool_seen: 0, frame_said: String::new(), side_said: Value::Null, bundle: Default::default(), covered: false, covered_at: Instant::now(), proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ticks: vec![], ready: false, said: String::new(), started: Instant::now() };
     ev.run(move |e, target, flow| {
         match e {
             Event::NewEvents(StartCause::Init) => {
@@ -250,6 +258,7 @@ fn main() {
                 let c = app.sh.cfg.lock().unwrap().clone();
                 scroll::apply(&c.volume);
                 let p = app.proxy.clone();
+                bright::set_own(&c.screen.own);
                 bright::start(c.screen.level, move |v| {
                     let _ = p.send_event(Ev::Bright(v));
                 });
@@ -758,7 +767,31 @@ impl App {
 
     fn js(&self, f: &str, v: &Value) {
         if let (Some(w), true) = (&self.page_view, self.ready) {
-            let _ = w.evaluate_script(&format!("ivy.{f}({v})"));
+            let order = format!("ivy.{f}({v})");
+            match &mut *self.bundle.borrow_mut() {
+                // Each keeps to itself: when one fails, the others still arrive.
+                Some(all) => all.extend(["try{", &order, "}catch(e){console.error(e)}"]),
+                None => drop(w.evaluate_script(&order)),
+            }
+        }
+    }
+
+    /// Another page, or a new window: it needs every picture again, also those that did not change.
+    fn seen_nothing(&mut self) {
+        self.cool_seen = 0;
+        self.covered = false;
+        self.side_said = Value::Null;
+        for s in [&mut self.frame_said, &mut self.pc_said, &mut self.keys_said] {
+            s.clear();
+        }
+    }
+
+    /// One trip to the page for all there is to say.
+    fn frame(&mut self) {
+        self.bundle.replace(Some(String::new()));
+        self.look_around();
+        if let (Some(all), Some(w)) = (self.bundle.take().filter(|a| !a.is_empty()), &self.page_view) {
+            let _ = w.evaluate_script(&all);
         }
     }
 
@@ -920,7 +953,7 @@ impl App {
         self.push();
     }
 
-    fn frame(&mut self) {
+    fn look_around(&mut self) {
         if self.gear.news.swap(false, Relaxed) | self.board_news.swap(false, Relaxed) {
             self.push();
         }
@@ -931,14 +964,24 @@ impl App {
         if !self.ready || self.win.as_ref().is_none_or(|w| w.is_minimized()) {
             return;
         }
+        // What nobody can see does not have to move.
+        if self.covered_at.elapsed() > Duration::from_millis(500) {
+            self.covered_at = Instant::now();
+            let c = self.win.as_ref().is_some_and(|w| !w.is_focused() && sys::covered(w.hwnd() as isize));
+            if c != self.covered {
+                self.covered = c;
+                self.js("covered", &json!(c));
+            }
+        }
         // Thirty times a second, so without the text formatting machinery.
         let hex = |b: &[u8]| {
             const DIGIT: &[u8; 16] = b"0123456789abcdef";
             b.iter().flat_map(|x| [DIGIT[(x >> 4) as usize] as char, DIGIT[(x & 15) as usize] as char]).collect::<String>()
         };
         let f = hex(&self.sh.preview.lock().unwrap());
-        if !f.is_empty() {
+        if !f.is_empty() && f != self.frame_said {
             self.js("frame", &json!(f));
+            self.frame_said = f;
         }
         // The floating taskbar has a gallery of its own, so its settings can change over there.
         if (self.view == "bar" || self.view == "home") && self.bar_at.elapsed() > Duration::from_secs(1) {
@@ -975,7 +1018,11 @@ impl App {
             self.side_at = Instant::now();
             let g = self.grids.lock().unwrap().clone();
             let v: serde_json::Map<String, Value> = g.iter().map(|(k, g)| (k.clone(), json!([g.w, g.h, hex(&g.px.iter().flat_map(|c| c.bytes()).collect::<Vec<u8>>())]))).collect();
-            self.js("side", &json!(v));
+            let v = json!(v);
+            if v != self.side_said {
+                self.js("side", &v);
+                self.side_said = v;
+            }
         }
         if self.sh.frost_view.load(Relaxed) {
             let p = self.sh.frost_preview.lock().unwrap().clone();
@@ -1177,6 +1224,7 @@ impl App {
         match m["cmd"].as_str().unwrap_or("") {
             "ready" => {
                 self.ready = true;
+                self.seen_nothing();
                 self.push();
             }
             "mode" => {
@@ -1580,7 +1628,7 @@ impl App {
                 }
                 sh.side_view.store(self.view == "side" || self.view == "home", Relaxed);
                 sh.frost_view.store(self.view == "frost" || self.view == "home", Relaxed);
-                self.cool_seen = 0;
+                self.seen_nothing();
             }
             // The look of the window. No light has to know.
             "ui" => {
@@ -1676,6 +1724,22 @@ impl App {
                 std::thread::spawn(move || heat::ask(what));
             }
             "screen_level" => bright::set(m["v"].as_f64().unwrap_or(100.0).clamp(0.0, 100.0) as u32),
+            // One monitor alone: kept as what it differs from all of them.
+            "screen_one" => {
+                let (id, v) = (text("id"), m["v"].as_f64().unwrap_or(100.0).clamp(0.0, 100.0) as i32);
+                let more = v - bright::level() as i32;
+                self.sh.change(|c| {
+                    c.screen.own.retain(|k, _| *k != id);
+                    if more != 0 && !id.is_empty() {
+                        c.screen.own.insert(id.clone(), more);
+                    }
+                });
+                bright::set_own(&self.sh.cfg.lock().unwrap().screen.own.clone());
+            }
+            "screen_same" => {
+                self.sh.change(|c| c.screen.own.clear());
+                bright::set_own(&Default::default());
+            }
             "screen_off" => bright::turn_off(),
             "volume" => {
                 if let Ok(v) = serde_json::from_value::<scroll::VolumeCfg>(m["v"].clone()) {

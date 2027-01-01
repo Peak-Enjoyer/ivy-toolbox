@@ -21,10 +21,12 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub struct ScreenCfg {
     /// 0..100, the brightness of all monitors
     pub level: u32,
+    /// how much brighter or darker than that a single monitor is, by its name from Windows
+    pub own: std::collections::BTreeMap<String, i32>,
 }
 impl Default for ScreenCfg {
     fn default() -> Self {
-        ScreenCfg { level: 100 }
+        ScreenCfg { level: 100, own: Default::default() }
     }
 }
 
@@ -36,6 +38,9 @@ const NOTCH: i32 = 5;
 /// A monitor as the window shows it.
 #[derive(Clone, Serialize)]
 pub struct Seen {
+    pub id: String,
+    /// its brightness now
+    pub level: u32,
     pub name: String,
     /// its backlight is turned; if not, a dark layer is laid over it
     pub real: bool,
@@ -46,7 +51,11 @@ static TELL: OnceLock<Tell> = OnceLock::new();
 static LEVEL: AtomicU32 = AtomicU32::new(100);
 static CONTROL: AtomicIsize = AtomicIsize::new(0);
 static SEEN: Mutex<Vec<Seen>> = Mutex::new(vec![]);
-static VEILS: Mutex<Vec<isize>> = Mutex::new(vec![]);
+/// The dark layers, each with the monitor it belongs to and how dark it is just now.
+static VEILS: Mutex<Vec<(isize, String, f32)>> = Mutex::new(vec![]);
+/// What single monitors differ from `LEVEL`, and a number that grows with every change of it.
+static OWN: Mutex<std::collections::BTreeMap<String, i32>> = Mutex::new(std::collections::BTreeMap::new());
+static TURN: AtomicU32 = AtomicU32::new(0);
 static FADE: OnceLock<Thread> = OnceLock::new();
 
 const APPLY: u32 = WM_APP + 1;
@@ -58,7 +67,7 @@ pub fn level() -> u32 {
 }
 
 pub fn monitors() -> Vec<Seen> {
-    SEEN.lock().unwrap().clone()
+    SEEN.lock().unwrap().iter().map(|s| Seen { level: level_of(&s.id), ..s.clone() }).collect()
 }
 
 fn post(message: u32) {
@@ -67,6 +76,25 @@ fn post(message: u32) {
         unsafe {
             let _ = PostMessageW(Some(HWND(w as *mut _)), message, WPARAM(0), LPARAM(0));
         }
+    }
+}
+
+fn sum(level: u32, more: i32) -> u32 {
+    (level as i32 + more).clamp(0, 100) as u32
+}
+
+/// The brightness of one monitor.
+fn level_of(id: &str) -> u32 {
+    sum(level(), OWN.lock().unwrap().get(id).copied().unwrap_or(0))
+}
+
+/// Takes over what single monitors differ.
+pub fn set_own(own: &std::collections::BTreeMap<String, i32>) {
+    if *OWN.lock().unwrap() != *own {
+        *OWN.lock().unwrap() = own.clone();
+        TURN.fetch_add(1, Relaxed);
+        noted(level());
+        post(APPLY);
     }
 }
 
@@ -98,22 +126,23 @@ fn glide(now: f32, to: f32, dt: f32) -> f32 {
 /// Moves the dark layers, on a thread of its own: talking to a monitor takes long
 /// enough to make them stutter.
 fn fade() {
-    let mut shade = 0.0f32;
     let mut last = Instant::now();
     loop {
-        let to = veil_alpha(level()) as f32;
-        shade = glide(shade, to, last.elapsed().as_secs_f32().min(0.02));
+        let dt = last.elapsed().as_secs_f32().min(0.02);
         last = Instant::now();
-        for w in VEILS.lock().unwrap().iter() {
+        let mut still = true;
+        for (w, id, shade) in VEILS.lock().unwrap().iter_mut() {
+            let to = veil_alpha(level_of(id)) as f32;
+            *shade = glide(*shade, to, dt);
+            still &= *shade == to;
             let h = HWND(*w as *mut _);
             unsafe {
                 let _ = SetLayeredWindowAttributes(h, COLORREF(0), shade.round() as u8, LWA_ALPHA);
-                let _ = ShowWindowAsync(h, if shade > 0.0 { SW_SHOWNOACTIVATE } else { SW_HIDE });
+                let _ = ShowWindowAsync(h, if *shade > 0.0 { SW_SHOWNOACTIVATE } else { SW_HIDE });
             }
         }
-        if shade == to {
+        if still {
             std::thread::park();
-            // The wait does not count as time gone by.
             last = Instant::now() - Duration::from_millis(8);
         } else {
             std::thread::sleep(Duration::from_millis(8));
@@ -146,7 +175,7 @@ pub fn turn_off() {
 
 /// The dark layers climb back above whatever just came to the front.
 pub fn raise() {
-    for w in VEILS.lock().unwrap().iter() {
+    for (w, _, _) in VEILS.lock().unwrap().iter() {
         unsafe {
             let _ = SetWindowPos(HWND(*w as *mut _), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
         }
@@ -159,6 +188,9 @@ fn veil_alpha(level: u32) -> u8 {
 }
 
 struct Mon {
+    id: String,
+    /// what it was told last
+    told: Option<u32>,
     /// the handle for DDC/CI and the value that means 100 %
     hard: Option<(HANDLE, u32)>,
     veil: Option<HWND>,
@@ -247,6 +279,7 @@ unsafe fn scan(had: &mut HashMap<String, u32>) -> Vec<Mon> {
     let _ = EnumDisplayMonitors(None, None, Some(collect), LPARAM(&mut found as *mut _ as isize));
     let text = |w: &[u16]| String::from_utf16_lossy(&w[..w.iter().position(|c| *c == 0).unwrap_or(w.len())]);
     let (mut mons, mut seen) = (vec![], vec![]);
+    let mut ids: Vec<String> = vec![];
     for m in found {
         let mut info = MONITORINFOEXW::default();
         info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
@@ -257,6 +290,10 @@ unsafe fn scan(had: &mut HashMap<String, u32>) -> Vec<Mon> {
         let _ = EnumDisplayDevicesW(PCWSTR(info.szDevice.as_ptr()), 0, &mut dev, 0);
         // "MONITOR\ABC1234\{..}\0003": the part that names the monitor itself.
         let id = text(&dev.DeviceID).split('\\').take(2).collect::<Vec<_>>().join("\\");
+        // Two of the same kind are told apart by their order.
+        let twins = ids.iter().filter(|x| **x == id).count();
+        ids.push(id.clone());
+        let name = if twins > 0 { format!("{id}#{}", twins + 1) } else { id.clone() };
         let r = info.monitorInfo.rcMonitor;
         let primary = info.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0;
         let (handle, says) = ddc(m);
@@ -273,26 +310,32 @@ unsafe fn scan(had: &mut HashMap<String, u32>) -> Vec<Mon> {
             _ => {}
         }
         let veil = if hard.is_none() { veil(r) } else { None };
-        seen.push(Seen { name: format!("{} × {}{}", r.right - r.left, r.bottom - r.top, if primary { ", main" } else { "" }), real: hard.is_some() });
-        mons.push(Mon { hard, veil, now, primary });
+        seen.push(Seen { id: name.clone(), level: 100, name: format!("{} × {}{}", r.right - r.left, r.bottom - r.top, if primary { ", main" } else { "" }), real: hard.is_some() });
+        mons.push(Mon { id: name, told: None, hard, veil, now, primary });
     }
     *SEEN.lock().unwrap() = seen;
-    *VEILS.lock().unwrap() = mons.iter().filter_map(|m| m.veil.map(|v| v.0 as isize)).collect();
+    *VEILS.lock().unwrap() = mons.iter().filter_map(|m| m.veil.map(|v| (v.0 as isize, m.id.clone(), 0.0))).collect();
     mons
 }
 
 /// Turns the monitors' own backlights. False if one of them no longer takes commands.
-unsafe fn apply(mons: &[Mon], level: u32) -> bool {
+unsafe fn apply(mons: &mut [Mon]) -> bool {
     let mut all = true;
-    for (h, max) in mons.iter().filter_map(|m| m.hard) {
-        // A monitor misses a command now and then.
-        all &= (0..3).any(|_| {
-            let ok = SetVCPFeature(h, 0x10, (level * max + 50) / 100) != 0;
+    for m in mons {
+        let (Some((h, max)), want) = (m.hard, level_of(&m.id)) else { continue };
+        // One that is right already is not spoken to: the cable is slow.
+        if m.told == Some(want) {
+            continue;
+        }
+        let ok = (0..3).any(|_| {
+            let ok = SetVCPFeature(h, 0x10, (want * max + 50) / 100) != 0;
             if !ok {
                 std::thread::sleep(Duration::from_millis(60));
             }
             ok
         });
+        m.told = ok.then_some(want);
+        all &= ok;
     }
     all
 }
@@ -328,7 +371,10 @@ pub fn start(saved: u32, tell: impl Fn(u32) + Send + Sync + 'static) {
             let mut mons = scan(&mut had);
             // The monitors remember their brightness themselves: believe the main one, unless
             // somebody has just asked for another.
-            let mut done = mons.iter().find(|m| m.primary).and_then(|m| m.now).or_else(|| mons.iter().find_map(|m| m.now)).unwrap_or(asked);
+            // The common level a monitor stands for, without what it differs by.
+            let plain = |m: &Mon| m.now.map(|v| sum(v, -OWN.lock().unwrap().get(&m.id).copied().unwrap_or(0)));
+            let mut done = mons.iter().find(|m| m.primary).and_then(plain).or_else(|| mons.iter().find_map(plain)).unwrap_or(asked);
+            let mut turn = TURN.load(Relaxed);
             if level() == asked {
                 noted(done);
             }
@@ -343,10 +389,10 @@ pub fn start(saved: u32, tell: impl Fn(u32) + Send + Sync + 'static) {
                 match m.message {
                     APPLY => {
                         // Turning the wheel sends many of these; only the newest level counts.
-                        while level() != done {
-                            done = level();
+                        while (level(), TURN.load(Relaxed)) != (done, turn) {
+                            (done, turn) = (level(), TURN.load(Relaxed));
                             // A handle goes stale when the graphics driver restarts.
-                            if !apply(&mons, done) && looked.elapsed() > Duration::from_secs(30) {
+                            if !apply(&mut mons) && looked.elapsed() > Duration::from_secs(30) {
                                 post(RESCAN);
                             }
                         }
@@ -359,7 +405,7 @@ pub fn start(saved: u32, tell: impl Fn(u32) + Send + Sync + 'static) {
                         renew(&mut mons, &mut had);
                         looked = Instant::now();
                         done = level();
-                        apply(&mons, done);
+                        apply(&mut mons);
                         // The window lists the monitors.
                         noted(done);
                     }
@@ -369,7 +415,7 @@ pub fn start(saved: u32, tell: impl Fn(u32) + Send + Sync + 'static) {
                         DefWindowProcW(control, WM_SYSCOMMAND, WPARAM(SC_MONITORPOWER as usize), LPARAM(2));
                     }
                     WM_TIMER => {
-                        if level() < 100 {
+                        if VEILS.lock().unwrap().iter().any(|v| v.2 > 0.0) {
                             raise();
                         }
                         if again.is_some_and(|t| Instant::now() > t) {
@@ -378,7 +424,7 @@ pub fn start(saved: u32, tell: impl Fn(u32) + Send + Sync + 'static) {
                             let before = layers(&mons);
                             renew(&mut mons, &mut had);
                             if layers(&mons) < before {
-                                apply(&mons, done);
+                                apply(&mut mons);
                                 noted(level());
                             }
                         }
@@ -395,6 +441,12 @@ pub fn start(saved: u32, tell: impl Fn(u32) + Send + Sync + 'static) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn one_monitor_differs_from_the_rest() {
+        // It keeps its distance, and stays within what there is.
+        assert_eq!((sum(80, -30), sum(20, -30), sum(90, 30), sum(100, 0)), (50, 0, 100, 100));
+    }
+
     #[test]
     fn steps_and_layers() {
         assert_eq!((stepped(100, 1), stepped(100, -1), stepped(3, -1), stepped(50, 3)), (100, 95, 0, 65));

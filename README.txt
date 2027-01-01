@@ -18,10 +18,10 @@ with twelve apps in it:
                   card, mainboard, memory), in place of SignalRGB
   IVY Halo        the LED strip on the walls of the room, over Bluetooth, in
                   place of the phone app HappyLighting
-  IVY Bright      one brightness for all monitors, in place of a brightness
-                  app such as Brightness Control
+  IVY Bright      the brightness of all monitors, together or one by one,
+                  in place of a brightness app such as Brightness Control
   Floating Taskbar  a taskbar and a Start menu of liquid glass on every
-                  monitor, with your programs, live window previews and 13
+                  monitor, with your programs, live window previews and 19
                   looks
   Taskbar Fix     a taskbar that hides by itself opens sooner, glides up
                   and fades out smoothly, and makes no jump, on every monitor
@@ -368,8 +368,10 @@ HOW TO USE IT
 
   IVY Bright: scroll over the IVY Toolbox icon next to the clock (also
   when it sits among the hidden icons), or right-click it and pick a step.
-  A click on the icon opens the window, which has a slider and "Turn off
-  screens". A monitor that ignores brightness commands is darkened by a
+  A click on the icon opens the window, which has a slider for all monitors,
+  one for each monitor and "Turn off screens". The slider for all moves the
+  others along, and each keeps its difference. "All the same again" ends
+  that. A monitor that ignores brightness commands is darkened by a
   layer; the Start menu can stay bright above it.
 
   IVY Volume: point at the bottom edge of any monitor (as high as the
@@ -395,19 +397,25 @@ HOW TO USE IT
   turns the volume. The clock opens Windows' calendar and notifications,
   the two icons beside it Windows' quick settings.
 
+  To keep the bar on the screen, click the pin next to the arrow; click it
+  again and it hides as before. Ctrl+Alt+B does the same from anywhere, and
+  another shortcut can be chosen on its page in IVY Toolbox.
+
   Its Start menu opens with the leaf on the left, on the monitor where you
   click it. Type to search apps and the pages of Windows' settings; Enter
   opens the first one, the arrow keys choose, Esc closes. Right-click an app
   to pin it to Start or to the bar, drag pinned ones to sort them. At the
   bottom are folders, the looks, lock, sleep, restart and shut down; the
-  last two ask once more. The Windows key still opens the menu of Windows.
+  last two ask once more. The Windows key pressed alone opens it, too; "The
+  Windows key opens it" on its page gives the key back to Windows.
   What you open often is remembered on this PC only.
 
   Customize it: right-click the bar between the icons, then "Customize", or
   use its page in IVY Toolbox.
-    Glass           13 looks, from Liquid Glass and Crystal to Acrylic,
+    Glass           19 looks, from Liquid Glass and Crystal to Acrylic,
                     Aurora and Neon Edge, and how see-through, blurred, bent
-                    and round it is, and its color. The Start menu follows.
+                    and round it is, and its colors on a wheel. The Start
+                    menu follows.
     Icons           their size, the distance between them, the room at the
                     ends, the height of the bar, the marks under open apps
                     and the size of the clock
@@ -634,28 +642,32 @@ HOW TO USE IT
   Toolbox, the glass of the taskbar and its Start menu change along with the
   lights. Fireplace turns everything into warm, glowing glass. Every
   ready-made preset has a look of its own but Screen Ambience and PC Load &
-  Heat: with those you see your own. Your own look always comes back when
-  the preset ends.
-  "Edit" on a card has the part "Look": choose another theme, another glass
+  Heat: with those you see your own, until you choose a theme or a taskbar
+  for them under "Edit", for each of the two separately. Your own look
+  always comes back when the preset ends.
+  "Edit" next to a preset has the part "Look": choose another theme, another glass
   or another layout for the Start menu, or "Don't change", and tune every
   setting of the glass. All of it is kept for that preset. "Back to the
   suggested look" undoes it.
   Your own places under My presets keep everything together: the lights,
   the cooler, the PC lights, the theme, the taskbar and the Start menu.
   While one is on, every change is saved into it by itself, wherever you
-  make it, also in the taskbar's own Customize. "Edit" on its card opens
+  make it, also in the taskbar's own Customize. "Edit" next to it opens
   the same page as for the ready-made presets, to set each of them one by
-  one. An empty place starts from what is on now. Starting one changes the
+  one. "New preset" starts from what is on now. Starting one changes the
   whole window with the same wave as a ready-made preset. "Done" stops the
   saving and leaves everything as it is.
   If you change the theme or the taskbar elsewhere while a ready-made
   preset has its look on, a line at the top asks whether that is for the
   preset, your own look, or only this once. Icons, their size and distance, hiding and the
   monitors are never changed by a preset.
-  "Change the look with the sync preset" at the top switches all this off.
+  "Change the look with the sync preset" under "Options" switches all this
+  off.
 
-  Sync Presets: click a card to start it. "Edit" on a card changes its
-  settings for all four apps; they are remembered for that preset only.
+  Sync Presets: a list with one line for each preset. Click a name to start
+  it. The three small pictures at the top put the list on the left, in the
+  middle or on the right, so the background stays visible beside it. "Edit"
+  changes the settings of a preset for all four apps; they are remembered for that preset only.
   "Back to how it was" undoes a preset.
 
   "Edit" opens with "Everything at once": one set of controls for all four

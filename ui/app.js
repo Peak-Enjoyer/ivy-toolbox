@@ -125,8 +125,8 @@ function setFit(id, fit, shape = [1, 1]) {
   for (const b of document.querySelectorAll(".tpic[data-pic]")) if (b.dataset.pic === id) fitPic(b);
   saveUi();
 }
-// Films rest together with the drawings: when you look elsewhere, nothing moves.
-function films() { const on = !more().still && document.hasFocus() && !document.hidden; for (const v of document.querySelectorAll(".tpic video")) on && v.offsetWidth ? v.play().catch(() => {}) : v.pause(); }
+// Films rest together with the drawings: when nobody can see the window, nothing moves.
+function films() { const on = !more().still && !document.hidden && !covered; for (const v of document.querySelectorAll(".tpic video")) on && v.offsetWidth ? v.play().catch(() => {}) : v.pause(); }
 for (const e of ["focus", "blur"]) addEventListener(e, () => films()); document.addEventListener("visibilitychange", () => films());
 function drawArt() {
   const t = THEME(UI.theme), art = !more().noart, id = art ? picOf(t) : "", key = [t.id, id, PICS[t.id], more().still, !!S].join();
@@ -135,7 +135,7 @@ function drawArt() {
   if (art) { sceneOn($("#heroart"), t, UI.day); sceneOn($("#headart"), t, UI.day); }
   films();
 }
-let deco, heroDeco, fresh = 0;
+let deco, heroDeco, fresh = 0, covered = false;
 function applyTheme() {
   const t = THEME(UI.theme), p = applyColors(t, UI.day);
   UI.back = p.bg1; UI.bar = p.menu1; UI.ink = p.ink;
@@ -148,24 +148,39 @@ function sizeDeco() {
   deco.set(quiet, UI.day, decoEdge()); if (view === "home") { heroDeco.set(quiet, UI.day, 1e5); heroDeco.edge = 0; heroDeco.pageColors = heroDeco.menuColors; }
   drawArt(); fresh = 1;
 }
-// The drawings move thirty times a second, however fast the monitor is, and only while you look at this window.
-const moving = () => !more().still && document.hasFocus() && !document.hidden && (glaze.on || !more().plain && deco && deco.motif !== "none");
+// The drawings move thirty times a second, however fast the monitor is, and twelve times while you work in another
+// program. The program says when other windows cover this one completely: then they rest.
+const moving = () => !more().still && !document.hidden && !covered && (glaze.on || !more().plain && deco && deco.motif !== "none");
 let decoAt = 0, decoTime = 20;
+// Everything that moves goes along with the same picture: each picture of the window costs the same, whatever is new in it.
+// The wandering light and the floating round picture are animations of the style sheet, standing still, and are set here.
+let drift = [], driftAt = -1e9;
+function sway(now) {
+  if (now - driftAt > 1000) { driftAt = now; drift = document.getAnimations().filter(a => a.animationName === "streak" || a.animationName === "bob"); }
+  for (const a of drift) a.currentTime = decoTime * 1000;
+}
+// What the program shows in small (strip, monitors, PC, cooler, keyboard) waits for the next picture.
+const later = new Map(), showLater = () => { for (const [f, v] of later) { later.delete(f); f(v); } };
 function tick() {
+  showLater();
   if (!moving() && !fresh) { tick.on = false; return; }
   const now = performance.now(); decoTime += moving() ? Math.min(.1, (now - decoAt) / 1000) : 0; decoAt = now; fresh = 0;
   if (glaze.on) return tickGlass(now);
+  const calm = !document.hasFocus();
   deco.draw(decoTime); if (view === "home") heroDeco.draw(decoTime + 9);
-  setTimeout(tick, Math.max(4, 33 - (performance.now() - now)));
+  setTimeout(nextTick, Math.max(4, (calm ? 83 : 33) - (performance.now() - now)));
 }
 // Water wants sixty pictures a second while you touch it, and half of that when left alone. The drawings keep to thirty.
 function tickGlass(now) {
-  const was = tick.at || now, ms = now - was; tick.at = now; tick.turn = !tick.turn; const quick = now - (lamp.at || 0) < 2600; if (lamp.new) lamp.at = now;
-  water.draw(Math.min(.08, ms / 1000)); catchLight(); if (!quick || tick.turn) { deco.draw(decoTime); if (view === "home") heroDeco.draw(decoTime + 9); }
-  const want = quick ? 15 : 31; if (ms < 400) pace(ms, want + 2); const next = () => performance.now() - now >= want - 3 ? tick() : requestAnimationFrame(next); requestAnimationFrame(next);
-
+  const was = tick.at || now, ms = now - was; tick.at = now; tick.turn = !tick.turn; const calm = !document.hasFocus(), quick = !calm && now - (lamp.at || 0) < 2600; if (lamp.new) lamp.at = now;
+  water.draw(Math.min(.09, ms / 1000)); sway(now); catchLight(); if (!quick || tick.turn) { deco.draw(decoTime); if (view === "home") heroDeco.draw(decoTime + 9); }
+  const want = calm ? 83 : quick ? 15 : 31; if (ms < 400 && !calm && !tick.calm) pace(ms, want + 2); tick.calm = calm;
+  // It sleeps until shortly before the next picture is due, instead of asking at every turn of the monitor.
+  setTimeout(() => requestAnimationFrame(nextTick), Math.max(0, want - 12 - (performance.now() - now)));
 }
-const wake = () => { if (!tick.on && deco) { tick.on = true; decoAt = performance.now(); try { tick(); } catch (e) { tick.on = false; console.error(e); } } };
+// A drawing that fails must never stop the rest of the window: it is tried again a little later.
+const nextTick = () => { try { tick(); } catch (e) { console.error(e); setTimeout(nextTick, 500); } };
+const wake = () => { if (!tick.on && deco) { tick.on = true; decoAt = performance.now(); nextTick(); } };
 addEventListener("focus", wake); document.addEventListener("visibilitychange", wake);
 // `UI.theme` is the theme one sees, `UI.mine` one's own. They differ while a sync preset brought its own look.
 const dress = () => (S && S.dress) || {};
@@ -288,7 +303,7 @@ const APPS = {
   glow: { name: "IVY Glow", group: "Lights", icon: "glow", about: "The lights inside your PC: fans, cooler, graphics card, RAM", find: "pc rgb fan", words: () => pcWords(), on: () => G().on, turn: v => { G().on = v; saveGlow(); }, level: () => G().bright, dim: v => { G().bright = v; saveGlow(); } },
   halo: { name: "IVY Halo", group: "Lights", icon: "halo", about: "The LED strip on the walls of your room", find: "room wall bluetooth", words: () => { if ((S.room || {}).link === "on" && !H().on) return [null, "Off"]; const w = haloWords(), left = (S.room || {}).left; return [w[0], w[1] + (left != null ? ` · off in ${left} min` : "")]; }, on: () => H().on, turn: v => { H().on = v; saveHalo(); }, level: () => H().look.bright, dim: v => { ownLook(l => l.bright = v); markLooks(); } },
   frost: { name: "IVY Frost", group: "Screens", icon: "frost", about: "Loops, pictures and live numbers on your water cooler", find: "cooler pump water picture video gif", words: () => coolWords(), on: () => F().on, turn: v => { F().on = v; frostSave(); }, level: () => F().brightness, dim: v => { F().brightness = v; frostSave(); }, least: 5 },
-  screen: { name: "IVY Bright", group: "Screens", icon: "screen", about: "One brightness for all your monitors", find: "monitor brightness dim dark", words: () => [true, (S.screens || []).length + ((S.screens || []).length === 1 ? " monitor" : " monitors")] },
+  screen: { name: "IVY Bright", group: "Screens", icon: "screen", about: "The brightness of your monitors, together or one by one", find: "monitor brightness dim dark", words: () => [true, (S.screens || []).length + ((S.screens || []).length === 1 ? " monitor" : " monitors")] },
   bar: { name: "Floating Taskbar", group: "Screens", icon: "bar", about: "A taskbar and Start menu of liquid glass, on every monitor", find: "task bar dock start menu launcher icons size spacing auto hide glass acrylic liquid blur transparent see-through pill icons float mac start", words: () => { const b = S.bar || {}; return !b.there ? [null, "Not installed"] : b.runs ? [true, ((b.presets || []).find(p => p.id === b.cfg.preset) || { name: "On" }).name] : b.cfg.on ? [false, "Not running"] : [null, "Off"]; }, on: () => S.bar.cfg.on, turn: v => { S.bar.cfg.on = v; S.bar.runs = v; send("bar", { v }); } },
   taskbar: { name: "Taskbar Fix", group: "Screens", icon: "taskbar", about: "A hidden taskbar opens sooner, smoothly and without a jump, on every monitor", find: "task bar auto hide start menu pixels edge bottom distance smooth animation glide slide fade out all monitors displays", words: () => !S.cfg.taskbar.on ? [null, "Off"] : !(S.taskbar || {}).hides ? [null, "Windows does not hide the taskbar"] : [true, `Opens ${S.cfg.taskbar.reach} pixels from the bottom`], on: () => S.cfg.taskbar.on, turn: v => { S.cfg.taskbar.on = v; send("taskbar", { v: S.cfg.taskbar }); } },
   volume: { name: "IVY Volume", group: "Sound and devices", icon: "volume", about: "Scroll at the bottom of any monitor for the volume", find: "sound louder mute scroll", words: () => S.cfg.volume.on ? [true, "Scrolling is on"] : [null, "Off"], on: () => S.cfg.volume.on, turn: v => { S.cfg.volume.on = v; send("volume", { v: S.cfg.volume }); } },
@@ -415,17 +430,23 @@ addEventListener("mouseup", e => { if (e.button === 3 && !mRec) { e.preventDefau
 /* ---- IVY Bright */
 function setLevel(v) { S.cfg.screen.level = v; send("screen_level", { v }); }
 function drawScreen() {
-  const c = S.cfg.screen, i = $("#pscreen input[type=range]");
+  const c = S.cfg.screen, i = $("#pscreen .all input[type=range]"), held = document.activeElement;
+  // While one monitor is being dragged, only the numbers go along.
+  if (held && held.matches("#pscreen .one input[type=range]")) return;
   const chips = () => { for (const b of document.querySelectorAll("#pscreen .chips button")) b.setAttribute("aria-pressed", b.textContent === S.cfg.screen.level + "%"); $("#pscreen .huge").textContent = S.cfg.screen.level + "%"; };
   // While the slider is being dragged, the page is not rebuilt under the pointer.
   if (i && document.activeElement === i) { i.value = c.level; i.style.setProperty("--v", c.level + "%"); i.parentElement.querySelector("output").textContent = c.level + "%"; return chips(); }
-  const bar = slider("Brightness of all monitors", 0, 100, c.level, v => v + "%", v => { setLevel(v); chips(); }), list = S.screens || [];
+  const bar = slider("Brightness of all monitors", 0, 100, c.level, v => v + "%", v => { setLevel(v); chips(); ones(); }), list = S.screens || [];
+  bar.classList.add("all");
+  const one = m => { const s = slider(m.name + (m.real ? "" : " (dark layer)"), 0, 100, m.level, v => v + "%", v => { m.level = v; (c.own ||= {})[m.id] = v - c.level; send("screen_one", { id: m.id, v }); }); s.classList.add("one"); s.querySelector("input").addEventListener("change", e => { e.target.blur(); drawScreen(); }); return s; };
+  const rows = list.map(one), ones = () => list.forEach((m, n) => { m.level = clampTo(c.level + ((c.own || {})[m.id] || 0), 0, 100); const e = rows[n].querySelector("input"); e.value = m.level; e.style.setProperty("--v", m.level + "%"); rows[n].querySelector("output").textContent = m.level + "%"; });
   $("#pscreen").replaceChildren(el("div", { className: "tool" },
     el("section", { className: "box" }, el("div", { className: "huge" }, c.level + "%"), bar,
       el("div", { className: "chips" }, ...[100, 60, 30, 10, 0].map(v => el("button", { "aria-pressed": v === c.level, onclick: () => { setLevel(v); bar.querySelector("input").blur(); drawScreen(); } }, v + "%"))),
       el("p", { className: "hint" }, "Scroll over the IVY Toolbox icon next to the clock to change it, or right-click the icon.")),
-    el("section", { className: "box" }, el("h2", {}, "Your monitors"),
-      el("div", { className: "screens" }, ...list.map(m => el("div", {}, el("span", {}, m.name), el("span", {}, m.real ? "Its own brightness" : "Dark layer")))),
+    el("section", { className: "box" }, el("h2", {}, "Each monitor"), ...rows,
+      el("p", { className: "hint" }, "The slider for all of them moves these along, and each keeps its difference."),
+      ...(list.some(m => m.level !== c.level) ? [el("div", { className: "tools" }, button("All the same again", () => { c.own = {}; list.forEach(m => m.level = c.level); send("screen_same"); drawScreen(); }))] : []),
       list.some(m => !m.real) ? el("p", { className: "hint" }, "A monitor with a dark layer does not take brightness commands over its cable. If its own menu has a DDC/CI switch, turn that on.") : "",
       el("div", { className: "tools" }, button("Turn off screens", () => send("screen_off"))))));
 }
@@ -2147,6 +2168,7 @@ function pour(old, now) {
 const OPENS = CSS.supports("selector(select:open)"); let late = false; const busyField = () => { const e = document.activeElement; return !!$(".fitter.held") || !!e && OPENS && !!e.closest("#pages select:open") || !!e && e.matches("#pages select, #pages input:not([type=range]):not([type=checkbox])"); };
 addEventListener("focusout", () => setTimeout(() => { if (late && !busyField()) { late = false; again(); } }, 60));
 window.ivy = {
+  covered(v) { covered = v; films(); wake(); },
   // Not while a slider or a color is being pulled: the page under the hand stays as it is.
   dress(d) { if (!S) return; wearLook(d); const e = document.activeElement; if ((view === "sync" || view === "themes") && !glassWheel.held && !(e && e.matches("#sync input[type=range], #sync input[type=color], #pthemes input"))) again(); },
   state(s) { const first = !S; S = pour(S, s); wearLook(S.dress); drawSaving(); if (K().active !== !!$("#menu [data-go=keyboard]")) { drawMenu(); if ($("#h_light")) drawTiles(); } if (first) return go(s.view || "home"); if (busyField()) { late = true; return; } again(); },
@@ -2176,6 +2198,7 @@ window.ivy = {
   mics(l) { if (!S) return; S.mics = l; if (view === "sync" && editing === "mic" && !busyField()) drawSync(); },
   thumbs(o) { for (const id in o) if (thumbs[id]) drawThumb(thumbs[id], bytes(o[id])); },
 };
+for (const k of ["frame", "pc", "side", "cool", "keys"]) { const show = ivy[k]; ivy[k] = v => { if (tick.on && moving()) later.set(show, v); else show(v); }; }
 addEventListener("contextmenu", e => e.preventDefault());
 // A logo of one's own takes the place of the built-in one.
 if ((window.LOGO || [])[0]) $("#brand .home svg").replaceWith(el("img", { src: LOGO[0], alt: "", className: "logo", draggable: false }));

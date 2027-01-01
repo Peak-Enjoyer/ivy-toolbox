@@ -291,6 +291,7 @@ impl Config {
 
         self.taskbar.tidy();
         self.screen.level = self.screen.level.min(100);
+        self.screen.own.retain(|k, v| (-100..=100).contains(v) && k.len() < 80);
         self.mine.tidy();
         self.sync.looks.values_mut().for_each(|k| k.tidy());
         // Settings a preset may no longer bring along.

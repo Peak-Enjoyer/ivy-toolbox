@@ -65,8 +65,13 @@ One page, built into the program: `ui/index.html` (the frame), `ui/style.css`, `
 - Liquid glass (`ui/glass.js`, `ui/glass.css`, settings `ui.more.glass`: `on`, `clear`, `thick`, `frost`, `flow`) goes over every theme:
   `applyGlass` switches the class `glass` of the body and puts see-through colors in place of those of the theme (`glassColors`).
   - Water: WebGL2. A wave equation on a grid of 288 cells (`WAVES`), then the landscape bent by it with lights and glints (`LOOK`).
-    Without WebGL2 the plain background stays. Sixty pictures a second while the pointer moves, thirty otherwise, none in the background.
-  - Panes: `backdrop-filter` with an SVG displacement map, made for each size by `bendPicture` from Snell's law and shared (`bends`). Chromium only.
+    Without WebGL2 the plain background stays. Sixty pictures a second while the pointer moves, thirty otherwise, twelve behind another program.
+  - **One clock** (`tick` in `ui/app.js`): a picture of the window costs the same whatever is new in it, because all glass is bent again. So everything that moves goes along with it:
+    the water, the drawings, the two animations of the style sheet (`streak`, `bob`: paused, `sway` sets their time) and the small pictures the program sends (`later`). Never start an
+    endless CSS animation: it alone makes the window draw as often as the monitor turns. `sys::covered` tells the page when other windows hide it completely; then all of it rests.
+    `App::js` bundles what one round has to say, and only what changed is sent. Measured in a test window of 1096 x 1936: 8.2 % of the processor before, 1.3 % now in the background; 8.8 % and 3.0 % in front.
+  - Panes: `backdrop-filter` with an SVG displacement map from Snell's law, one filter for each size, shared (`bends`). Chromium only. The map is put together from small pictures (`bendPiece`:
+    four corners and one line out of each edge), because the browser hands all of them on with every picture; one map in full size cost twice as much.
     An ancestor with opacity, a filter or a mask cuts the glass off from the background: pages must come in with `transform` only.
     New kinds of panels belong into `PANES` and into the long list in `glass.css`.
   - Readable at any setting: `glassColors` looks at 2400 places of the landscape and darkens (night) or brightens (day) what is seen
@@ -106,7 +111,10 @@ the cooler is mounted, shortcuts) stays when a place is loaded.
 "End task" in the menu of an icon (`apps::end`): ends the processes that own its windows, never their children, and never what belongs to Windows (Explorer windows are only closed). Store apps are found inside
 their frame or by their name. Steam goes with its helper. Refused by Windows: the page says so (`cannot`).
 
-Looks (`src/outfit.rs`): every ready-made preset but Screen Ambience and PC Load & Heat brings a theme, glass for the floating taskbar and a layout for
+Staying on the screen: `BarCfg::stay` lies over `hide`, so the way it hides is kept. The pin, the menu, the page and the shortcut (`stay_key`, `RegisterHotKey` in the bar's own program) switch it.
+The window property `IvyNoKey` tells the Toolbox that the shortcut belongs to somebody else.
+
+Looks (`src/outfit.rs`): every ready-made preset but Screen Ambience and PC Load & Heat (they wear the own look until something is chosen for them) brings a theme, glass for the floating taskbar and a layout for
 its Start menu (`SETS`); what the user chose instead is in `sync.looks`, for personal places in `Place::dress`. **The own look is never written over:** the
 preset's lies on top, `UiCfg::worn` for the theme and `BarCfg::worn` in `data/bar/bar.json`. So a crash cannot lose it. `ui.theme` is always one's own, `ui.shown()` what is seen;
 in the page `UI.mine` and `UI.theme`. A thread of its own (`outfit::run`) is woken by every `Shared::change`, waits until it is quiet for 50 ms, because a preset goes and comes in several
@@ -155,7 +163,7 @@ Dynamic, 55 % in Big bass and 75 % in Techno.
 
 ## IVY Bright and IVY Volume
 
-- `src/bright.rs`: one brightness for every monitor. DDC/CI (VCP code `0x10`) where the monitor answers,
+- `src/bright.rs`: one brightness for every monitor, and what single ones differ from it (`screen.own`, by the hardware name of the monitor; `level_of` adds them up). DDC/CI (VCP code `0x10`) where the monitor answers,
   otherwise a black layered window that clicks go through, moved on a thread of its own so it glides. Here the
   portable 1920 x 1080 screen (`RTK0039`) does not answer. A monitor that answered once never gets a layer.
 - `src/scroll.rs`: a low-level mouse hook. Wheel over a taskbar or in the bottom 48 pixels (scaled) of any
