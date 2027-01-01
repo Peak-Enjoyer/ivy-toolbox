@@ -423,6 +423,10 @@ HOW TO USE IT
   options, "Quick settings developer tiles", switch on "Wireless debugging".
   Then it is one tap in the menu you pull down from the top.
 
+  If a wireless mouse stutters while the phone's window is open, the PC is
+  probably in the 2.4 GHz Wi-Fi, which the mouse uses too. Put the PC into
+  the 5 GHz Wi-Fi.
+
   If the picture stutters: look which Wi-Fi the PC is in. 2.4 GHz is slow and
   shared with Bluetooth; 5 GHz is much better. "Automatic" under Quality goes
   down by itself when the Wi-Fi struggles. It cannot change a running picture,

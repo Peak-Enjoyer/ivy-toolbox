@@ -289,6 +289,7 @@ explains. The connection is Android's wireless debugging only; `--one-device` wi
 - The slider with the sun: a black window over scrcpy's (`veil` in `dock.rs`), see-through and invisible to the mouse. scrcpy has no brightness of its own, so it only gets darker. While our window is moved, the painted picture
   (`ride_to`) gets darker instead.
 - The page's browser part goes into economy mode (`App::thrift`) while another program is in front.
+- On this PC the phone picture over 2.4 GHz Wi-Fi made the wireless mouse stutter (2027-01-01: 20 stops of 13 to 42 ms in 53 seconds of movement, processor and drivers idle). In the 5 GHz Wi-Fi it was gone, seen by the user.
 - Measuring the mouse: Windows 11 hands raw input to programs in the background only every 8 ms, so a recorder there always sees 125 Hz. A low-level hook sees every report.
 - The pin: `top` keeps the phone's floating window in front, `front` keeps ours in front while the phone sits in it (`App::pinned`). Windows takes owned windows along. Both are the program's to change, like the side, because the bar has the button too.
 - To measure: run scrcpy by hand with `-Vverbose --print-fps` while the notification shade goes up and down. Single runs differ a lot; compare several in turn, and read what the phone answers to every command.
