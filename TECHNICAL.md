@@ -267,6 +267,9 @@ explains. The connection is Android's wireless debugging only; `--one-device` wi
 - `ADB_BURST_MODE=1` makes adb faster (41 instead of 26 Mbit/s here) but after a stream was cut off nothing came through any more. **Do not use it.**
 - Measured on 2027-01-01 with a POCO X8 Pro (Android 17, HyperOS 4), the PC in 2.4 GHz Wi-Fi: adb carries about 26 Mbit/s, pings take 2 to 200 ms. At 1920 pixels, 15 Mbit/s and up to
   120 pictures a second scrcpy takes 0.17 % of the processor (Ryzen 7 9800X3D) and 126 MB, each adb 4 MB and about 0.1 %.
+- Phone Wi-Fi off for 15 seconds, measured on the same phone: the loss is noticed after 5 to 6 seconds, and the picture is back 4 seconds after the Wi-Fi is. Android 17 leaves wireless debugging
+  on meanwhile (`adb_wifi_enabled` stays 1); older versions may switch it off, then the page says so.
+- The camera app and the Wi-Fi scanner take the code for pairing for a Wi-Fi network and try to join it, which cuts the Wi-Fi off for a while. Only the scanner inside "Pair device with QR code" is right.
 - Recording is a second scrcpy without a window, ended with Ctrl+C on its hidden console, or the film would have no end and not play.
 - The settings are saved with `Shared::aside`: no light is told, and presets do not carry them.
 - `cargo test --lib -- --ignored --nocapture network` asks the network, `engine_works` fetches scrcpy and starts our adb, `bar_shows` shows the bar on a stand-in.
