@@ -31,11 +31,13 @@ pub struct AiCfg {
     pub inside: bool,
     /// opening the page opens Claude, too
     pub start: bool,
+    /// it wears our theme and glass meanwhile, see wear.rs
+    pub dress: bool,
 }
 
 impl Default for AiCfg {
     fn default() -> Self {
-        AiCfg { inside: false, start: true }
+        AiCfg { inside: false, start: true, dress: false }
     }
 }
 
@@ -266,6 +268,7 @@ struct Work {
     ride: Option<isize>,
     /// it was taken in hand here, and nobody knows yet if it will be moved or resized
     taken: Option<RECT>,
+    dressed: bool,
 }
 
 thread_local! { static WORK: RefCell<Option<Work>> = const { RefCell::new(None) }; }
@@ -383,8 +386,21 @@ impl Work {
         }
     }
 
+    /// Claude lies in our window, or not any more: what it wears depends on that. While it does, that is said again and again.
+    unsafe fn dress(&mut self, v: bool) {
+        if std::mem::replace(&mut self.dressed, v) != v {
+            crate::wear::inside(v);
+            if v {
+                SetTimer(Some(self.win), 4, 10_000, None);
+            } else {
+                let _ = KillTimer(Some(self.win), 4);
+            }
+        }
+    }
+
     /// Claude's window is gone, or no longer our business.
     unsafe fn lose(&mut self) {
+        self.dress(false);
         SHOWN.store(0, Relaxed);
         HELD.store(false, Relaxed);
         self.guest = None;
@@ -449,6 +465,7 @@ impl Work {
             g.back = rect_of(g.h);
             g.docked = true;
             HELD.store(true, Relaxed);
+            self.dress(true);
         } else if !g.hidden && IsZoomed(g.h).as_bool() {
             // Made big on purpose: it gets the whole monitor.
             self.leave(true);
@@ -512,6 +529,7 @@ impl Work {
             let _ = DwmUnregisterThumbnail(t);
         }
         SHOWN.store(0, Relaxed);
+        self.dress(false);
         if let Some(g) = &mut self.guest {
             g.docked = false;
             if topmost(g.h) {
@@ -659,6 +677,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
         WM_RIDE => {
             SetTimer(Some(h), 2, 140, None);
         }
+        WM_TIMER if wp.0 == 4 => crate::wear::inside(true),
         WM_TIMER => {
             if wp.0 != 1 {
                 let _ = KillTimer(Some(h), wp.0);
@@ -674,7 +693,9 @@ unsafe extern "system" fn happened(_: HWINEVENTHOOK, event: u32, h: HWND, object
     if object != OBJID_WINDOW.0 {
         return;
     }
-    let Some(claude) = WORK.with(|b| b.try_borrow().ok().and_then(|b| b.as_ref().and_then(|b| b.guest.as_ref().map(|g| g.h == h)))) else { return };
+    // Busy right now: nothing may get lost, so everything is looked at once more afterwards.
+    let Some(known) = WORK.with(|b| b.try_borrow().ok().map(|b| b.as_ref().and_then(|b| b.guest.as_ref().map(|g| g.h == h)))) else { return post(WM_TEND, 0) };
+    let Some(claude) = known else { return };
     if !claude && WISH.try_lock().is_ok_and(|w| w.home != h.0 as isize) {
         return;
     }
@@ -687,6 +708,10 @@ unsafe extern "system" fn happened(_: HWINEVENTHOOK, event: u32, h: HWND, object
             let (mut m, me) = (MSG::default(), HWND(WORKER.load(Relaxed) as *mut _));
             while PeekMessageW(&mut m, Some(me), WM_TEND, WM_TEND, PM_REMOVE).as_bool() {}
             post(WM_TEND, 0);
+            // Said when it begins. A second look when it is surely over.
+            if event == EVENT_SYSTEM_MINIMIZESTART {
+                SetTimer(Some(me), 5, 300, None);
+            }
         }
     }
 }
@@ -700,7 +725,7 @@ pub fn start(cfg: &AiCfg, tell: impl Fn(News) + Send + 'static) {
         let class = w!("IvyAiWorker");
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: class, ..Default::default() });
         let Ok(win) = CreateWindowExW(Default::default(), class, w!("IVY AI"), WS_POPUP, 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(inst), None) else { return };
-        WORK.with(|b| *b.borrow_mut() = Some(Work { win, guest: None, tell: Box::new(tell), said: None, starting: None, called: None, ride: None, taken: None }));
+        WORK.with(|b| *b.borrow_mut() = Some(Work { win, guest: None, tell: Box::new(tell), said: None, starting: None, called: None, ride: None, taken: None, dressed: false }));
         WORKER.store(win.0 as isize, Relaxed);
         post(WM_TEND, 0);
         let mut m = MSG::default();
@@ -742,7 +767,7 @@ mod tests {
     #[test]
     fn old_settings_know_nothing_of_it() {
         let c: crate::config::Config = serde_json::from_str("{}").unwrap();
-        assert_eq!(c.ai, AiCfg { inside: false, start: true });
+        assert_eq!(c.ai, AiCfg { inside: false, start: true, dress: false });
     }
 
     unsafe extern "system" fn plain(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -963,12 +988,24 @@ mod tests {
         until("ours minimized: gone with it", 800, || !IsWindowVisible(g).as_bool());
         let _ = ShowWindow(home, SW_RESTORE);
         until("and back with it", 1000, || IsWindowVisible(g).as_bool() && fits(place) && before(g, home));
-        pump(300);
-        let _ = PostMessageW(Some(g), WM_SYSCOMMAND, WPARAM(SC_MINIMIZE as usize), LPARAM(0));
-        until("Claude's own button: both minimized", 1500, || IsIconic(home).as_bool() && !IsWindowVisible(g).as_bool());
-        pump(300);
-        let _ = ShowWindow(home, SW_RESTORE);
-        until("and both back", 1500, || IsWindowVisible(g).as_bool() && !IsIconic(g).as_bool() && fits(place));
+        // Several times, and at once after coming back: events may overtake each other.
+        for i in 0..14 {
+            pump(if i % 2 == 0 { 300 } else { i * 3 });
+            let _ = PostMessageW(Some(g), WM_SYSCOMMAND, WPARAM(SC_MINIMIZE as usize), LPARAM(0));
+            let start = Instant::now();
+            while !(IsIconic(home).as_bool() && !IsWindowVisible(g).as_bool()) {
+                assert!(start.elapsed() < Duration::from_millis(1500), "Claude's own button, round {i}: ours minimized {}, Claude minimized {} visible {} at {:?}, said {:?}", IsIconic(home).as_bool(), IsIconic(g).as_bool(), IsWindowVisible(g).as_bool(), rect_of(g), said.lock().unwrap());
+                pump(4);
+            }
+            pump(if i % 3 == 0 { 300 } else { 10 });
+            let _ = ShowWindow(home, SW_RESTORE);
+            let start = Instant::now();
+            while !(IsWindowVisible(g).as_bool() && !IsIconic(g).as_bool() && fits(place)) {
+                assert!(start.elapsed() < Duration::from_millis(1500), "and back, round {i}: ours minimized {}, Claude minimized {} visible {} at {:?}, said {:?}", IsIconic(home).as_bool(), IsIconic(g).as_bool(), IsWindowVisible(g).as_bool(), rect_of(g), said.lock().unwrap());
+                pump(4);
+            }
+        }
+        println!("          Claude's own button: both minimized and both back, 14 times");
 
         // Its user calls it while another page is open.
         slot(home.0 as isize, None);

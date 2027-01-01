@@ -45,6 +45,9 @@ NEW SINCE 4.2 (not in a download yet)
   - IVY AI: the Claude app in the window of IVY Toolbox. It is the real one,
     with the same chats, Claude Code, sign-in and settings; only its window
     moves in. Pull it out again at any time.
+  - Claude can wear your theme and your glass while it lies in there: the
+    same colors, the same landscape right behind it, the same water. Switch on
+    "My theme" at the top of IVY AI.
   - Liquid glass: the whole window out of glass, over every theme. Switch it
     on under Themes. The landscape of the theme lies under moving water that
     ripples where you point and click; the panels bend what is behind them
@@ -602,6 +605,16 @@ HOW TO USE IT
   Toolbox, Claude gets its own window back as well. If Claude was hidden just
   then, it waits in the taskbar.
 
+  "My theme" at the top of the page: Claude takes on the colors of your theme
+  and your liquid glass, only while it lies in IVY Toolbox. It follows when you
+  change the theme, day and night or the sliders of the glass. This is for
+  the chats with Claude Code; the other pages of the Claude app may keep their
+  own look. Chats that are already open take it on after Claude was restarted.
+  The switch puts a small add-on (a "mod") into the folder
+  .claude\skills\ivy-look of your Windows user; switching it off deletes that
+  again. The add-on reads two files of IVY Toolbox, nothing of your chats, and
+  sends nothing anywhere.
+
   If the page says that Claude needs more room, make the window bigger, or the
   menu smaller with Ctrl+B. IVY Toolbox only moves Claude's window. It does not
   read your chats, does not know your account and keeps nothing about them.
@@ -689,7 +702,7 @@ close the program and delete its folder.
 WHAT IS IN THIS PROJECT
 -----------------------
 
-  src, ui, assets     the source code
+  src, ui, assets     the source code (assets\claude-mod: the add-on for Claude)
   app\media\ivy       the 27 loops made for IVY Frost
   app\data            your settings and your own animations
   tools               a script that copies changes to the single apps
