@@ -66,6 +66,7 @@ const BUTTONS: &[(&str, &str, bool)] = &[
     ("recent", "Recent apps", false),
     ("volume", "Turn the wheel anywhere on this bar: the phone's volume", true),
     ("power", "Power button", true),
+    ("dark", "The phone's own screen dark; again to switch it on", false),
     ("shot", "Screenshot", false),
     ("record", "Record the screen; again to stop", false),
     ("full", "Full screen (F11)", false),
@@ -172,6 +173,7 @@ fn drawing(name: &str, on: bool) -> Vec<Vec<(f32, f32)>> {
         "shot" => vec![vec![(4.0, 8.2), (7.6, 8.2), (9.2, 5.8), (14.8, 5.8), (16.4, 8.2), (20.0, 8.2), (20.0, 18.2), (4.0, 18.2), (4.0, 8.2)], arc((12.0, 13.0), 2.9, 0.0, 360.0)],
         "record" if on => vec![vec![(8.6, 8.6), (15.4, 8.6), (15.4, 15.4), (8.6, 15.4), (8.6, 8.6)], vec![(9.6, 10.5), (14.4, 10.5)], vec![(9.6, 12.0), (14.4, 12.0)], vec![(9.6, 13.5), (14.4, 13.5)]],
         "record" => vec![arc((12.0, 12.0), 7.4, 0.0, 360.0), arc((12.0, 12.0), 2.6, 0.0, 360.0), arc((12.0, 12.0), 1.0, 0.0, 360.0)],
+        "dark" => vec![arc((11.86, 12.14), 8.0, 107.0, 343.0), arc((17.14, 6.86), 8.0, 163.0, 287.0)],
         "pin" => vec![vec![(9.0, 4.2), (15.0, 4.2), (14.0, 10.0), (17.2, 13.2), (6.8, 13.2), (10.0, 10.0), (9.0, 4.2)], vec![(12.0, 13.2), (12.0, 20.0)]],
         "done" => vec![vec![(5.5, 12.5), (10.0, 17.0), (18.5, 7.5)]],
         _ => vec![vec![(9.0, 4.8), (4.8, 4.8), (4.8, 9.0)], vec![(15.0, 4.8), (19.2, 4.8), (19.2, 9.0)], vec![(19.2, 15.0), (19.2, 19.2), (15.0, 19.2)], vec![(9.0, 19.2), (4.8, 19.2), (4.8, 15.0)]],
@@ -270,13 +272,15 @@ pub struct Wish {
     /// where it floats when it is not inside
     pub free: Option<Place>,
     pub top: bool,
+    /// the phone's own screen is dark
+    pub dark: bool,
     /// no flying, for people who like it still
     pub calm: bool,
 }
 
 impl Wish {
     pub fn new(look: Look, zoom: f32) -> Wish {
-        Wish { look, zoom, bar: true, recording: false, done: None, inside: false, home: 0, slot: None, side: 3, zones: [0; 2], pull: false, free: None, top: false, calm: false }
+        Wish { look, zoom, bar: true, recording: false, done: None, inside: false, home: 0, slot: None, side: 3, zones: [0; 2], pull: false, free: None, top: false, dark: false, calm: false }
     }
 }
 
@@ -706,8 +710,8 @@ impl Bar {
             if *gap {
                 c.block(12.0 * s, y - 6.0 * s, *w as f32 - 24.0 * s, 1.0f32.max(*s), 0.0, ink, 0.22);
             }
-            // Pinned: the button stays pressed.
-            let held = if *name == "pin" && wish.top { 0.34 } else { 0.0 };
+            // Pinned, or dark: the button stays pressed.
+            let held = if *name == "pin" && wish.top || *name == "dark" && wish.dark { 0.34 } else { 0.0 };
             let k: f32 = if *name == "volume" { 0.0 } else if self.held == Some(i) { 0.3 } else if self.over == Some(i) { 0.16 } else { 0.0 };
             c.block(5.0 * s, y + 1.0, 38.0 * s, 38.0 * s - 2.0, 9.0 * s, ink, k.max(held));
             let on = *name == "record" && wish.recording;
@@ -1289,7 +1293,7 @@ mod tests {
     #[test]
     fn small_windows_get_small_buttons() {
         let (s, tops, _, h) = sizes(1.0, 2000);
-        assert!(s == 1.0 && tops.len() == BUTTONS.len() && h < 400);
+        assert!(s == 1.0 && tops.len() == BUTTONS.len() && h < 440);
         let (s2, _, _, h2) = sizes(1.0, 300);
         assert!(s2 < s && h2 <= 301);
         assert!(sizes(1.0, 50).0 >= 0.62);

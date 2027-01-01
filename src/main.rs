@@ -1191,8 +1191,8 @@ impl App {
                         sh.aside(|c| {
                             // Where its window is, the page does not know.
                             (t.x, t.y, t.h, t.inside, t.side) = (c.touch.x, c.touch.y, c.touch.h, c.touch.inside, c.touch.side.clone());
-                            // The pin is pressed on the bar, too.
-                            (t.top, t.front) = (c.touch.top, c.touch.front);
+                            // These have a button on the bar, too.
+                            (t.top, t.front, t.dark) = (c.touch.top, c.touch.front, c.touch.dark);
                             t.tidy();
                             c.touch = t;
                         });

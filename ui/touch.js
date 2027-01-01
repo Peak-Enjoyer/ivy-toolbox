@@ -87,10 +87,20 @@ function touchHome() {
 }
 const delayWords = () => { const d = TS().delay; return d == null ? "" : `The phone answers in ${d} ms` + (d <= 60 ? ": very quick" : d <= 150 ? ": good" : d <= 280 ? ": a little slow" : ": slow"); };
 
+// The code goes straight to the program and is not kept here.
+function lockBox(s) {
+  const say = { wrong: "That is not the code of your phone. It was not saved.", odd: "Four or more digits or plain letters, please. A pattern cannot be sent.", closed: "The phone stayed locked with the saved code, so it is not tried again. Type it once more.", covered: "Something was in front of the lock screen, such as a call or an alarm. Nothing was typed.", saved: "Saved. The phone says it is the right code.", unsure: "Saved. Whether it is right shows the first time you use it: the phone could not be asked." }[s.lock], bad = ["wrong", "odd", "closed"].includes(s.lock);
+  const i = el("input", { type: "password", className: "text", placeholder: "Code of your lock screen", autocomplete: "off", maxLength: 32, "aria-label": "Code of your lock screen" }), save = () => { const v = i.value; i.value = ""; if (v) touchDo("code_save", { v }); };
+  i.onkeydown = e => { if (e.key === "Enter") save(); };
+  const ask = !s.code || s.lock === "closed";
+  return el("div", {}, el("h3", {}, "Open the phone with the power button"), el("p", { className: "hint", style: "margin-top:0" }, ask ? "Type the code of your lock screen once. The power button beside the phone then wakes and opens it." : "The power button beside the phone wakes and opens it, and puts it to sleep when it is open."),
+    ...(ask ? [i, el("div", { className: "tools" }, button("Save the code", save, "btn main"), ...(s.code ? [button("Forget the code", () => touchDo("code_forget"))] : []))] : [el("div", { className: "tools" }, button("Forget the code", () => touchDo("code_forget")))]),
+    say ? el("p", { className: bad ? "wrong" : "hint", role: "status" }, say) : "", el("p", { className: "hint" }, "It is kept encrypted for your Windows account on this PC only. Whoever can use this PC while you are signed in can then open your phone, too."));
+}
 function drawTouchSide() {
   const c = T(), s = TS(), box = $("#tset") || $("#tside");
   // Drawn anew only when something in it is different: a switch must not be replaced under the finger.
-  const look = () => JSON.stringify([c, s.inside, s.side, s.paired, s.name, s.key_ok, s.top, s.front]); if (box.children.length && box.dataset.for === look()) return; box.dataset.for = look();
+  const look = () => JSON.stringify([c, s.inside, s.side, s.paired, s.name, s.key_ok, s.top, s.front, s.dark, s.code, s.lock]); if (box.children.length && box.dataset.for === look()) return; box.dataset.for = look();
   const y = box.scrollTop, set = (k, v) => { c[k] = v; saveTouch(); if (["typing", "hold", "flow"].includes(k)) return drawTouch(); box.dataset.for = look(); }, r = S.touch_about.rate;
   const pick = (label, k, list, note) => el("div", {}, field(label, list, String(c[k]), v => set(k, typeof c[k] === "number" ? +v : v)), note ? el("p", { className: "hint", style: "margin-top:-4px" }, note) : "");
   box.replaceChildren(
@@ -100,11 +110,12 @@ function drawTouchSide() {
     pick("Smoothness", "fps", [["0", "Fits the quality"], ...[30, 60, 90, 120].map(n => [String(n), `${n} pictures a second`])], "Your main monitor shows " + r + " a second."),
     el("h3", {}, "Window"),
     field("Where the phone is", [["", "Floats on its own"], ...TSIDES.map(([k, t]) => [k, "In this window: " + t.toLowerCase()])], s.inside ? s.side : "", v => touchDo(v ? "in" : "out", { v })), el("p", { className: "hint", style: "margin-top:-4px" }, "Or drag its window in and out."), flip(s.inside ? "Keep IVY Toolbox in front" : "Always on top", s.inside ? s.front : s.top, () => touchDo("key", { v: "pin" }), (s.inside ? "This window with the phone in it stays" : "The phone stays") + " in front of other windows. Also with the pin on the bar."), flip("Start in full screen", c.full, v => set("full", v), "F11 goes in and out at any time."),
-    flip("Remember size and position", c.keep, v => set("keep", v), "Opens where you left it."), flip("Buttons next to the window", c.bar, v => set("bar", v), "Back, Home, Recent apps, power, screenshot, recording, full screen and the pin. The wheel on it turns the phone's volume."),
+    flip("Remember size and position", c.keep, v => set("keep", v), "Opens where you left it."), flip("Buttons next to the window", c.bar, v => set("bar", v), "Back, Home, Recent apps, power, dark screen, screenshot, recording, full screen and the pin. The wheel on it turns the phone's volume."),
     el("h3", {}, "Phone"),
-    flip("Its own screen stays dark", c.dark, v => set("dark", v), "Saves battery, and nobody reads along. You see everything here."), flip("Keep it awake", c.awake, v => set("awake", v), "It does not lock itself while the window is open."), flip("Sound on the PC", c.sound, v => set("sound", v), "The phone itself is silent meanwhile."),
+    flip("Its own screen stays dark", s.dark, () => touchDo("key", { v: "dark" }), "Saves battery, and nobody reads along. You see everything here."), flip("Keep it awake", c.awake, v => set("awake", v), "It does not lock itself while the window is open."), flip("Sound on the PC", c.sound, v => set("sound", v), "The phone itself is silent meanwhile."),
     pick("Against stutter", "flow", [["steady", "Steady sound"], ["film", "For films: picture and sound together"], ["quick", "As quick as possible"]], { steady: "The sound comes 0.2 seconds later, and short pauses of the Wi-Fi are hardly heard.", film: "Picture and sound both wait a little, so lips and voices match. The phone reacts to clicks a bit later.", quick: "Nothing waits. In weak Wi-Fi the sound stutters and its pitch wavers." }[c.flow]),
     pick("Typing", "typing", [["text", "As text"], ["keys", "Like a keyboard on the phone"]], c.typing === "keys" ? "For games and for every sign. Its layout has to be set on the phone once: open the keyboard page with " + (c.hold === "lalt" ? "Left Alt" : "Right Ctrl") + " + K in the phone's window." : "Works right away with your PC's layout."),
+    lockBox(s),
     el("h3", {}, "Shortcuts"),
     keyRow(c.key || "Alt+T", "touch_key", k => c.key = k, s.key_ok === false ? "Another program already uses this one. Click to pick another." : "From anywhere on the PC.", "Open or close the phone"),
     pick("Key held for more shortcuts", "hold", [["rctrl", "Right Ctrl"], ["lalt", "Left Alt"]], c.hold === "lalt" ? "Alt+H, Alt+W, Alt+C and Alt+X belong to your lights and do not reach the phone." : "Does not get in the way of your other shortcuts."),
@@ -124,7 +135,7 @@ function drawTouch() {
 }
 
 /* the place for the phone in this window. Its picture is a window of its own that lies exactly on it. */
-const SLOTKEYS = [["back", "Back", '<path d="M14.500 5.500L8 12l6.500 6.500"/>'], ["home", "Home", '<circle cx="12" cy="12" r="6.600"/>'], ["recent", "Recent apps", '<rect x="6.200" y="6.200" width="11.600" height="11.600" rx="1"/>'], ["power", "Power button", '<path d="M8 7.800a6.400 6.400 0 1 0 8 0M12 4.400v7"/>'],
+const SLOTKEYS = [["back", "Back", '<path d="M14.500 5.500L8 12l6.500 6.500"/>'], ["home", "Home", '<circle cx="12" cy="12" r="6.600"/>'], ["recent", "Recent apps", '<rect x="6.200" y="6.200" width="11.600" height="11.600" rx="1"/>'], ["power", "Power button", '<path d="M8 7.800a6.400 6.400 0 1 0 8 0M12 4.400v7"/>'], ["dark", "The phone\'s own screen dark; again to switch it on", '<path d="M19.500 14.500A8 8 0 0 1 9.500 4.500a8 8 0 1 0 10 10z"/>'],
   ["shot", "Screenshot", '<path d="M4 8.200h3.600l1.600-2.400h5.600l1.600 2.400H20v10H4z"/><circle cx="12" cy="13" r="2.900"/>'], ["record", "Record the screen; again to stop", '<circle cx="12" cy="12" r="7.400"/><circle cx="12" cy="12" r="2.600" fill="currentColor"/>'], ["full", "Full screen (F11)", '<path d="M9 4.800H4.800V9M15 4.800h4.200V9M19.200 15v4.200H15M9 19.200H4.800V15"/>'], ["pin", "Keep IVY Toolbox with the phone in front of other windows; again to let go", '<path d="M9 4.200h6l-1 5.800 3.200 3.200H6.800L10 10zM12 13.200V20"/>']];
 const WHEELPIC = '<path d="M4 9.800h3.200l4.200-3.600v11.600l-4.200-3.600H4zM14.300 9.200a4.400 4.400 0 0 1 0 5.600M17.200 8.400l2.100-2.200 2.100 2.200M17.200 15.600l2.100 2.200 2.100-2.200"/>';
 const pic24 = d => { const t = document.createElement("template"); t.innerHTML = `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`; return t.content.firstChild; };
@@ -160,7 +171,7 @@ function layoutSlot() {
     const e = $("#tplace"); e.style.width = Math.round(w) + "px"; e.style.height = Math.round(h) + "px";
     const say = s.step === "open" ? "" : { debug_off: "Wireless debugging is off. The steps are on the left.", gone: "Cannot find " + phoneName() + ". Help is on the left.", offline: "This PC has no network" }[s.trouble] || "Looking for " + phoneName() + "…";
     if (e.dataset.say !== say) { e.dataset.say = say; const p = el("span", { className: "phonepic" }); p.innerHTML = PHONEPIC; e.replaceChildren(p, el("p", {}, say)); }
-    const keys = s.step + s.recording + s.front; if ($("#tkeys").dataset.for !== keys) { $("#tkeys").dataset.for = keys; $("#tkeys").replaceChildren(...SLOTKEYS.map(([v, t, d]) => { const b = el("button", { className: "tiny" + (v === "record" && s.recording ? " rec" : "") + (v === "pin" && s.front ? " on" : ""), title: t, "aria-label": t, onclick: () => touchDo("key", { v }) }); b.append(pic24(d)); if (v === "pin") b.setAttribute("aria-pressed", !!s.front); b.disabled = s.step !== "open"; return b; }), Object.assign(el("span", { className: "tiny", title: "Turn the wheel here: the phone's volume" }, pic24(WHEELPIC)))); }
+    const keys = s.step + s.recording + s.front + s.dark; if ($("#tkeys").dataset.for !== keys) { $("#tkeys").dataset.for = keys; $("#tkeys").replaceChildren(...SLOTKEYS.map(([v, t, d]) => { const b = el("button", { className: "tiny" + (v === "record" && s.recording ? " rec" : "") + (v === "pin" && s.front || v === "dark" && s.dark ? " on" : ""), title: t, "aria-label": t, onclick: () => touchDo("key", { v }) }); b.append(pic24(d)); if (v === "pin" || v === "dark") b.setAttribute("aria-pressed", !!(v === "pin" ? s.front : s.dark)); b.disabled = s.step !== "open"; return b; }), Object.assign(el("span", { className: "tiny", title: "Turn the wheel here: the phone's volume" }, pic24(WHEELPIC)))); }
   }
   sendSlot();
 }

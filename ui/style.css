@@ -347,3 +347,4 @@ body.slim { --menu: 64px; } body.slim #menugrip { display: none; }
 @media (max-width: 980px) { #ptouch.inside.mid { grid-template-columns: minmax(0, 1fr) auto !important; } #ptouch.inside.mid > .aside { display: none !important; } }
 @media (max-width: 760px) { #ptouch.inside:is(.left, .mid, .right) { grid-template-columns: auto !important; justify-content: center; } #ptouch.inside #tmain { display: none; } }
 #tkeys .on { background: var(--accent); color: var(--onaccent); } #tkeys button.on:hover { background: var(--accent); color: var(--onaccent); filter: brightness(1.08); }
+#ptouch .text[type=password] { width: 100%; }

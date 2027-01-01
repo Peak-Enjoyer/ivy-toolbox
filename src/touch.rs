@@ -9,6 +9,7 @@
 use crate::adb::{self, Adb, Line};
 use crate::dock::{self, Card, Dock, Look, Place, Wish};
 use crate::engine::Shared;
+use crate::lock::{self, Came, Code};
 use crate::mdns::{self, Found};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -240,6 +241,10 @@ pub struct State {
     pub recording: bool,
     /// the phone lets the PC press things; false = Xiaomi's second switch is off
     pub input: Option<bool>,
+    /// a code for the lock screen is kept. What it is, nobody gets to know
+    pub code: bool,
+    /// how the last press of the power button or the saving went: "", "wrong", "closed", "covered", "saved", "unsure", "odd"
+    pub lock: String,
     /// a file that was just made, and a number that goes up with each
     pub made: (u32, String),
     /// the phone sits in the window of IVY Toolbox, or should
@@ -247,6 +252,7 @@ pub struct State {
     pub side: String,
     pub top: bool,
     pub front: bool,
+    pub dark: bool,
     /// its window is held over ours right now: 1 left, 2 middle, 3 right
     pub over: u8,
     /// goes up when it arrives somewhere
@@ -281,6 +287,9 @@ pub enum Cmd {
     Shot,
     Record,
     Forget,
+    /// the code of the lock screen, typed by the user; nothing takes it away
+    Code(Option<Code>),
+    Lock(Came),
     /// the settings or the look of the window changed
     Changed,
     /// its page is open
@@ -349,6 +358,14 @@ impl Touch {
             "in" => Cmd::Inside(arg.into()),
             "out" => Cmd::Float(arg == "pull"),
             "forget" => Cmd::Forget,
+            "code_save" => match Code::new(arg) {
+                Some(c) => Cmd::Code(Some(c)),
+                None => {
+                    self.state.lock().unwrap().lock = "odd".into();
+                    Cmd::Changed
+                }
+            },
+            "code_forget" => Cmd::Code(None),
             _ => return,
         });
     }
@@ -433,7 +450,11 @@ impl Worker {
         w.tell(|s| {
             s.engine = adb::ready();
             s.step = "closed".into();
-            (s.inside, s.side, s.shape, s.top, s.front) = (w.cfg.inside, w.cfg.side.clone(), 460, w.cfg.top, w.cfg.front);
+            s.code = lock::there();
+            if lock::failed() {
+                s.lock = "closed".into();
+            }
+            (s.inside, s.side, s.shape, s.top, s.front, s.dark) = (w.cfg.inside, w.cfg.side.clone(), 460, w.cfg.top, w.cfg.front, w.cfg.dark);
         });
         w.tell_phone();
         w
@@ -533,9 +554,21 @@ impl Worker {
                 self.phone = None;
                 self.level = None;
                 let _ = std::fs::remove_file(Phone::file());
-                self.tell(|s| *s = State { engine: s.engine, step: "closed".into(), made: std::mem::take(&mut s.made), inside: s.inside, side: s.side.clone(), top: s.top, front: s.front, landed: s.landed, shape: s.shape, ..Default::default() });
+                lock::forget();
+                self.tell(|s| *s = State { engine: s.engine, step: "closed".into(), made: std::mem::take(&mut s.made), inside: s.inside, side: s.side.clone(), top: s.top, front: s.front, dark: s.dark, landed: s.landed, shape: s.shape, ..Default::default() });
             }
-            Cmd::Changed => self.changed(),
+            Cmd::Changed => {
+                (self.wake)();
+                self.changed()
+            }
+            Cmd::Code(c) => self.code(c),
+            Cmd::Lock(r) => {
+                // Waking switched the phone's own screen on as well.
+                if r != Came::Asleep && self.cfg.dark {
+                    self.darken = Some(Instant::now() + Duration::from_millis(700));
+                }
+                self.tell(|s| s.lock = match r { Came::Closed => "closed", Came::Covered => "covered", _ => "" }.into());
+            }
             Cmd::View(v) => {
                 self.view = v;
                 if v {
@@ -845,7 +878,7 @@ impl Worker {
             Ok(pid) => {
                 let ui = self.sh.cfg.lock().unwrap().ui.clone();
                 let calm = ui.more.get("still").and_then(|v| v.as_bool()).unwrap_or(false);
-                let wish = Wish { bar: c.bar, recording: self.recording.is_some(), inside: c.inside, home: self.slot.0, slot: self.slot.1, side: side_of(&c.side), zones: self.slot.2, free: place, top: c.top, calm, ..Wish::new(Look::of(&ui.bar), ui.zoom) };
+                let wish = Wish { bar: c.bar, recording: self.recording.is_some(), inside: c.inside, home: self.slot.0, slot: self.slot.1, side: side_of(&c.side), zones: self.slot.2, free: place, top: c.top, dark: c.dark, calm, ..Wish::new(Look::of(&ui.bar), ui.zoom) };
                 let dock = Dock::follow(pid, wish, move |n| {
                     let _ = to.send(Cmd::Bar(n, id));
                 });
@@ -1036,16 +1069,6 @@ impl Worker {
         if was.top != self.cfg.top {
             r.dock.on_top(self.cfg.top);
         }
-        if was.dark != self.cfg.dark {
-            if self.cfg.dark {
-                r.line.guard();
-            }
-            r.dock.dark(self.cfg.dark, &self.cfg.hold);
-            if !self.cfg.dark {
-                r.line.light();
-            }
-            self.darken = None;
-        }
         let (bar, top, calm) = (self.cfg.bar, self.cfg.top, ui.more.get("still").and_then(|v| v.as_bool()).unwrap_or(false));
         r.dock.change(|w| (w.bar, w.look, w.zoom, w.top, w.calm) = (bar, Look::of(&ui.bar), ui.zoom, top, calm));
     }
@@ -1070,6 +1093,54 @@ impl Worker {
                 }
             });
         }
+    }
+
+    /// The phone's own screen goes dark or comes back, at once and without opening the window anew.
+    fn dark(&mut self) {
+        let v = !self.cfg.dark;
+        self.cfg.dark = v;
+        self.darken = None;
+        self.sh.aside(|c| c.touch.dark = v);
+        if let Some(r) = &mut self.run {
+            if v {
+                r.line.guard();
+            }
+            r.dock.dark(v, &self.cfg.hold);
+            if !v {
+                r.line.light();
+            }
+            r.dock.change(|w| w.dark = v);
+        }
+        self.tell(|s| s.dark = v);
+    }
+
+    /// Keeps the code of the lock screen, if the phone agrees that it is the right one.
+    fn code(&mut self, c: Option<Code>) {
+        let Some(c) = c else {
+            lock::forget();
+            return self.tell(|s| (s.code, s.lock) = (false, String::new()));
+        };
+        let Some(guid) = self.phone.as_ref().map(|p| p.guid.clone()) else { return };
+        let right = self.run.as_ref().and_then(|r| lock::right(&r.serial, &c));
+        if right == Some(false) {
+            return self.tell(|s| s.lock = "wrong".into());
+        }
+        let ok = lock::save(&c, &guid);
+        self.tell(|s| (s.code, s.lock) = (ok, if right.is_some() { "saved" } else { "unsure" }.into()));
+    }
+
+    /// The power button with a code: wakes and opens the phone, or puts it to sleep. False: an ordinary press will do.
+    fn power(&mut self) -> bool {
+        let (Some(r), Some(p)) = (&self.run, &self.phone) else { return false };
+        if lock::failed() {
+            return false;
+        }
+        let Some(c) = lock::load(&p.guid) else { return false };
+        let (serial, to) = (r.serial.clone(), self.to.clone());
+        std::thread::spawn(move || {
+            let _ = to.send(Cmd::Lock(lock::press(&serial, &c)));
+        });
+        true
     }
 
     /// In front of other windows, or not any more: what the phone is in right now, its own window or ours.
@@ -1103,6 +1174,8 @@ impl Worker {
             "shot" => return self.shot(),
             "record" => return self.record(),
             "pin" => return self.pin(),
+            "dark" => return self.dark(),
+            "power" if self.power() => return,
             "full" => {
                 if let Some(r) = &self.run {
                     r.dock.full();

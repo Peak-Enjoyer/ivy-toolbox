@@ -282,6 +282,10 @@ explains. The connection is Android's wireless debugging only; `--one-device` wi
   `logcat | grep MI_DISP_EVENT_51_BRIGHTNESS`. Switching the display holds the picture for 0.2 to 0.3 seconds; that is the phone's hardware. When a window is opened anew, the old one puts the screen on a moment after the new one put it out, so dark is said once more after 1.8 seconds.
 - Keeping the phone's Wi-Fi from napping (`cmd wifi force-hi-perf-mode`) is refused without root.
 - The page draws the settings anew only when something in them changed, and nothing while a mouse button is down: otherwise clicks land on a switch that is just being replaced.
+- `src/lock.rs`: the power button with a code. The code is kept by Windows' own encryption (DPAPI, with the phone's name mixed in) in `data/touch/code.bin`, goes to the phone through the shell's input and never through a command line,
+  a log, the settings or the page's state. One `script` does it all on the phone: awake and open means sleep; otherwise wake, `wm dismiss-keyguard`, look once more that the lock screen shows (`dumpsys window policy`, `showing=true`) and
+  nothing lies in front of it, then `input text`. `code.tried` is written before and removed after, so a code that failed is never tried twice. `cmd lock_settings verify --old` tells whether a code is right when it is saved.
+  The test `rehearsal` plays all cases on the real phone with stand-ins for every command that does something. **Never test with the user's code.**
 - The pin: `top` keeps the phone's floating window in front, `front` keeps ours in front while the phone sits in it (`App::pinned`). Windows takes owned windows along. Both are the program's to change, like the side, because the bar has the button too.
 - To measure: run scrcpy by hand with `-Vverbose --print-fps` while the notification shade goes up and down. Single runs differ a lot; compare several in turn, and read what the phone answers to every command.
 - Recording is a second scrcpy without a window, ended with Ctrl+C on its hidden console, or the film would have no end and not play.

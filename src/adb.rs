@@ -215,6 +215,31 @@ pub fn run_raw(args: &[&str], most: Duration) -> (bool, Vec<u8>) {
     (ok, o)
 }
 
+/// Says something to the phone's shell and hears the answer. It goes through the line, not the command line, where every program could read it.
+pub fn tell(serial: &str, what: &str, most: Duration) -> String {
+    let Ok(mut c) = command("adb.exe").args(["-s", serial, "shell"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else { return String::new() };
+    tie(&c);
+    if let Some(mut to) = c.stdin.take() {
+        let _ = to.write_all(what.as_bytes());
+    }
+    let from = c.stdout.take();
+    let said = std::thread::spawn(move || {
+        let mut s = String::new();
+        if let Some(mut f) = from {
+            let _ = f.read_to_string(&mut s);
+        }
+        s
+    });
+    let t = Instant::now();
+    while matches!(c.try_wait(), Ok(None)) {
+        if t.elapsed() > most {
+            let _ = c.kill();
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    said.join().unwrap_or_default()
+}
+
 /// Starts scrcpy. Its words come line by line to `said`, then `ended` gets how it ended:
 /// 0 closed, 1 did not start, 2 the phone was lost.
 pub fn scrcpy(args: &[String], said: impl Fn(&str) + Send + 'static, ended: impl FnOnce(i32) + Send + 'static) -> Result<u32, String> {

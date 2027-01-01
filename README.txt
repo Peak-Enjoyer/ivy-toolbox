@@ -435,6 +435,20 @@ HOW TO USE IT
   remembered, so the screen goes dark again the next time you open the phone.
   Switching it holds the picture for about a quarter of a second.
 
+  The moon on the bar beside the phone switches the dark screen, too.
+
+  Opening the phone from the PC: Android hides the page for the code of your
+  lock screen from the PC, so it is black in the preview. Type the code once
+  under "Open the phone with the power button" on the page of IVY Touch.
+  The power button on the bar then wakes the phone and opens it, and puts
+  it to sleep when it is open. If the phone stays locked, the code is not
+  tried again until you type it anew, so you are never locked out. A
+  pattern cannot be sent, only digits and plain letters. The code is kept
+  encrypted for your Windows account on this PC only, never on GitHub.
+  Whoever can use this PC while you are signed in can then open your phone,
+  too. "Forget the code" deletes it. It cannot help after the phone was
+  restarted: then it is in no network until you switch wireless debugging on.
+
   If the sound stutters or its pitch wavers: "Against stutter" on the page of
   IVY Touch. "Steady sound" (on at first) keeps 0.2 seconds in reserve. "For
   films" lets the picture wait as well, so lips and voices match. "As quick as

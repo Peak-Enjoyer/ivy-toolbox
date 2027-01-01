@@ -21,6 +21,7 @@ pub mod icon;
 pub mod keyboard;
 pub mod keys;
 pub mod layout;
+pub mod lock;
 pub mod loops;
 pub mod mdns;
 pub mod media;
