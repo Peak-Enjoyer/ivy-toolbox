@@ -221,10 +221,34 @@ impl App {
         self.bars.iter().filter(|b| b.ready).for_each(|b| b.v.tell(v));
     }
 
+    /// Pins and counts from before the list of apps was there, or from an older version, get the
+    /// key the app has in the list, so each is known as pinned everywhere.
+    fn same_keys(&mut self) {
+        let clerk = &self.clerk;
+        let new = |k: &str| clerk.entry(k, &[]).map(|e| e.key);
+        self.used.rename(new);
+        let mut other = false;
+        for list in [&mut self.cfg.start.pins, &mut self.cfg.pins] {
+            for p in list.iter_mut() {
+                if let Some(n) = new(&p.key).filter(|n| *n != p.key) {
+                    (p.key, other) = (n, true);
+                }
+            }
+            let mut seen = HashSet::new();
+            list.retain(|p| seen.insert(p.key.clone()));
+        }
+        if other {
+            self.save = Some(Instant::now());
+            self.refresh();
+        }
+        self.tell_all(&json!({ "begin": self.begin() }));
+    }
+
     fn looked_up(&mut self) {
         for d in self.clerk.done() {
             if !d["all"].is_null() {
                 self.all = d["all"].clone();
+                self.same_keys();
             }
             self.tell_all(&d);
         }
@@ -404,7 +428,7 @@ impl App {
             }
             "go" => {
                 let pins: Vec<_> = self.cfg.start.pins.iter().chain(&self.cfg.pins).cloned().collect();
-                if let Some(a) = start::address(&key, &pins) {
+                if let Some(a) = start::address(&key, &pins, Some(&self.clerk)) {
                     if !a.starts_with("shell:") || a.starts_with("shell:AppsFolder") {
                         self.count(&key, m["name"].as_str().unwrap_or(""));
                     }
@@ -416,12 +440,53 @@ impl App {
                 let words: String = m["words"].as_str().unwrap_or("").chars().filter(|c| c.is_alphanumeric() || " .-_".contains(*c)).take(80).collect();
                 start::open(format!("search-ms:query={}", words.replace(' ', "%20")));
             }
+            // Files by name, while somebody types.
+            "seek" => self.clerk.ask(Job::Files(m["words"].as_str().unwrap_or("").chars().take(120).collect())),
+            "file" => {
+                let what = m["what"].as_str().unwrap_or("open");
+                if let Some(f) = self.clerk.file(m["at"].as_str().unwrap_or("")) {
+                    start::file(f, what);
+                }
+            }
+            // The menu of an app in the Start menu: what it offers, and what was picked.
+            "offers" => {
+                let pins = self.cfg.start.pins.iter().chain(&self.cfg.pins).cloned().collect();
+                self.clerk.ask(Job::Offers(key, pins));
+            }
+            "act" => {
+                let pins: Vec<_> = self.cfg.start.pins.iter().chain(&self.cfg.pins).cloned().collect();
+                if let Some(e) = self.clerk.entry(&key, &pins) {
+                    let what = m["what"].as_str().unwrap_or("");
+                    if ["admin", "window"].contains(&what) {
+                        self.count(&key, &e.name);
+                    }
+                    start::act(e, what);
+                }
+            }
+            "remove" => {
+                self.clerk.ask(Job::Remove(key));
+                // The list is read anew the next time the menu opens.
+                self.all_at = None;
+            }
+            "forget" => {
+                self.used.forget(&key);
+                self.used.save();
+                self.tell_all(&json!({ "begin": self.begin() }));
+            }
+            "start_first" => {
+                if let Some(k) = self.cfg.start.pins.iter().position(|p| p.key == key) {
+                    let p = self.cfg.start.pins.remove(k);
+                    self.cfg.start.pins.insert(0, p);
+                    self.save = Some(Instant::now());
+                    self.tell_all(&json!({ "begin": self.begin() }));
+                }
+            }
             "power" => start::power(m["what"].as_str().unwrap_or("")),
             "start_pin" => {
                 let name = m["name"].as_str().unwrap_or("");
                 if let Some(k) = self.cfg.start.pins.iter().position(|p| p.key == key) {
                     self.cfg.start.pins.remove(k);
-                } else if let Some(open) = start::address(&key, &self.cfg.pins) {
+                } else if let Some(open) = start::address(&key, &self.cfg.pins, Some(&self.clerk)) {
                     self.cfg.start.pins.push(bar::Pin { key: key.clone(), open, name: name.into() });
                 }
                 self.save = Some(Instant::now());
@@ -436,7 +501,7 @@ impl App {
             // From the Start menu into the bar.
             "bar_pin" => {
                 if !self.cfg.pins.iter().any(|p| p.key == key) {
-                    if let Some(open) = start::address(&key, &self.cfg.start.pins) {
+                    if let Some(open) = start::address(&key, &self.cfg.start.pins, Some(&self.clerk)) {
                         self.cfg.pins.push(bar::Pin { key: key.clone(), open, name: m["name"].as_str().unwrap_or("").into() });
                         self.save = Some(Instant::now());
                         self.refresh();

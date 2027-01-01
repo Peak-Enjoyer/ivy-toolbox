@@ -53,7 +53,7 @@ pub fn class_of(h: HWND) -> String {
     text(|b| unsafe { GetClassNameW(h, b) })
 }
 
-unsafe fn taken(p: PWSTR) -> Option<String> {
+pub(super) unsafe fn taken(p: PWSTR) -> Option<String> {
     let s = p.to_string().ok().filter(|s| !s.is_empty());
     CoTaskMemFree(Some(p.0 as *const _));
     s
@@ -275,9 +275,32 @@ impl Known {
         self.icons.insert(key.into(), i.clone());
         i
     }
+
+    /// The picture of something that lies at `at`, an address or a file, or else like `icon`.
+    pub fn icon_at(&mut self, key: &str, at: &str, pins: &[Pin], size: i32) -> String {
+        if let Some(i) = self.icons.get(key) {
+            return i.clone();
+        }
+        // Files the page asks for have no address but their own.
+        let at = if at.is_empty() && key.contains(":\\") { key } else { at };
+        let low = at.to_lowercase();
+        let photo = [".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"].iter().any(|e| low.ends_with(e)) && key == at;
+        let shell = (!at.is_empty()).then(|| unsafe { SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(at), None).ok() }).flatten();
+        let found = shell.and_then(|i| if photo { photograph(&i, size) } else { None }.or_else(|| picture(&i, size)).or_else(|| picture(&i, 48)).or_else(|| picture(&i, 32)));
+        match found {
+            Some(p) => {
+                if self.icons.len() > 200 {
+                    self.icons.clear();
+                }
+                self.icons.insert(key.into(), p.clone());
+                p
+            }
+            None => self.icon(key, pins, &[], size),
+        }
+    }
 }
 
-fn stem(path: &str) -> Option<String> {
+pub(super) fn stem(path: &str) -> Option<String> {
     std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().to_string()).filter(|s| !s.is_empty())
 }
 
@@ -289,7 +312,7 @@ fn item(key: &str) -> Option<IShellItem> {
     unsafe { SHCreateItemFromParsingName(&HSTRING::from(format!("shell:AppsFolder\\{key}")), None).ok() }
 }
 
-fn path_item(path: &str) -> Option<IShellItem> {
+pub(super) fn path_item(path: &str) -> Option<IShellItem> {
     if path.is_empty() || path.starts_with("shell:") {
         return None;
     }
@@ -300,9 +323,19 @@ fn described(exe: &str) -> Option<String> {
     unsafe { taken(path_item(exe)?.cast::<IShellItem2>().ok()?.GetString(&PKEY_FileDescription).ok()?).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) }
 }
 
-fn picture(i: &IShellItem, size: i32) -> Option<String> {
+pub(super) fn picture(i: &IShellItem, size: i32) -> Option<String> {
     unsafe {
         let b = i.cast::<IShellItemImageFactory>().ok()?.GetImage(SIZE { cx: size, cy: size }, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK).ok()?;
+        let png = png(b);
+        let _ = DeleteObject(b.into());
+        png
+    }
+}
+
+/// A photo itself, small, instead of the icon of its program.
+fn photograph(i: &IShellItem, size: i32) -> Option<String> {
+    unsafe {
+        let b = i.cast::<IShellItemImageFactory>().ok()?.GetImage(SIZE { cx: size, cy: size }, SIIGBF_THUMBNAILONLY).ok()?;
         let png = png(b);
         let _ = DeleteObject(b.into());
         png
@@ -400,7 +433,7 @@ pub fn windows_pins() -> Vec<Pin> {
 }
 
 /// What the windows of the program behind a link will be called.
-fn key_of_link(path: &str) -> Option<String> {
+pub(super) fn key_of_link(path: &str) -> Option<String> {
     unsafe {
         let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
         l.cast::<IPersistFile>().ok()?.Load(&HSTRING::from(path), STGM_READ).ok()?;

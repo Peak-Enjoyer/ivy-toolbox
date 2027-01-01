@@ -438,7 +438,7 @@ function drawScreen() {
   if (i && document.activeElement === i) { i.value = c.level; i.style.setProperty("--v", c.level + "%"); i.parentElement.querySelector("output").textContent = c.level + "%"; return chips(); }
   const bar = slider("Brightness of all monitors", 0, 100, c.level, v => v + "%", v => { setLevel(v); chips(); ones(); }), list = S.screens || [];
   bar.classList.add("all");
-  const one = m => { const s = slider(m.name + (m.real ? "" : " (dark layer)"), 0, 100, m.level, v => v + "%", v => { m.level = v; (c.own ||= {})[m.id] = v - c.level; send("screen_one", { id: m.id, v }); }); s.classList.add("one"); s.querySelector("input").addEventListener("change", e => { e.target.blur(); drawScreen(); }); return s; };
+  const one = m => { m.level ??= c.level; const s = slider(m.name + (m.real ? "" : " (dark layer)"), 0, 100, m.level, v => v + "%", v => { m.level = v; (c.own ||= {})[m.id] = v - c.level; send("screen_one", { id: m.id, v }); }); s.classList.add("one"); s.querySelector("input").addEventListener("change", e => { e.target.blur(); drawScreen(); }); return s; };
   const rows = list.map(one), ones = () => list.forEach((m, n) => { m.level = clampTo(c.level + ((c.own || {})[m.id] || 0), 0, 100); const e = rows[n].querySelector("input"); e.value = m.level; e.style.setProperty("--v", m.level + "%"); rows[n].querySelector("output").textContent = m.level + "%"; });
   $("#pscreen").replaceChildren(el("div", { className: "tool" },
     el("section", { className: "box" }, el("div", { className: "huge" }, c.level + "%"), bar,

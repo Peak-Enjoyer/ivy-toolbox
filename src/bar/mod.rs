@@ -9,6 +9,7 @@
 //! The settings hold which programs are pinned, so they have a file of their own that Git
 //! ignores: never put them into `config.json`, that file is public.
 pub mod apps;
+pub mod find;
 pub mod glass;
 pub mod key;
 pub mod start;

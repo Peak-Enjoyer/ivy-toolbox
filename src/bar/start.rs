@@ -3,18 +3,17 @@
 //!
 //! Looking up apps and pictures takes time, so a thread of its own does it. What is opened how
 //! often stays in `data/bar/used.json` on this PC.
-use super::apps::{self, Known};
+use super::apps::Known;
+use super::find::{self, Entry, Finder, Found};
 use super::Pin;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{mpsc, Arc, Mutex};
-use windows::core::PWSTR;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Power::SetSuspendState;
 use windows::Win32::System::Shutdown::LockWorkStation;
-use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 /// The ways it can be laid out.
@@ -102,43 +101,6 @@ pub const SETTINGS: [(&str, &str, &str); 30] = [
 /// Folders at the bottom: id, name, what Windows calls them.
 pub const PLACES: [(&str, &str, &str); 5] = [("docs", "Documents", "shell:Personal"), ("downloads", "Downloads", "shell:Downloads"), ("pictures", "Pictures", "shell:My Pictures"), ("music", "Music", "shell:My Music"), ("settings", "Settings", "ms-settings:")];
 
-unsafe fn taken(p: windows::core::Result<PWSTR>) -> Option<String> {
-    let p = p.ok()?;
-    let s = p.to_string().ok().filter(|s| !s.is_empty());
-    CoTaskMemFree(Some(p.0 as *const _));
-    s
-}
-
-/// Is this something one opens, and not a manual or an uninstaller that lies in the same list?
-fn is_app(key: &str, name: &str) -> bool {
-    let (k, n) = (key.to_lowercase(), name.to_lowercase());
-    !["uninstall", "désinstaller", "readme", "release notes"].iter().any(|w| n.starts_with(w)) && ![".url", ".txt", ".html", ".htm", ".chm", ".pdf", ".rtf"].iter().any(|e| k.ends_with(e)) && !k.starts_with("http") && !k.contains("unins000")
-}
-
-/// Every app in the list Windows itself uses for its Start menu, by name.
-pub fn installed() -> Vec<(String, String)> {
-    let mut all = vec![];
-    unsafe {
-        let Ok(folder) = SHGetKnownFolderItem::<IShellItem>(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None) else { return all };
-        let Ok(list) = folder.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) else { return all };
-        loop {
-            let (mut one, mut got) = ([None], 0);
-            if list.Next(&mut one, Some(&mut got)).is_err() || got == 0 {
-                break;
-            }
-            let Some(i) = one[0].take() else { break };
-            if let (Some(k), Some(n)) = (taken(i.GetDisplayName(SIGDN_PARENTRELATIVEPARSING)), taken(i.GetDisplayName(SIGDN_NORMALDISPLAY))) {
-                if is_app(&k, &n) {
-                    all.push((k, n));
-                }
-            }
-        }
-    }
-    all.sort_by_key(|a| a.1.to_lowercase());
-    all.dedup_by(|a, b| a.1 == b.1);
-    all
-}
-
 // ---- what is used most
 
 /// How often each app was opened. Every time counts less the longer it is ago.
@@ -166,6 +128,18 @@ impl Used {
             v.1 = name.into();
         }
     }
+    /// Keys that are written differently now.
+    pub fn rename(&mut self, new: impl Fn(&str) -> Option<String>) {
+        let old: Vec<(String, String)> = self.0.keys().filter_map(|k| new(k).filter(|n| n != k).map(|n| (k.clone(), n))).collect();
+        for (k, n) in old {
+            if let Some(v) = self.0.remove(&k) {
+                self.0.entry(n).and_modify(|e| e.0 += v.0).or_insert(v);
+            }
+        }
+    }
+    pub fn forget(&mut self, key: &str) {
+        self.0.remove(key);
+    }
     /// The ones used most, as key and name.
     pub fn best(&self, n: usize) -> Vec<(String, String)> {
         let mut v: Vec<_> = self.0.iter().collect();
@@ -181,43 +155,144 @@ pub enum Job {
     All,
     /// pictures of these, with the pins that say where some of them lie
     Icons(Vec<String>, Vec<Pin>),
+    /// what can be done with this one
+    Offers(String, Vec<Pin>),
+    /// files with these words in their name
+    Files(String),
+    /// uninstall this one: the user said yes
+    Remove(String),
 }
 
 pub struct Clerk {
     ask: mpsc::Sender<Job>,
+    seek: mpsc::Sender<String>,
     done: Arc<Mutex<Vec<Value>>>,
+    /// every app that was found
+    all: Arc<Mutex<Vec<Entry>>>,
+    /// files that were shown lately: only these can be opened
+    shown: Arc<Mutex<HashSet<String>>>,
 }
 
 impl Clerk {
     /// `message` is sent to `desk` when something is done.
     pub fn start(desk: isize, message: u32) -> Clerk {
         let (ask, jobs) = mpsc::channel::<Job>();
+        let (seek, words) = mpsc::channel::<String>();
         let done: Arc<Mutex<Vec<Value>>> = Default::default();
-        let d = done.clone();
+        let all: Arc<Mutex<Vec<Entry>>> = Default::default();
+        let shown: Arc<Mutex<HashSet<String>>> = Default::default();
+        let tell = {
+            let d = done.clone();
+            move |v: Value| {
+                d.lock().unwrap().push(v);
+                let _ = unsafe { PostMessageW(Some(HWND(desk as *mut _)), message, WPARAM(0), LPARAM(0)) };
+            }
+        };
+        let (a, s, t) = (all.clone(), shown.clone(), tell.clone());
         std::thread::Builder::new()
             .name("start menu".into())
-            .spawn(move || unsafe {
-                let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            .spawn(move || {
+                let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
                 let mut known = Known::default();
                 while let Ok(j) = jobs.recv() {
-                    let out = match j {
-                        Job::All => json!({ "all": installed() }),
+                    t(match j {
+                        Job::All => {
+                            let list = find::everything();
+                            let v = json!({ "all": list.iter().map(|e| json!([e.key, e.name, e.words, e.quiet as u8])).collect::<Vec<_>>() });
+                            *a.lock().unwrap() = list;
+                            v
+                        }
                         // Small portions, so the first pictures are there quickly.
-                        Job::Icons(keys, pins) => json!({ "pics": keys.iter().take(24).map(|k| (k.clone(), known.icon(k, &pins, &[], 96).into())).collect::<serde_json::Map<_, _>>() }),
-                    };
-                    d.lock().unwrap().push(out);
-                    let _ = PostMessageW(Some(HWND(desk as *mut _)), message, WPARAM(0), LPARAM(0));
+                        Job::Icons(keys, pins) => {
+                            let from: Vec<(String, String)> = { let all = a.lock().unwrap(); keys.iter().take(24).map(|k| (k.clone(), find::named(&all, k).map(|e| if e.pic.is_empty() { e.open.clone() } else { e.pic.clone() }).unwrap_or_default())).collect() };
+                            json!({ "pics": from.into_iter().map(|(k, at)| { let p = known.icon_at(&k, &at, &pins, 96); (k, p.into()) }).collect::<serde_json::Map<_, _>>() })
+                        }
+                        // Not behind the pictures of a long list: somebody waits for this menu.
+                        Job::Offers(key, pins) => {
+                            let (e, t, s) = (entry(&a.lock().unwrap(), &key, &pins), t.clone(), s.clone());
+                            away(move || {
+                                let o = e.map(|e| find::offers(&e)).unwrap_or(find::Offers { key, ..Default::default() });
+                                s.lock().unwrap().extend(o.recent.iter().map(|r| r.0.clone()));
+                                t(json!({ "offers": o }));
+                            });
+                            continue;
+                        }
+                        // That can take long, and the menu goes on meanwhile.
+                        Job::Remove(key) => {
+                            let (e, t) = (entry(&a.lock().unwrap(), &key, &[]), t.clone());
+                            away(move || {
+                                let r = e.map(|e| find::remove(&e)).unwrap_or(Err("This app is not there any more.".into()));
+                                t(json!({ "removed": { "key": key, "gone": r == Ok(true), "said": r.err().unwrap_or_default() } }));
+                            });
+                            continue;
+                        }
+                        Job::Files(_) => continue,
+                    });
                 }
             })
             .unwrap();
-        Clerk { ask, done }
+        let s = shown.clone();
+        std::thread::Builder::new()
+            .name("files".into())
+            .spawn(move || {
+                let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+                let mut finder = Finder::default();
+                loop {
+                    let q = match words.recv_timeout(std::time::Duration::from_secs(120)) {
+                        Ok(q) => q,
+                        Err(mpsc::RecvTimeoutError::Timeout) => {
+                            finder.rest();
+                            // Nobody searches: sleep until somebody does.
+                            match words.recv() {
+                                Ok(q) => q,
+                                Err(_) => break,
+                            }
+                        }
+                        Err(_) => break,
+                    };
+                    // While it looked somebody typed on: only the last one counts.
+                    let q = words.try_iter().last().unwrap_or(q);
+                    let list: Vec<Found> = finder.find(&q, 16);
+                    {
+                        let mut s = s.lock().unwrap();
+                        if s.len() > 600 {
+                            s.clear();
+                        }
+                        s.extend(list.iter().map(|f| f.path.clone()));
+                    }
+                    tell(json!({ "files": { "q": q, "list": list.iter().map(|f| json!([f.path, f.path.rsplit('\\').next().unwrap_or(""), find::lies_in(&f.path), f.dir as u8])).collect::<Vec<_>>() } }));
+                }
+            })
+            .unwrap();
+        Clerk { ask, seek, done, all, shown }
     }
     pub fn ask(&self, j: Job) {
-        let _ = self.ask.send(j);
+        match j {
+            Job::Files(q) => drop(self.seek.send(q)),
+            j => drop(self.ask.send(j)),
+        }
     }
     pub fn done(&self) -> Vec<Value> {
         std::mem::take(&mut self.done.lock().unwrap())
     }
+    /// What the page calls by this key.
+    pub fn entry(&self, key: &str, pins: &[Pin]) -> Option<Entry> {
+        entry(&self.all.lock().unwrap(), key, pins)
+    }
+    /// A file the page may open: one it was shown.
+    pub fn file(&self, path: &str) -> Option<String> {
+        self.shown.lock().unwrap().get(path).cloned()
+    }
+}
+
+/// An app by its key. Pinned ones are known too while the list is not there yet, or when the
+/// program is in no list at all.
+fn entry(all: &[Entry], key: &str, pins: &[Pin]) -> Option<Entry> {
+    find::named(all, key).cloned().or_else(|| {
+        let p = pins.iter().find(|p| p.key == key)?;
+        let file = if p.open.to_lowercase().ends_with(".exe") { p.open.clone() } else { String::new() };
+        Some(Entry { key: p.key.clone(), name: p.name.clone(), open: p.open.clone(), file, ..Default::default() })
+    })
 }
 
 /// The power buttons. The page asks twice before the last two.
@@ -240,7 +315,7 @@ pub fn power(what: &str) {
 }
 
 /// Opens what the page names: an app, a pin, a page of the settings or a folder.
-pub fn address(key: &str, pins: &[Pin]) -> Option<String> {
+pub fn address(key: &str, pins: &[Pin], clerk: Option<&Clerk>) -> Option<String> {
     if let Some(p) = pins.iter().find(|p| p.key == key) {
         return Some(p.open.clone());
     }
@@ -250,28 +325,57 @@ pub fn address(key: &str, pins: &[Pin]) -> Option<String> {
     if let Some(p) = PLACES.iter().find(|p| p.0 == key) {
         return Some(p.2.into());
     }
+    if let Some(e) = clerk.and_then(|c| c.entry(key, &[])) {
+        return Some(e.open);
+    }
     // Only what is in the list of apps: a path or a web address is not.
     (!key.is_empty() && !key.contains("://") && !key.contains(":\\") && !key.starts_with("ms-")).then(|| format!("shell:AppsFolder\\{key}"))
 }
 
-pub fn open(address: String) {
+/// Does something that may take a moment, away from the thread of the window.
+pub fn away<T>(f: impl FnOnce() -> T + Send + 'static) {
     std::thread::spawn(move || {
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        }
-        apps::open(&address);
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        f();
     });
+}
+
+pub fn open(address: String) {
+    away(move || find::launch(&address, ""));
+}
+
+/// The other things the menu of an app can do. `what` is one of the words of the page.
+pub fn act(e: Entry, what: &str) {
+    match what {
+        "admin" => away(move || find::launch(&e.open, "runas")),
+        "window" => away(move || find::launch(&e.open, "opennewwindow")),
+        "folder" => away(move || {
+            if !find::reveal(&e.file) {
+                find::launch(&e.place, "");
+            }
+        }),
+        "settings" => drop(find::settings_page(&e.key).map(open)),
+        "store" => drop(find::store_page(&e.key, false).map(open)),
+        "review" => drop(find::store_page(&e.key, true).map(open)),
+        _ => {}
+    }
+}
+
+/// And with a file that was found.
+pub fn file(path: String, what: &str) {
+    match what {
+        "open" => open(path),
+        "with" => away(move || find::launch(&path, "openas")),
+        "admin" => away(move || find::launch(&path, "runas")),
+        "folder" => away(move || find::reveal(&path)),
+        "props" => away(move || find::properties(&path)),
+        _ => {}
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn manuals_are_no_apps() {
-        assert!(is_app("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "Calculator") && is_app("{6D809377}\\Git\\git-bash.exe", "Git Bash"));
-        assert!(!is_app("{6D809377}\\Git\\ReleaseNotes.html", "Git Release Notes") && !is_app("x", "Uninstall Something") && !is_app("https://a.b", "Website"));
-    }
 
     #[test]
     fn what_is_used_most_comes_first() {
@@ -291,12 +395,12 @@ mod tests {
     #[test]
     fn only_known_things_are_opened() {
         let pins = [Pin { key: "c:\\x.exe".into(), open: "c:\\x.lnk".into(), name: "X".into() }];
-        assert_eq!(address("c:\\x.exe", &pins).as_deref(), Some("c:\\x.lnk"));
-        assert_eq!(address("ms-settings:display", &[]).as_deref(), Some("ms-settings:display"));
-        assert_eq!(address("downloads", &[]).as_deref(), Some("shell:Downloads"));
-        assert_eq!(address("A.B!App", &[]).as_deref(), Some("shell:AppsFolder\\A.B!App"));
+        assert_eq!(address("c:\\x.exe", &pins, None).as_deref(), Some("c:\\x.lnk"));
+        assert_eq!(address("ms-settings:display", &[], None).as_deref(), Some("ms-settings:display"));
+        assert_eq!(address("downloads", &[], None).as_deref(), Some("shell:Downloads"));
+        assert_eq!(address("A.B!App", &[], None).as_deref(), Some("shell:AppsFolder\\A.B!App"));
         for bad in ["", "https://evil.example", "c:\\windows\\cmd.exe", "ms-something:x"] {
-            assert_eq!(address(bad, &pins), None, "{bad}");
+            assert_eq!(address(bad, &pins, None), None, "{bad}");
         }
     }
 
@@ -305,22 +409,5 @@ mod tests {
         let mut c: StartCfg = serde_json::from_str(r#"{"cols":99,"size":2,"style":"cube","fill":-3}"#).unwrap();
         c.tidy();
         assert_eq!((c.cols, c.size, c.style.as_str(), c.fill), (10.0, 28.0, "tiles", 0.0));
-    }
-
-    /// Only looks: `cargo test --lib -- --ignored --nocapture real_start`
-    #[test]
-    #[ignore]
-    fn real_start() {
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        }
-        let t = std::time::Instant::now();
-        let all = installed();
-        println!("{} apps in {} ms", all.len(), t.elapsed().as_millis());
-        let t = std::time::Instant::now();
-        let mut k = Known::default();
-        let without = all.iter().take(40).filter(|a| k.icon(&a.0, &[], &[], 96).is_empty()).count();
-        println!("40 pictures in {} ms, {without} without one", t.elapsed().as_millis());
-        assert!(all.len() > 10);
     }
 }

@@ -847,9 +847,11 @@ impl App {
             })
             .collect();
         let mine = mine::summary(&c);
+        // Before the personal places are taken out below: what they wear stands in them.
+        let dress = outfit::state(&c);
         // The window needs the names and little pictures, not all that each place keeps.
         let c = Config { mine: Default::default(), ..c };
-        let v = json!({ "presets_sync": presets::PRESETS, "halo": halo::about(), "room": self.room_state(), "gear": gear::about(), "macros": self.gear.macros.lock().unwrap().list(), "mouse": *self.gear.state.lock().unwrap(), "keyboard": keyboard::about(), "board": self.board_state(), "screens": bright::monitors(), "taskbar": taskbar::about(), "bar": bar::about(), "dress": outfit::state(&c), "outfits": outfit::about(), "touch": self.touch_state(), "claude": self.claude, "touch_about": touch::about(), "mine": mine, "cfg": c, "modes": modes::about(), "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
+        let v = json!({ "presets_sync": presets::PRESETS, "halo": halo::about(), "room": self.room_state(), "gear": gear::about(), "macros": self.gear.macros.lock().unwrap().list(), "mouse": *self.gear.state.lock().unwrap(), "keyboard": keyboard::about(), "board": self.board_state(), "screens": bright::monitors(), "taskbar": taskbar::about(), "bar": bar::about(), "dress": dress, "outfits": outfit::about(), "touch": self.touch_state(), "claude": self.claude, "touch_about": touch::about(), "mine": mine, "cfg": c, "modes": modes::about(), "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
             "theirs": sys::run_entry(sys::THEIRS).is_some(), "strip": self.strip_state(), "view": self.view, "library": frost::library(), "frames": frost::frames(),
             "presets": overlay::PRESETS.iter().map(|p| json!({ "id": p.0, "name": p.1, "items": overlay::preset(p.0) })).collect::<Vec<_>>(),
             "fonts": overlay::FONTS.iter().map(|f| json!([f.0, f.1])).collect::<Vec<_>>(), "cool": self.cool_state(),

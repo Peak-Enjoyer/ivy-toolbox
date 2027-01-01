@@ -407,13 +407,16 @@ A program of its own, `IVY Bar.exe` (`src/bin/ivy_bar.rs`, `src/bar`, page in `u
   `--say "{\"cmd\":\"test\",\"what\":\"looks\"}"` (also `start`, `type calc`, `all`, `looks icons`, `looks start`, `looks place`, `menu`, `peek`, `mouse`). Development builds read `ui/bar` from the project, so the page changes without building.
 - **Always set `IVY_BAR_TEST=1` for tests.** Only one bar runs at a time, and without it the orders of a test go to the one the user has open and change or close it. Orders with `test` go to
   the main monitor only: a Start menu on each of three monitors would take the keyboard from the others.
-- The Start menu (`start.rs`, `ui/bar/start.js`) is one more piece of the same glass. Apps come from `shell:AppsFolder`, looked up by a thread of its own; pictures are asked for when they can be seen.
+- The Start menu (`start.rs`, `ui/bar/start.js`) is one more piece of the same glass. What it finds is in `find.rs`, looked up by a thread of its own; pictures are asked for when they can be seen.
+  Apps: `shell:AppsFolder`, then the lists of Steam (`appmanifest_*.acf`), shortcuts of the desktop and the Start menu, and Windows' list of installed programs for what has no shortcut (games of Epic by their address; others by a program with a window in their folder). Keys with a path in them are written like those of the windows in the bar, or a pin would not find its window; `same_keys` renames the ones of older versions.
+  Files: SQL to the index of Windows Search over OLE DB (`Index`), about 0.2 s; folders of the user the index is told to skip are read by ourselves. The page may only open files it was shown (`Clerk::file`).
+  Uninstall: `remover` finds the entry by folder or icon **and** name, and offers nothing when that is not clear; then Windows' own list opens. Apps of the Store go through `PackageManager`. Tests: `real_find`, `real_open` (IVY_OPEN), `real_remove` (only a package called IvyRemoveTest).
   While it is open the window has the keyboard (`View::take_keys`), on closing it goes back to the window before. It closes on `WM_ACTIVATE` of another window.
   Enter opens the first hit, so the search must not guess: letters that are left out count only close together and from the start of a word.
 - `data/bar/used.json` holds which apps are opened how often. Like `bar.json` it is never uploaded.
 - A message posted while the bars are being made is lost (WebView2 waits with a loop of its own), so what the thread found is also fetched with the timer.
 - Hidden, a bar comes up when the pointer is `reach` pixels from the bottom of its monitor; `pace` stretches the springs, `linger` is how long it stays.
-- Not done yet: icons of the programs next to the clock in the bar itself (the arrow shows the Windows taskbar for a moment), the Windows key for this Start menu.
+- Not done yet: icons of the programs next to the clock in the bar itself (the arrow shows the Windows taskbar for a moment).
 
 ## IVY AI (the Claude app in the window)
 

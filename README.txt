@@ -402,13 +402,24 @@ HOW TO USE IT
   another shortcut can be chosen on its page in IVY Toolbox.
 
   Its Start menu opens with the leaf on the left, on the monitor where you
-  click it. Type to search apps and the pages of Windows' settings; Enter
-  opens the first one, the arrow keys choose, Esc closes. Right-click an app
-  to pin it to Start or to the bar, drag pinned ones to sort them. At the
-  bottom are folders, the looks, lock, sleep, restart and shut down; the
-  last two ask once more. The Windows key pressed alone opens it, too; "The
-  Windows key opens it" on its page gives the key back to Windows.
-  What you open often is remembered on this PC only.
+  click it, or with the Windows key pressed alone ("The Windows key opens
+  it" on its page gives the key back to Windows).
+  Type to search: every app and game of the PC, also those of Steam and
+  Epic and ones without a shortcut, by their name, the name of their file or
+  their first letters ("gta"); Windows' own apps in English, too; tools like
+  the Device Manager; the pages of Windows' settings; and below them files
+  and folders by their name. Enter opens the first one, the arrow keys
+  choose, Ctrl+Shift+Enter starts it as administrator, Esc closes.
+  Right-click an app for what the menu of Windows offers, too: open, a new
+  window, as administrator, its folder, files opened lately, pin to Start or
+  to the bar, its settings, its page in the Store, and Uninstall. That one
+  asks first and names exactly what goes; then the uninstaller of the
+  program opens. Right-click a file to open it with another program, show
+  it in its folder, copy its path or see its properties.
+  Drag pinned apps to sort them. At the bottom are folders, the looks, lock,
+  sleep, restart and shut down; the last two ask once more.
+  Files are found with the index of Windows Search. What you open often is
+  remembered on this PC only, what you search for nowhere.
 
   Customize it: right-click the bar between the icons, then "Customize", or
   use its page in IVY Toolbox.
