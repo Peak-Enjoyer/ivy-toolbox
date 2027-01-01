@@ -103,6 +103,13 @@ One page, built into the program: `ui/index.html` (the frame), `ui/style.css`, `
 a ready-made preset or the ambience shortcut has taken over. What belongs to the PC (LED counts, color order, how
 the cooler is mounted, shortcuts) stays when a place is loaded.
 
+Looks (`src/outfit.rs`): every ready-made preset but Screen Ambience and PC Load & Heat brings a theme, glass for the floating taskbar and a layout for
+its Start menu (`SETS`); what the user chose instead is in `sync.looks`, for personal places in `Place::dress`. **The own look is never written over:** the
+preset's lies on top, `UiCfg::worn` for the theme and `BarCfg::worn` in `data/bar/bar.json`. So a crash cannot lose it. `ui.theme` is always one's own, `ui.shown()` what is seen;
+in the page `UI.mine` and `UI.theme`. A thread of its own (`outfit::run`) is woken by every `Shared::change`, waits until it is quiet for 50 ms, because a preset goes and comes in several
+steps, and compares. So it does not matter who starts a preset. Changes by hand go into what is worn (`BarCfg::set`, `try_theme`) until the user says what they are for (`keep`).
+Only glass, roundness, the three drops, the layout and fill of Start may be part of a look. A new preset needs a line in `SETS`; a test misses it otherwise.
+
 `src/presets.rs`: each preset names a light effect and what the cooler plays. A preset's own settings are kept
 as "where in the settings file" to value (`/side/style`), applied when it runs and taken back afterwards.
 
@@ -356,8 +363,12 @@ explains. The connection is Android's wireless debugging only; `--one-device` wi
 
 ## Floating Taskbar
 
-A program of its own, `IVY Bar.exe` (`src/bin/ivy_bar.rs`, `src/bar`, page in `ui/bar`), so neither it nor IVY Toolbox goes down with the other. It never touches the Windows taskbar.
+A program of its own, `IVY Bar.exe` (`src/bin/ivy_bar.rs`, `src/bar`, page in `ui/bar`), so neither it nor IVY Toolbox goes down with the other.
 
+- It stands in for the taskbars of Windows (`taskbar::Curtain`): they are kept layered at alpha 0 with clicks going through, and go on working unseen, so the Windows key does what it always does. The
+  property `IvyHolds` on the window `IvyBarDesk` says so; while it is there Taskbar Fix lets go of them (`bar::stands_in`). Three ways back: the bar lifts the curtain when it ends; a second copy of the program
+  (`--guard`) waits for it to end in any other way, or to stop answering; and Taskbar Fix frees any it finds unseen that nobody holds. Checked by killing the bar: back within two seconds.
+- Another look glides (`Press::glide`): numbers and colors of the glass move a part of the way in each picture of the monitor. While the bar is hidden it changes at once.
 - One window per bar (`view.rs`), made with Windows.UI.Composition: Windows' acrylic (`CreateHostBackdropBrush`), then the glass, then the page, all on one hook that slides and fades.
   WebView2 is hosted without a window of its own (`ICoreWebView2CompositionController`), so the mouse is handed on by hand and the keyboard never goes to the bar. That also makes the
   click the last input of our process, without which Windows refuses `SetForegroundWindow`.
@@ -387,7 +398,7 @@ A program of its own, `IVY Bar.exe` (`src/bin/ivy_bar.rs`, `src/bar`, page in `u
 - `data/bar/used.json` holds which apps are opened how often. Like `bar.json` it is never uploaded.
 - A message posted while the bars are being made is lost (WebView2 waits with a loop of its own), so what the thread found is also fetched with the timer.
 - Hidden, a bar comes up when the pointer is `reach` pixels from the bottom of its monitor; `pace` stretches the springs, `linger` is how long it stays.
-- Not done yet: icons of the programs next to the clock, the Windows key for this Start menu, hiding the Windows taskbar and bringing it back after a crash.
+- Not done yet: icons of the programs next to the clock in the bar itself (the arrow shows the Windows taskbar for a moment), the Windows key for this Start menu.
 
 ## IVY AI (the Claude app in the window)
 

@@ -617,7 +617,7 @@ impl App {
             let g = &shown;
             let light = if g.live && !self.cfg.shots { b.v.bright() } else { [seen_light(0.45, g); 3] };
             // Between the two it stays as it is, so the writing does not flicker.
-            let ink = std::array::from_fn(|i| if light[i] > 0.62 { true } else if light[i] < 0.52 { false } else { b.ink[i] });
+            let ink = std::array::from_fn(|i| if light[i] > 0.56 { true } else if light[i] < 0.49 { false } else { b.ink[i] });
             if ink != b.ink {
                 b.ink = ink;
                 b.v.day(ink[1]);

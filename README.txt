@@ -380,8 +380,12 @@ HOW TO USE IT
 
   Floating Taskbar: switch it on on its page. Move the pointer to the bottom
   of any monitor and a bar of glass comes up, with the programs pinned to
-  your Windows taskbar and everything that is open. The Windows taskbar
-  stays as it is.
+  your Windows taskbar and everything that is open.
+  While it runs the Windows taskbar stays away on every monitor, also at the
+  very last pixel. The arrow next to the volume shows it for a moment, with
+  the icons next to its clock. It comes back when the bar is closed, and by
+  itself should the bar ever crash. "Hide the Windows taskbar" under "Hide
+  and place" switches this off.
   A click opens a program, brings its window to the front or puts it away;
   with several windows it goes from one to the next. Rest on an icon for
   live previews, right-click it for its windows, drag pinned ones to sort
@@ -416,7 +420,6 @@ HOW TO USE IT
   out of its picture of the screen. "Show in screenshots" uses Windows'
   acrylic instead. If the bar should ever be stuck, end "IVY Bar.exe" in the
   Task Manager: nothing else depends on it.
-  Not in it yet: the icons of programs next to the clock.
 
   Taskbar Fix: for a taskbar that hides by itself (Windows settings,
   Personalization, Taskbar, Taskbar behaviors). It opens as soon as the
@@ -624,6 +627,23 @@ HOW TO USE IT
   double-click and scrolling (they are in Windows' own settings), the
   language switch, moving the pointer in macros, and "Switch effect" and
   "Switch polling rate" as button actions.
+
+  Looks that follow the sync presets: start one, and the theme of IVY
+  Toolbox, the glass of the taskbar and its Start menu change along with the
+  lights. Fireplace turns everything into warm, glowing glass. Every
+  ready-made preset has a look of its own but Screen Ambience and PC Load &
+  Heat: with those you see your own. Your own look always comes back when
+  the preset ends.
+  "Edit" on a card has the part "Look": choose another theme, another glass
+  or another layout for the Start menu, or "Don't change", and tune every
+  setting of the glass. All of it is kept for that preset. "Back to the
+  suggested look" undoes it. Your places under My presets have a button
+  "Look" for the same; they begin without one.
+  If you change the theme or the taskbar elsewhere while a preset has its
+  look on, a line at the top asks whether that is for the preset, your own
+  look, or only this once. Icons, their size and distance, hiding and the
+  monitors are never changed by a preset.
+  "Change the look with the sync preset" at the top switches all this off.
 
   Sync Presets: click a card to start it. "Edit" on a card changes its
   settings for all four apps; they are remembered for that preset only.
