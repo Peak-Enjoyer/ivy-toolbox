@@ -73,6 +73,7 @@ function touchHome() {
   return [el("div", { id: "tstage", className: "room" }, pic, el("div", { className: "say" }, el("h1", {}, say[0]), el("p", {}, say[1]),
       el("div", { className: "tools" }, open || busy ? button(open ? "Close the window" : "Stop looking", () => touchDo("close")) : button("Open phone window", () => touchDo("open"), "btn main"), ...(open && !s.inside ? [button("Put it in this window", () => touchDo("in", { v: s.side })), button("Bring to front", () => touchDo("open"))] : []), ...(open && s.inside ? [button("Let it float", () => touchDo("out"))] : [])),
       open ? el("p", { className: "small", id: "tdelay" }, delayWords()) : el("p", { className: "small" }, s.inside ? "It opens inside this window." : "You can drag its window into this one: it snaps in on the left, in the middle or on the right."))),
+    ...(askCode(s) ? [el("section", { className: "box", id: "tcode" }, lockBox(s, true))] : []),
     ...(s.input === false ? [inputBox()] : []), ...(s.trouble && TROUBLE[s.trouble] ? [troubleBox(TROUBLE[s.trouble](s))] : []),
     ...(s.slow_band && !more().fastenough ? [el("section", { className: "box" }, el("h2", {}, "It can be smoother: this PC is in the slow part of your Wi-Fi"), el("p", {}, "The PC uses 2.4 GHz, which is slow and shared with Bluetooth and the neighbours. That makes the picture stutter now and then. Click the Wi-Fi symbol next to the clock in Windows and choose the network your phone is in, or the one with 5G or 5 GHz in its name."),
       el("div", { className: "tools" }, button("Do not show this again", () => { more().fastenough = true; saveUi(); drawTouch(); })))] : []),
@@ -87,14 +88,19 @@ function touchHome() {
 }
 const delayWords = () => { const d = TS().delay; return d == null ? "" : `The phone answers in ${d} ms` + (d <= 60 ? ": very quick" : d <= 150 ? ": good" : d <= 280 ? ": a little slow" : ": slow"); };
 
+// Somebody is typing the code: the page is not drawn anew under their hands.
+const typingCode = () => { const e = document.activeElement; return !!e && e.type === "password" && !!e.value; };
+// Asked for at the top of the page when the power button would need it.
+const askCode = s => !["", "saved", "unsure", "covered"].includes(s.lock || "") && !more().nocode;
 // The code goes straight to the program and is not kept here.
-function lockBox(s) {
+function lockBox(s, top) {
   const say = { wrong: "That is not the code of your phone. It was not saved.", odd: "Four or more digits or plain letters, please. A pattern cannot be sent.", closed: "The phone stayed locked with the saved code, so it is not tried again. Type it once more.", covered: "Something was in front of the lock screen, such as a call or an alarm. Nothing was typed.", saved: "Saved. The phone says it is the right code.", unsure: "Saved. Whether it is right shows the first time you use it: the phone could not be asked." }[s.lock], bad = ["wrong", "odd", "closed"].includes(s.lock);
   const i = el("input", { type: "password", className: "text", placeholder: "Code of your lock screen", autocomplete: "off", maxLength: 32, "aria-label": "Code of your lock screen" }), save = () => { const v = i.value; i.value = ""; if (v) touchDo("code_save", { v }); };
   i.onkeydown = e => { if (e.key === "Enter") save(); };
+  i.onblur = () => setTimeout(() => { if (tLate && !tHeld && !typingCode()) { tLate = false; if (view === "touch") drawTouch(); } }, 60);
   const ask = !s.code || s.lock === "closed";
-  return el("div", {}, el("h3", {}, "Open the phone with the power button"), el("p", { className: "hint", style: "margin-top:0" }, ask ? "Type the code of your lock screen once. The power button beside the phone then wakes and opens it." : "The power button beside the phone wakes and opens it, and puts it to sleep when it is open."),
-    ...(ask ? [i, el("div", { className: "tools" }, button("Save the code", save, "btn main"), ...(s.code ? [button("Forget the code", () => touchDo("code_forget"))] : []))] : [el("div", { className: "tools" }, button("Forget the code", () => touchDo("code_forget")))]),
+  return el("div", {}, el(top ? "h2" : "h3", {}, top && s.lock === "none" ? "To open the phone with the power button, IVY needs its code" : "Open the phone with the power button"), el("p", { className: "hint", style: "margin-top:0" }, ask ? "Type the code of your lock screen once. The power button beside the phone then wakes and opens it." : "The power button beside the phone wakes and opens it, and puts it to sleep when it is open."),
+    ...(ask ? [i, el("div", { className: "tools" }, button("Save the code", save, "btn main"), ...(s.code ? [button("Forget the code", () => touchDo("code_forget"))] : []), ...(top ? [button("Not now", () => { more().nocode = true; saveUi(); drawTouch(); })] : []))] : [el("div", { className: "tools" }, button("Forget the code", () => touchDo("code_forget")))]),
     say ? el("p", { className: bad ? "wrong" : "hint", role: "status" }, say) : "", el("p", { className: "hint" }, "It is kept encrypted for your Windows account on this PC only. Whoever can use this PC while you are signed in can then open your phone, too."));
 }
 function drawTouchSide() {
@@ -110,7 +116,7 @@ function drawTouchSide() {
     pick("Smoothness", "fps", [["0", "Fits the quality"], ...[30, 60, 90, 120].map(n => [String(n), `${n} pictures a second`])], "Your main monitor shows " + r + " a second."),
     el("h3", {}, "Window"),
     field("Where the phone is", [["", "Floats on its own"], ...TSIDES.map(([k, t]) => [k, "In this window: " + t.toLowerCase()])], s.inside ? s.side : "", v => touchDo(v ? "in" : "out", { v })), el("p", { className: "hint", style: "margin-top:-4px" }, "Or drag its window in and out."), flip(s.inside ? "Keep IVY Toolbox in front" : "Always on top", s.inside ? s.front : s.top, () => touchDo("key", { v: "pin" }), (s.inside ? "This window with the phone in it stays" : "The phone stays") + " in front of other windows. Also with the pin on the bar."), flip("Start in full screen", c.full, v => set("full", v), "F11 goes in and out at any time."),
-    flip("Remember size and position", c.keep, v => set("keep", v), "Opens where you left it."), flip("Buttons next to the window", c.bar, v => set("bar", v), "Back, Home, Recent apps, power, dark screen, screenshot, recording, full screen and the pin. The wheel on it turns the phone's volume."),
+    flip("Remember size and position", c.keep, v => set("keep", v), "Opens where you left it."), flip("Buttons next to the window", c.bar, v => set("bar", v), "Back, Home, Recent apps, power, dark screen, brightness, screenshot, recording, full screen and the pin. The wheel on it turns the phone's volume."),
     el("h3", {}, "Phone"),
     flip("Its own screen stays dark", s.dark, () => touchDo("key", { v: "dark" }), "Saves battery, and nobody reads along. You see everything here."), flip("Keep it awake", c.awake, v => set("awake", v), "It does not lock itself while the window is open."), flip("Sound on the PC", c.sound, v => set("sound", v), "The phone itself is silent meanwhile."),
     pick("Against stutter", "flow", [["steady", "Steady sound"], ["film", "For films: picture and sound together"], ["quick", "As quick as possible"]], { steady: "The sound comes 0.2 seconds later, and short pauses of the Wi-Fi are hardly heard.", film: "Picture and sound both wait a little, so lips and voices match. The phone reacts to clicks a bit later.", quick: "Nothing waits. In weak Wi-Fi the sound stutters and its pitch wavers." }[c.flow]),
@@ -125,7 +131,7 @@ function drawTouchSide() {
   box.scrollTop = y;
 }
 function drawTouch() {
-  if (!S) return; if (tHeld) { tLate = true; return; } const old = $("#tset"), s = TS(), main = $("#tmain"), y = main.scrollTop, ready = s.engine && s.paired && !(s.pair || {}).on;
+  if (!S) return; if (tHeld || typingCode()) { tLate = true; return; } const old = $("#tset"), s = TS(), main = $("#tmain"), y = main.scrollTop, ready = s.engine && s.paired && !(s.pair || {}).on;
   $("#ptouch").classList.toggle("new", !ready);
   main.replaceChildren(...(!s.engine ? [touchSetup()] : ready ? touchHome() : [touchPair()]));
   if (!ready && s.input === false) main.append(inputBox());
@@ -171,10 +177,18 @@ function layoutSlot() {
     const e = $("#tplace"); e.style.width = Math.round(w) + "px"; e.style.height = Math.round(h) + "px";
     const say = s.step === "open" ? "" : { debug_off: "Wireless debugging is off. The steps are on the left.", gone: "Cannot find " + phoneName() + ". Help is on the left.", offline: "This PC has no network" }[s.trouble] || "Looking for " + phoneName() + "…";
     if (e.dataset.say !== say) { e.dataset.say = say; const p = el("span", { className: "phonepic" }); p.innerHTML = PHONEPIC; e.replaceChildren(p, el("p", {}, say)); }
-    const keys = s.step + s.recording + s.front + s.dark; if ($("#tkeys").dataset.for !== keys) { $("#tkeys").dataset.for = keys; $("#tkeys").replaceChildren(...SLOTKEYS.map(([v, t, d]) => { const b = el("button", { className: "tiny" + (v === "record" && s.recording ? " rec" : "") + (v === "pin" && s.front || v === "dark" && s.dark ? " on" : ""), title: t, "aria-label": t, onclick: () => touchDo("key", { v }) }); b.append(pic24(d)); if (v === "pin" || v === "dark") b.setAttribute("aria-pressed", !!(v === "pin" ? s.front : s.dark)); b.disabled = s.step !== "open"; return b; }), Object.assign(el("span", { className: "tiny", title: "Turn the wheel here: the phone's volume" }, pic24(WHEELPIC)))); }
+    const keys = s.step + s.recording + s.front + s.dark; if ($("#tkeys").dataset.for !== keys) { $("#tkeys").dataset.for = keys; $("#tkeys").replaceChildren(...SLOTKEYS.map(([v, t, d]) => { const b = el("button", { className: "tiny" + (v === "record" && s.recording ? " rec" : "") + (v === "pin" && s.front || v === "dark" && s.dark ? " on" : ""), title: t, "aria-label": t, onclick: () => touchDo("key", { v }) }); b.append(pic24(d)); if (v === "pin" || v === "dark") b.setAttribute("aria-pressed", !!(v === "pin" ? s.front : s.dark)); b.disabled = s.step !== "open"; return v === "dark" ? [b, brightSlider()] : [b]; }).flat(), Object.assign(el("span", { className: "tiny", title: "Turn the wheel here: the phone's volume" }, pic24(WHEELPIC)))); }
   }
-  sendSlot();
+  showBright(); sendSlot();
 }
+// The slider beside the phone: how bright the picture is here. The phone itself does not change.
+function brightSlider() {
+  const i = el("input", { type: "range", min: 15, max: 100, id: "tbright", title: "How bright this picture is", "aria-label": "How bright this picture is" }); let at = 0, late = 0;
+  const say = () => { at = performance.now(); touchDo("bright", { v: i.value }); };
+  i.oninput = () => { i.style.setProperty("--v", (i.value - 15) / 85 * 100 + "%"); clearTimeout(late); if (performance.now() - at > 100) say(); else late = setTimeout(say, 110); }; i.onchange = () => { clearTimeout(late); say(); i.blur(); };
+  return el("span", { className: "vert" }, pic24('<circle cx="12" cy="12" r="3.400"/><path d="M12 5.600V3.400M12 20.600v-2.200M5.600 12H3.400M20.600 12h-2.200M7.500 7.500L5.900 5.900M18.100 18.100l-1.600-1.600M7.500 16.500l-1.600 1.600M18.100 5.900l-1.600 1.600"/>'), el("div", {}, i));
+}
+function showBright() { const i = $("#tbright"), v = TS().bright; if (!i || i === document.activeElement) return; i.disabled = TS().step !== "open"; i.value = v ?? 100; i.style.setProperty("--v", (i.value - 15) / 85 * 100 + "%"); }
 // Tells the program where the place is, in real pixels, or that it cannot be seen.
 function sendSlot() {
   if (!S || !tWired) return; const on = view === "touch" && slotOpen() && !$("#finder").open, r = $("#tplace").getBoundingClientRect(), k = devicePixelRatio;
@@ -190,11 +204,12 @@ function snapped() {
 }
 // News about the phone. Only what is different is drawn, so nothing jumps while the answers come in.
 function touchNews(t) {
-  const was = S.touch || {}, rest = o => JSON.stringify({ ...o, delay: 0, made: 0, landed: 0 }); S.touch = t; dots();
+  const was = S.touch || {}, rest = o => JSON.stringify({ ...o, delay: 0, made: 0, landed: 0, bright: 0 }); S.touch = t; dots();
   if (tMade != null && t.made[0] !== tMade) toast(t.made[1] ? "Saved: " + t.made[1] : "That did not work. Is the phone still there?");
   tMade = t.made[0];
   if (view !== "touch") { if (t.over && !was.over) go("touch"); return; }
   if (t.landed !== was.landed && t.inside) snapped();
+  if (was.bright !== t.bright) showBright();
   if (rest(was) === rest(t)) { const d = $("#tdelay"); if (d) d.textContent = delayWords(); return; }
   if (rest({ ...was, over: 0, shape: 0 }) === rest({ ...t, over: 0, shape: 0 })) return layoutSlot();
   const e = document.activeElement, code = e && e.classList.contains("code"), at = code ? e.selectionStart : 0;

@@ -56,6 +56,8 @@ pub struct TouchCfg {
     pub side: String,
     /// the phone's own screen stays dark
     pub dark: bool,
+    /// how bright its picture here is, in percent
+    pub bright: u8,
     pub awake: bool,
     /// its sound comes out of the PC
     pub sound: bool,
@@ -71,7 +73,7 @@ pub struct TouchCfg {
 
 impl Default for TouchCfg {
     fn default() -> Self {
-        TouchCfg { quality: "auto".into(), size: 0, fps: 0, top: false, front: false, full: false, keep: true, x: 0, y: 0, h: 0, bar: true, inside: false, side: "right".into(), dark: false, awake: true, sound: true, flow: "steady".into(), typing: "text".into(), hold: "rctrl".into(), key: "Alt+T".into() }
+        TouchCfg { quality: "auto".into(), size: 0, fps: 0, top: false, front: false, full: false, keep: true, x: 0, y: 0, h: 0, bar: true, inside: false, side: "right".into(), dark: false, bright: 100, awake: true, sound: true, flow: "steady".into(), typing: "text".into(), hold: "rctrl".into(), key: "Alt+T".into() }
     }
 }
 
@@ -96,6 +98,7 @@ impl TouchCfg {
         if !["rctrl", "lalt"].contains(&self.hold.as_str()) {
             self.hold = d.hold;
         }
+        self.bright = self.bright.clamp(dock::DARKEST, 100);
         if !SIDES.contains(&self.side.as_str()) {
             self.side = d.side;
         }
@@ -243,7 +246,7 @@ pub struct State {
     pub input: Option<bool>,
     /// a code for the lock screen is kept. What it is, nobody gets to know
     pub code: bool,
-    /// how the last press of the power button or the saving went: "", "wrong", "closed", "covered", "saved", "unsure", "odd"
+    /// how the last press of the power button or the saving went: "", "none" (no code is kept), "wrong", "closed", "covered", "saved", "unsure", "odd"
     pub lock: String,
     /// a file that was just made, and a number that goes up with each
     pub made: (u32, String),
@@ -253,6 +256,8 @@ pub struct State {
     pub top: bool,
     pub front: bool,
     pub dark: bool,
+    /// how bright its picture here is, in percent
+    pub bright: u8,
     /// its window is held over ours right now: 1 left, 2 middle, 3 right
     pub over: u8,
     /// goes up when it arrives somewhere
@@ -304,6 +309,7 @@ pub enum Cmd {
     /// our window closes
     HomeGone,
     Wheel(i32),
+    Bright(u32),
     Band(bool),
     Ended(u64, i32),
     RecordEnded(i32),
@@ -355,6 +361,7 @@ impl Touch {
             "shot" => Cmd::Shot,
             "record" => Cmd::Record,
             "wheel" => Cmd::Wheel(arg.parse().unwrap_or(0)),
+            "bright" => Cmd::Bright(arg.parse().unwrap_or(50)),
             "in" => Cmd::Inside(arg.into()),
             "out" => Cmd::Float(arg == "pull"),
             "forget" => Cmd::Forget,
@@ -454,7 +461,7 @@ impl Worker {
             if lock::failed() {
                 s.lock = "closed".into();
             }
-            (s.inside, s.side, s.shape, s.top, s.front, s.dark) = (w.cfg.inside, w.cfg.side.clone(), 460, w.cfg.top, w.cfg.front, w.cfg.dark);
+            (s.inside, s.side, s.shape, s.top, s.front, s.dark, s.bright) = (w.cfg.inside, w.cfg.side.clone(), 460, w.cfg.top, w.cfg.front, w.cfg.dark, w.cfg.bright);
         });
         w.tell_phone();
         w
@@ -555,7 +562,7 @@ impl Worker {
                 self.level = None;
                 let _ = std::fs::remove_file(Phone::file());
                 lock::forget();
-                self.tell(|s| *s = State { engine: s.engine, step: "closed".into(), made: std::mem::take(&mut s.made), inside: s.inside, side: s.side.clone(), top: s.top, front: s.front, dark: s.dark, landed: s.landed, shape: s.shape, ..Default::default() });
+                self.tell(|s| *s = State { engine: s.engine, step: "closed".into(), made: std::mem::take(&mut s.made), inside: s.inside, side: s.side.clone(), top: s.top, front: s.front, dark: s.dark, bright: s.bright, landed: s.landed, shape: s.shape, ..Default::default() });
             }
             Cmd::Changed => {
                 (self.wake)();
@@ -584,6 +591,7 @@ impl Worker {
                 dock::News::Press("stop") => self.close(),
                 dock::News::Press(b) => self.press(b),
                 dock::News::Wheel(n) => self.volume(n),
+                dock::News::Bright(p) => self.bright(p),
                 dock::News::Over(v) => self.tell(|s| s.over = v),
                 dock::News::Drop => {
                     let over = self.state.lock().unwrap().over;
@@ -609,6 +617,7 @@ impl Worker {
                     r.dock.place_at(|w| (w.home, w.slot) = (0, None));
                 }
             }
+            Cmd::Bright(p) => self.bright(p.min(100) as u8),
             Cmd::Wheel(n) => self.volume(n.clamp(-20, 20)),
             Cmd::Band(v) => self.tell(|s| s.slow_band = v),
             Cmd::Ended(id, code) => self.ended(id, code),
@@ -878,7 +887,7 @@ impl Worker {
             Ok(pid) => {
                 let ui = self.sh.cfg.lock().unwrap().ui.clone();
                 let calm = ui.more.get("still").and_then(|v| v.as_bool()).unwrap_or(false);
-                let wish = Wish { bar: c.bar, recording: self.recording.is_some(), inside: c.inside, home: self.slot.0, slot: self.slot.1, side: side_of(&c.side), zones: self.slot.2, free: place, top: c.top, dark: c.dark, calm, ..Wish::new(Look::of(&ui.bar), ui.zoom) };
+                let wish = Wish { bar: c.bar, recording: self.recording.is_some(), inside: c.inside, home: self.slot.0, slot: self.slot.1, side: side_of(&c.side), zones: self.slot.2, free: place, top: c.top, dark: c.dark, bright: c.bright, calm, ..Wish::new(Look::of(&ui.bar), ui.zoom) };
                 let dock = Dock::follow(pid, wish, move |n| {
                     let _ = to.send(Cmd::Bar(n, id));
                 });
@@ -1160,6 +1169,17 @@ impl Worker {
     }
 
     // ---- buttons, pictures and films
+
+    /// How bright the picture of the phone is here. The phone itself does not change.
+    fn bright(&mut self, p: u8) {
+        let p = p.clamp(dock::DARKEST, 100);
+        self.cfg.bright = p;
+        self.sh.aside(|c| c.touch.bright = p);
+        if let Some(r) = &self.run {
+            r.dock.change(|w| w.bright = p);
+        }
+        self.tell(|s| s.bright = p);
+    }
 
     /// The phone's own volume, one step for every notch.
     fn volume(&mut self, n: i32) {

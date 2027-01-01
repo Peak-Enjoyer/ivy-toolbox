@@ -435,7 +435,10 @@ HOW TO USE IT
   remembered, so the screen goes dark again the next time you open the phone.
   Switching it holds the picture for about a quarter of a second.
 
-  The moon on the bar beside the phone switches the dark screen, too.
+  The moon on the bar beside the phone switches the dark screen, too. The
+  slider with the sun makes the picture of the phone on the PC darker. It
+  does not change the phone, and it cannot make the picture brighter than
+  the phone sends it: all the way up is the picture as it is.
 
   Opening the phone from the PC: Android hides the page for the code of your
   lock screen from the PC, so it is black in the preview. Type the code once

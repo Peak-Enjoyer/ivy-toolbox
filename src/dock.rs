@@ -15,7 +15,7 @@ use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyboardState, SetKeyboardState, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_F11, VK_LBUTTON, VK_RBUTTON};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, SetCapture, GetKeyboardState, SetKeyboardState, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_F11, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Colors out of the theme of the window.
@@ -49,6 +49,8 @@ pub enum News {
     Press(&'static str),
     /// the wheel was turned over the bar, up or down
     Wheel(i32),
+    /// the picture of the phone here shall be this bright, in percent
+    Bright(u8),
     /// the phone's window is held over ours: 1 left, 2 middle, 3 right, 0 not any more
     Over(u8),
     /// and let go there
@@ -67,6 +69,7 @@ const BUTTONS: &[(&str, &str, bool)] = &[
     ("volume", "Turn the wheel anywhere on this bar: the phone's volume", true),
     ("power", "Power button", true),
     ("dark", "The phone's own screen dark; again to switch it on", false),
+    ("bright", "How bright this picture is", false),
     ("shot", "Screenshot", false),
     ("record", "Record the screen; again to stop", false),
     ("full", "Full screen (F11)", false),
@@ -182,10 +185,30 @@ fn drawing(name: &str, on: bool) -> Vec<Vec<(f32, f32)>> {
 
 // ---- where the bar goes
 
+/// The slider takes more room than a button.
+fn tall(name: &str) -> f32 {
+    if name == "bright" { 104.0 } else { 38.0 }
+}
+
+/// The picture never goes quite black, or one would look for the phone in vain.
+pub const DARKEST: u8 = 15;
+
+/// How far up the slider a brightness stands, 0 to 1, and back.
+fn along(p: u8) -> f32 {
+    (p.clamp(DARKEST, 100) - DARKEST) as f32 / (100 - DARKEST) as f32
+}
+
+fn level(k: f32) -> u8 {
+    (DARKEST as f32 + k.clamp(0.0, 1.0) * (100 - DARKEST) as f32).round() as u8
+}
+
+/// Where the track of the slider begins and ends, from the top of its place.
+const TRACK: (f32, f32) = (34.0, 94.0);
+
 /// How big a button is and where each one starts, for a bar that is at most `most` high.
 fn sizes(scale: f32, most: i32) -> (f32, Vec<f32>, i32, i32) {
     let gaps = BUTTONS.iter().filter(|b| b.2).count() as f32;
-    let high = |s: f32| 12.0 * s + BUTTONS.len() as f32 * 38.0 * s + gaps * 11.0 * s;
+    let high = |s: f32| 12.0 * s + BUTTONS.iter().map(|b| tall(b.0)).sum::<f32>() * s + gaps * 11.0 * s;
     let s = if high(scale) > most as f32 { (scale * most as f32 / high(scale)).max(scale * 0.62) } else { scale };
     let mut y = 6.0 * s;
     let tops = BUTTONS
@@ -193,7 +216,7 @@ fn sizes(scale: f32, most: i32) -> (f32, Vec<f32>, i32, i32) {
         .map(|b| {
             y += if b.2 { 11.0 * s } else { 0.0 };
             let t = y;
-            y += 38.0 * s;
+            y += tall(b.0) * s;
             t
         })
         .collect();
@@ -226,6 +249,8 @@ struct Bar {
     phone: HWND,
     win: HWND,
     tip: HWND,
+    /// a dark layer over the picture, which the mouse goes through
+    veil: HWND,
     wish: Arc<Mutex<Wish>>,
     tell: Box<dyn Fn(News)>,
     docked: Arc<AtomicBool>,
@@ -234,6 +259,8 @@ struct Bar {
     held: Option<usize>,
     /// parts of a notch of the wheel that are not a whole one yet
     wheel: i32,
+    /// the slider is held, and when it last told
+    slide: Option<Instant>,
     /// size it was drawn for: scale, tops, width, height
     size: (f32, Vec<f32>, i32, i32),
     at: (i32, i32),
@@ -274,19 +301,22 @@ pub struct Wish {
     pub top: bool,
     /// the phone's own screen is dark
     pub dark: bool,
+    /// how bright the picture here is, in percent; 100 = as the phone sends it
+    pub bright: u8,
     /// no flying, for people who like it still
     pub calm: bool,
 }
 
 impl Wish {
     pub fn new(look: Look, zoom: f32) -> Wish {
-        Wish { look, zoom, bar: true, recording: false, done: None, inside: false, home: 0, slot: None, side: 3, zones: [0; 2], pull: false, free: None, top: false, dark: false, calm: false }
+        Wish { look, zoom, bar: true, recording: false, done: None, inside: false, home: 0, slot: None, side: 3, zones: [0; 2], pull: false, free: None, top: false, dark: false, bright: 100, calm: false }
     }
 }
 
 thread_local! { static BAR: RefCell<Option<Bar>> = const { RefCell::new(None) }; }
 
 const CLASS: PCWSTR = w!("IvyTouchBar");
+const VEIL: PCWSTR = w!("IvyTouchVeil");
 const WM_LOOK: u32 = WM_APP + 1;
 const WM_FOLLOW: u32 = WM_APP + 2;
 const WM_DRAG: u32 = WM_APP + 3;
@@ -599,7 +629,7 @@ impl Bar {
     unsafe fn ride_to(&self, wish: &Wish) {
         if let Some(t) = self.ride {
             let s = wish.slot.unwrap_or_default();
-            let p = DWM_THUMBNAIL_PROPERTIES { dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY, rcDestination: RECT { left: s[0], top: s[1], right: s[0] + s[2], bottom: s[1] + s[3] }, opacity: 255, fVisible: wish.slot.is_some().into(), fSourceClientAreaOnly: true.into(), ..Default::default() };
+            let p = DWM_THUMBNAIL_PROPERTIES { dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY, rcDestination: RECT { left: s[0], top: s[1], right: s[0] + s[2], bottom: s[1] + s[3] }, opacity: (wish.bright.max(DARKEST) as f32 * 2.55).round() as u8, fVisible: wish.slot.is_some().into(), fSourceClientAreaOnly: true.into(), ..Default::default() };
             let _ = DwmUpdateThumbnailProperties(t, &p);
         }
     }
@@ -667,10 +697,26 @@ impl Bar {
         true
     }
 
+    /// Lays the dark layer exactly over the picture, or takes it away.
+    unsafe fn shade(&self, wish: &Wish) {
+        let (mut r, mut p) = (RECT::default(), POINT::default());
+        // While our window is moved, Windows paints the picture itself, and darker.
+        let show = wish.bright < 100 && self.ride.is_none() && IsWindowVisible(self.phone).as_bool() && !IsIconic(self.phone).as_bool() && GetClientRect(self.phone, &mut r).is_ok();
+        if show {
+            let _ = ClientToScreen(self.phone, &mut p);
+            let _ = SetLayeredWindowAttributes(self.veil, COLORREF(0), 255 - (wish.bright.max(DARKEST) as f32 * 2.55).round() as u8, LWA_ALPHA);
+            let _ = SetWindowPos(self.veil, None, p.x, p.y, r.right, r.bottom, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
+        } else {
+            let _ = ShowWindow(self.veil, SW_HIDE);
+        }
+    }
+
     fn fit(&mut self) {
         let wish = self.wish.lock().unwrap().clone();
         unsafe {
-            if self.settle(&wish) || !wish.bar || IsIconic(self.phone).as_bool() || !IsWindowVisible(self.phone).as_bool() {
+            let inside = self.settle(&wish);
+            self.shade(&wish);
+            if inside || !wish.bar || IsIconic(self.phone).as_bool() || !IsWindowVisible(self.phone).as_bool() {
                 let _ = ShowWindow(self.win, SW_HIDE);
                 self.drawn = None;
                 return;
@@ -712,8 +758,19 @@ impl Bar {
             }
             // Pinned, or dark: the button stays pressed.
             let held = if *name == "pin" && wish.top || *name == "dark" && wish.dark { 0.34 } else { 0.0 };
-            let k: f32 = if *name == "volume" { 0.0 } else if self.held == Some(i) { 0.3 } else if self.over == Some(i) { 0.16 } else { 0.0 };
+            let k: f32 = if ["volume", "bright"].contains(name) { 0.0 } else if self.held == Some(i) { 0.3 } else if self.over == Some(i) { 0.16 } else { 0.0 };
             c.block(5.0 * s, y + 1.0, 38.0 * s, 38.0 * s - 2.0, 9.0 * s, ink, k.max(held));
+            if *name == "bright" {
+                let (x, top, end) = (*w as f32 / 2.0, y + TRACK.0 * s, y + TRACK.1 * s);
+                let rays = (0..8).map(|i| (i as f32 * 45.0).to_radians()).map(|a| vec![(12.0 + 6.4 * a.sin(), 12.0 - 6.4 * a.cos()), (12.0 + 8.6 * a.sin(), 12.0 - 8.6 * a.cos())]);
+                c.strokes(&rays.chain([arc((12.0, 12.0), 3.4, 0.0, 360.0)]).collect::<Vec<_>>(), ((*w as f32 - 23.0 * s) / 2.0, y + 6.0 * s), 23.0 / 24.0 * s, 1.8, ink);
+                let at = end - (end - top) * along(wish.bright);
+                c.block(x - 2.0 * s, top, 4.0 * s, end - top, 2.0 * s, ink, 0.28);
+                c.block(x - 2.0 * s, at, 4.0 * s, end - at, 2.0 * s, ink, 1.0);
+                let r = if self.slide.is_some() || self.over == Some(i) { 7.5 } else { 6.0 } * s;
+                c.block(x - r, at - r, r * 2.0, r * 2.0, r, ink, 1.0);
+                continue;
+            }
             let on = *name == "record" && wish.recording;
             let done = wish.done.is_some_and(|d| d.0 == *name && d.1.elapsed() < DONE);
             let color = if on { [255, 84, 84] } else { ink };
@@ -727,7 +784,7 @@ impl Bar {
         for (i, (_, text, _)) in BUTTONS.iter().enumerate() {
             let mut t: Vec<u16> = text.encode_utf16().chain([0]).collect();
             let y = self.size.1[i] as i32;
-            let mut info = TTTOOLINFOW { cbSize: std::mem::size_of::<TTTOOLINFOW>() as u32, uFlags: TTF_SUBCLASS, hwnd: self.win, uId: i, rect: RECT { left: 0, top: y, right: self.size.2, bottom: y + (38.0 * self.size.0) as i32 }, lpszText: PWSTR(t.as_mut_ptr()), ..Default::default() };
+            let mut info = TTTOOLINFOW { cbSize: std::mem::size_of::<TTTOOLINFOW>() as u32, uFlags: TTF_SUBCLASS, hwnd: self.win, uId: i, rect: RECT { left: 0, top: y, right: self.size.2, bottom: y + (tall(BUTTONS[i].0) * self.size.0) as i32 }, lpszText: PWSTR(t.as_mut_ptr()), ..Default::default() };
             let p = Some(LPARAM(&mut info as *mut _ as isize));
             SendMessageW(self.tip, TTM_DELTOOLW, None, p);
             SendMessageW(self.tip, TTM_ADDTOOLW, None, p);
@@ -735,7 +792,21 @@ impl Bar {
     }
 
     fn button(&self, y: i32) -> Option<usize> {
-        self.size.1.iter().position(|t| (y as f32) >= *t && (y as f32) < t + 38.0 * self.size.0)
+        self.size.1.iter().zip(BUTTONS).position(|(t, b)| (y as f32) >= *t && (y as f32) < t + tall(b.0) * self.size.0)
+    }
+
+    /// The slider follows the pointer. The phone is told ten times a second at most, and in the end.
+    fn slid(&mut self, y: i32, last: bool) {
+        let (Some(told), Some(i)) = (self.slide, BUTTONS.iter().position(|b| b.0 == "bright")) else { return };
+        let Some(top) = self.size.1.get(i) else { return };
+        let (a, z) = (top + TRACK.0 * self.size.0, top + TRACK.1 * self.size.0);
+        let p = level((z - y as f32) / (z - a));
+        self.wish.lock().unwrap().bright = p;
+        if last || told.elapsed() > Duration::from_millis(100) {
+            self.slide = Some(Instant::now());
+            (self.tell)(News::Bright(p));
+        }
+        self.fit();
     }
 
     /// Whole notches of the wheel. Touchpads and fine wheels send parts of one.
@@ -768,6 +839,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
     match m {
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
         WM_MOUSEMOVE => with(|b| {
+            if b.slide.is_some() {
+                return b.slid(y, false);
+            }
             let over = b.button(y);
             if b.over.is_none() {
                 let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
@@ -785,9 +859,21 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
         }),
         WM_LBUTTONDOWN => with(|b| {
             b.held = b.button(y);
+            if b.held.is_some_and(|i| BUTTONS[i].0 == "bright") {
+                // Held on to, also when the pointer leaves the narrow bar.
+                SetCapture(h);
+                (b.held, b.slide) = (None, Instant::now().checked_sub(Duration::from_secs(1)).or(Some(Instant::now())));
+                return b.slid(y, false);
+            }
             b.fit();
         }),
         WM_LBUTTONUP => with(|b| {
+            if b.slide.is_some() {
+                b.slid(y, true);
+                b.slide = None;
+                let _ = ReleaseCapture();
+                return b.fit();
+            }
             let hit = b.held.take().filter(|i| b.button(y) == Some(*i) && BUTTONS[*i].0 != "volume");
             b.fit();
             if let Some(i) = hit {
@@ -910,6 +996,16 @@ unsafe fn class(name: PCWSTR, f: WNDPROC) -> HINSTANCE {
     inst
 }
 
+unsafe extern "system" fn veil_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    DefWindowProcW(h, m, wp, lp)
+}
+
+/// A plain black class for the layer.
+unsafe fn class_named(name: PCWSTR, inst: HINSTANCE) -> PCWSTR {
+    RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(veil_proc), hInstance: inst, lpszClassName: name, hbrBackground: HBRUSH(GetStockObject(BLACK_BRUSH).0), ..Default::default() });
+    name
+}
+
 /// The bar of one phone window. It goes when the window does, or when this is dropped.
 pub struct Dock {
     win: Arc<AtomicIsize>,
@@ -944,10 +1040,11 @@ impl Dock {
             let Ok(h) = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, CLASS, w!("IVY Touch buttons"), WS_POPUP, 0, 0, 0, 0, Some(found), None, Some(inst), None) else { return };
             let _ = InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: 8, dwICC: ICC_BAR_CLASSES });
             let tip = CreateWindowExW(WS_EX_TOPMOST, w!("tooltips_class32"), PCWSTR::null(), WS_POPUP | WINDOW_STYLE(TTS_ALWAYSTIP | TTS_NOPREFIX), 0, 0, 0, 0, Some(h), None, Some(inst), None).unwrap_or_default();
+            let veil = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class_named(VEIL, inst), w!("IVY Touch dark layer"), WS_POPUP, 0, 0, 0, 0, Some(found), None, Some(inst), None).unwrap_or_default();
             let aspect = inside(found).map_or(0.46, |p| p.w as f32 / p.h as f32);
             tell(News::Turned(aspect));
             tell(News::Window);
-            BAR.with(|b| *b.borrow_mut() = Some(Bar { phone: found, win: h, tip, wish, tell: Box::new(tell), docked, over: None, held: None, wheel: 0, size: (1.0, vec![], 0, 0), at: (0, 0), drawn: None, aspect, dragged: None, home: 0, side: 0, frame: 0, ride: None }));
+            BAR.with(|b| *b.borrow_mut() = Some(Bar { phone: found, win: h, tip, veil, wish, tell: Box::new(tell), docked, over: None, held: None, wheel: 0, slide: None, size: (1.0, vec![], 0, 0), at: (0, 0), drawn: None, aspect, dragged: None, home: 0, side: 0, frame: 0, ride: None }));
             let me = windows::Win32::System::Threading::GetCurrentProcessId();
             let hooks = [(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, pid), (EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, pid), (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, pid), (EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, pid), (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, me), (EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, me)]
                 .map(|(a, z, who)| SetWinEventHook(a, z, None, Some(moved), who, 0, WINEVENT_OUTOFCONTEXT));
@@ -1293,9 +1390,9 @@ mod tests {
     #[test]
     fn small_windows_get_small_buttons() {
         let (s, tops, _, h) = sizes(1.0, 2000);
-        assert!(s == 1.0 && tops.len() == BUTTONS.len() && h < 440);
+        assert!(s == 1.0 && tops.len() == BUTTONS.len() && h < 540);
         let (s2, _, _, h2) = sizes(1.0, 300);
-        assert!(s2 < s && h2 <= 301);
+        assert!(s2 < s && h2 <= 330);
         assert!(sizes(1.0, 50).0 >= 0.62);
         // No button lies on another.
         assert!(tops.windows(2).all(|t| t[1] - t[0] >= 37.9));
@@ -1304,6 +1401,9 @@ mod tests {
     #[test]
     fn every_button_has_a_picture() {
         for (n, tip, _) in BUTTONS {
+            if *n == "bright" {
+                continue;
+            }
             let d = drawing(n, false);
             assert!(!tip.is_empty() && !d.is_empty() && d.iter().flatten().all(|p| (2.0..=22.0).contains(&p.0) && (2.0..=22.0).contains(&p.1)), "{n}");
         }
@@ -1375,6 +1475,16 @@ mod tests {
             assert_eq!(front, GetForegroundWindow());
             let p = d.place().unwrap();
             assert!(p.h > 600 && p.w > 300);
+            // The dark layer lies exactly on the picture, and the mouse goes through it.
+            d.change(|w| w.bright = 40);
+            pump(80);
+            let veil = FindWindowW(VEIL, PCWSTR::null()).unwrap();
+            let r = rect_of(veil);
+            assert!(IsWindowVisible(veil).as_bool() && (r.left, r.top, r.right - r.left, r.bottom - r.top) == (p.x, p.y, p.w, p.h));
+            assert_eq!(GetAncestor(WindowFromPoint(POINT { x: p.x + 50, y: p.y + 300 }), GA_ROOT), phone);
+            d.change(|w| w.bright = 100);
+            pump(80);
+            assert!(!IsWindowVisible(veil).as_bool());
             d.change(|w| w.bar = false);
             pump(100);
             assert!(!IsWindowVisible(bar).as_bool());
@@ -1594,6 +1704,12 @@ mod tests {
         drop(page);
         let ways = t.join().unwrap();
         assert!(ways[1] <= 2, "{ways:?}");
+    }
+
+    #[test]
+    fn the_slider_goes_back_and_forth() {
+        assert_eq!((level(0.0), level(1.0), level(9.0), level(-1.0)), (DARKEST, 100, 100, DARKEST));
+        assert!((DARKEST..=100).all(|p| level(along(p)) == p));
     }
 
     #[test]

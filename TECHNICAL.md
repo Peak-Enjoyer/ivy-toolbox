@@ -286,6 +286,10 @@ explains. The connection is Android's wireless debugging only; `--one-device` wi
   a log, the settings or the page's state. One `script` does it all on the phone: awake and open means sleep; otherwise wake, `wm dismiss-keyguard`, look once more that the lock screen shows (`dumpsys window policy`, `showing=true`) and
   nothing lies in front of it, then `input text`. `code.tried` is written before and removed after, so a code that failed is never tried twice. `cmd lock_settings verify --old` tells whether a code is right when it is saved.
   The test `rehearsal` plays all cases on the real phone with stand-ins for every command that does something. **Never test with the user's code.**
+- The slider with the sun: a black window over scrcpy's (`veil` in `dock.rs`), see-through and invisible to the mouse. scrcpy has no brightness of its own, so it only gets darker. While our window is moved, the painted picture
+  (`ride_to`) gets darker instead.
+- The page's browser part goes into economy mode (`App::thrift`) while another program is in front.
+- Measuring the mouse: Windows 11 hands raw input to programs in the background only every 8 ms, so a recorder there always sees 125 Hz. A low-level hook sees every report.
 - The pin: `top` keeps the phone's floating window in front, `front` keeps ours in front while the phone sits in it (`App::pinned`). Windows takes owned windows along. Both are the program's to change, like the side, because the bar has the button too.
 - To measure: run scrcpy by hand with `-Vverbose --print-fps` while the notification shade goes up and down. Single runs differ a lot; compare several in turn, and read what the phone answers to every command.
 - Recording is a second scrcpy without a window, ended with Ctrl+C on its hidden console, or the film would have no end and not play.

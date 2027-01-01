@@ -20,7 +20,7 @@ use tao::window::{Icon, Theme, Window, WindowBuilder};
 use tao::platform::windows::WindowExtWindows;
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-use wry::{WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
+use wry::{MemoryUsageLevel, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
 
 enum Ev {
     Page(String),
@@ -236,6 +236,7 @@ fn main() {
             }
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => app.close(),
             Event::WindowEvent { event: WindowEvent::Resized(_), .. } => app.sized(),
+            Event::WindowEvent { event: WindowEvent::Focused(v), .. } => app.thrift(!v),
             Event::UserEvent(Ev::Bright(v)) => app.lit(v),
             Event::UserEvent(Ev::Page(s)) => app.page(&s),
             Event::UserEvent(Ev::Act(a)) => app.act(&a),
@@ -623,6 +624,13 @@ impl App {
         self.front = false;
         self.pinned();
         self.sh.window_open.store(true, Relaxed);
+    }
+
+    /// While another program is in front, the page gives back what memory it can, also on the graphics card.
+    fn thrift(&self, v: bool) {
+        if let Some(p) = &self.page_view {
+            let _ = p.set_memory_usage_level(if v { MemoryUsageLevel::Low } else { MemoryUsageLevel::Normal });
+        }
     }
 
     /// The window opens again as big as it was.
@@ -1192,7 +1200,7 @@ impl App {
                             // Where its window is, the page does not know.
                             (t.x, t.y, t.h, t.inside, t.side) = (c.touch.x, c.touch.y, c.touch.h, c.touch.inside, c.touch.side.clone());
                             // These have a button on the bar, too.
-                            (t.top, t.front, t.dark) = (c.touch.top, c.touch.front, c.touch.dark);
+                            (t.top, t.front, t.dark, t.bright) = (c.touch.top, c.touch.front, c.touch.dark, c.touch.bright);
                             t.tidy();
                             c.touch = t;
                         });
