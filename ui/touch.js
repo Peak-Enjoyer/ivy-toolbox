@@ -76,7 +76,7 @@ function touchHome() {
     ...(s.input === false ? [inputBox()] : []), ...(s.trouble && TROUBLE[s.trouble] ? [troubleBox(TROUBLE[s.trouble](s))] : []),
     ...(s.slow_band && !more().fastenough ? [el("section", { className: "box" }, el("h2", {}, "It can be smoother: this PC is in the slow part of your Wi-Fi"), el("p", {}, "The PC uses 2.4 GHz, which is slow and shared with Bluetooth and the neighbours. That makes the picture stutter now and then. Click the Wi-Fi symbol next to the clock in Windows and choose the network your phone is in, or the one with 5G or 5 GHz in its name."),
       el("div", { className: "tools" }, button("Do not show this again", () => { more().fastenough = true; saveUi(); drawTouch(); })))] : []),
-    ...(s.lowered ? [el("section", { className: "box" }, el("h2", {}, "Picture lowered for a while"), el("p", {}, "The Wi-Fi was too slow for more. The next time you open the window it starts with a fresh look at the connection."))] : []),
+    ...(s.lowered ? [el("section", { className: "box" }, el("h2", {}, "Picture lowered for a while"), el("p", {}, "The Wi-Fi was too slow for more. After some smooth minutes it goes up again by itself, the next time you open the window."))] : []),
     ...(s.slow ? [troubleBox(["The connection struggles", "The phone answers slowly, so the picture may stutter. A lower quality helps, or being closer to the router.", el("div", { className: "tools" }, button("Pick the quality by itself", () => { T().quality = "auto"; saveTouch(); drawTouch(); }, "btn main"))])] : []),
     el("section", { className: "box" }, el("h2", {}, "Buttons"), el("div", { className: "tools" }, press("back", "Back"), press("home", "Home"), press("recent", "Recent apps"), press("quieter", "Quieter"), press("louder", "Louder"), press("power", "Power")),
       el("div", { className: "tools" }, press("shot", "Screenshot"), press("record", s.recording ? "Stop recording" : "Record the screen"), button("Open pictures", () => touchDo("folder", { v: "Pictures" })), button("Open recordings", () => touchDo("folder", { v: "Videos" })))),
@@ -88,11 +88,14 @@ function touchHome() {
 const delayWords = () => { const d = TS().delay; return d == null ? "" : `The phone answers in ${d} ms` + (d <= 60 ? ": very quick" : d <= 150 ? ": good" : d <= 280 ? ": a little slow" : ": slow"); };
 
 function drawTouchSide() {
-  const c = T(), s = TS(), box = $("#tset") || $("#tside"), y = box.scrollTop, set = (k, v) => { c[k] = v; saveTouch(); if (["typing", "hold"].includes(k)) drawTouch(); }, r = S.touch_about.rate;
+  const c = T(), s = TS(), box = $("#tset") || $("#tside");
+  // Drawn anew only when something in it is different: a switch must not be replaced under the finger.
+  const look = () => JSON.stringify([c, s.inside, s.side, s.paired, s.name, s.key_ok]); if (box.children.length && box.dataset.for === look()) return; box.dataset.for = look();
+  const y = box.scrollTop, set = (k, v) => { c[k] = v; saveTouch(); if (["typing", "hold", "flow"].includes(k)) return drawTouch(); box.dataset.for = look(); }, r = S.touch_about.rate;
   const pick = (label, k, list, note) => el("div", {}, field(label, list, String(c[k]), v => set(k, typeof c[k] === "number" ? +v : v)), note ? el("p", { className: "hint", style: "margin-top:-4px" }, note) : "");
   box.replaceChildren(
     el("h3", {}, "Picture"),
-    pick("Quality", "quality", [["auto", "Automatic"], ...S.touch_about.levels.map(l => [l[0], `${LEVELNAMES[l[0]]} (${l[2]} Mbit/s)`])], "Automatic looks at your Wi-Fi first and goes down by itself when it struggles."),
+    pick("Quality", "quality", [["auto", "Automatic"], ...S.touch_about.levels.map(l => [l[0], `${LEVELNAMES[l[0]]} (${l[2]} Mbit/s)`])], "Automatic starts with what worked last time, goes down when the Wi-Fi struggles and up again after some smooth minutes."),
     pick("Sharpness", "size", [["0", "Fits the quality"], ["1024", "1024 pixels"], ["1280", "1280 pixels"], ["1600", "1600 pixels"], ["1920", "1920 pixels"], ["2400", "2400 pixels"], ["1", "Everything the phone has"]], "How many pixels the long side has. Fewer are quicker."),
     pick("Smoothness", "fps", [["0", "Fits the quality"], ...[30, 60, 90, 120].map(n => [String(n), `${n} pictures a second`])], "Your main monitor shows " + r + " a second."),
     el("h3", {}, "Window"),
@@ -100,6 +103,7 @@ function drawTouchSide() {
     flip("Remember size and position", c.keep, v => set("keep", v), "Opens where you left it."), flip("Buttons next to the window", c.bar, v => set("bar", v), "Back, Home, Recent apps, power, screenshot, recording. The wheel on it turns the phone's volume."),
     el("h3", {}, "Phone"),
     flip("Its own screen stays dark", c.dark, v => set("dark", v), "Saves battery, and nobody reads along. You see everything here."), flip("Keep it awake", c.awake, v => set("awake", v), "It does not lock itself while the window is open."), flip("Sound on the PC", c.sound, v => set("sound", v), "The phone itself is silent meanwhile."),
+    pick("Against stutter", "flow", [["steady", "Steady sound"], ["film", "For films: picture and sound together"], ["quick", "As quick as possible"]], { steady: "The sound comes 0.2 seconds later, and short pauses of the Wi-Fi are hardly heard.", film: "Picture and sound both wait a little, so lips and voices match. The phone reacts to clicks a bit later.", quick: "Nothing waits. In weak Wi-Fi the sound stutters and its pitch wavers." }[c.flow]),
     pick("Typing", "typing", [["text", "As text"], ["keys", "Like a keyboard on the phone"]], c.typing === "keys" ? "For games and for every sign. Its layout has to be set on the phone once: open the keyboard page with " + (c.hold === "lalt" ? "Left Alt" : "Right Ctrl") + " + K in the phone's window." : "Works right away with your PC's layout."),
     el("h3", {}, "Shortcuts"),
     keyRow(c.key || "Alt+T", "touch_key", k => c.key = k, s.key_ok === false ? "Another program already uses this one. Click to pick another." : "From anywhere on the PC.", "Open or close the phone"),
@@ -110,10 +114,12 @@ function drawTouchSide() {
   box.scrollTop = y;
 }
 function drawTouch() {
-  if (!S) return; const s = TS(), main = $("#tmain"), y = main.scrollTop, ready = s.engine && s.paired && !(s.pair || {}).on;
+  if (!S) return; if (tHeld) { tLate = true; return; } const old = $("#tset"), s = TS(), main = $("#tmain"), y = main.scrollTop, ready = s.engine && s.paired && !(s.pair || {}).on;
   $("#ptouch").classList.toggle("new", !ready);
   main.replaceChildren(...(!s.engine ? [touchSetup()] : ready ? touchHome() : [touchPair()]));
   if (!ready && s.input === false) main.append(inputBox());
+  // The settings below the phone stay the same ones, too.
+  const box = $("#tset"); if (old && box && old !== box) box.replaceWith(old);
   if (ready) drawTouchSide(); main.scrollTop = y; layoutSlot();
 }
 
@@ -124,7 +130,9 @@ const WHEELPIC = '<path d="M4 9.800h3.200l4.200-3.600v11.600l-4.200-3.600H4zM14.
 const pic24 = d => { const t = document.createElement("template"); t.innerHTML = `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`; return t.content.firstChild; };
 function wireSlot() {
   if (tWired) return; tWired = true;
-  const grip = $("#tgrip"), slot = $("#tslot");
+  const grip = $("#tgrip"), slot = $("#tslot"), free = () => { if (!tHeld) return; tHeld = false; setTimeout(() => { if (tLate && !tHeld) { tLate = false; if (view === "touch") drawTouch(); } }, 30); };
+  // While the button is down nothing is drawn anew, or the click would land nowhere.
+  $("#ptouch").addEventListener("pointerdown", e => tHeld = !e.target.closest("#tgrip"), true); addEventListener("pointerup", free, true); addEventListener("pointercancel", free, true); addEventListener("blur", free);
   // A little way with the button down, and the phone hangs on the pointer: the program goes on from there.
   grip.onpointerdown = e => { if (e.button) return; const x = e.clientX, y = e.clientY;
     const done = () => { removeEventListener("pointermove", move, true); removeEventListener("pointerup", done, true); }, move = m => { if (Math.hypot(m.clientX - x, m.clientY - y) > 6) { done(); touchDo("out", { v: "pull" }); } };
@@ -140,7 +148,7 @@ function wireSlot() {
 const slotOpen = () => { const s = TS(); return !!S && s.engine && s.paired && !(s.pair || {}).on && s.inside && s.step !== "closed"; };
 // In the middle the settings stand on its other side, if there is room for both.
 const besidePanel = () => TS().step === "closed" || TS().side === "mid" && innerWidth > 980;
-let tBeside = null;
+let tBeside = null, tHeld = false, tLate = false, tPanel = "";
 function layoutSlot() {
   wireSlot(); const s = TS(), on = slotOpen(), page = $("#ptouch"), zones = $("#tzones"); page.classList.toggle("inside", on); page.classList.toggle("target", !!s.over);
   for (const [k] of TSIDES) page.classList.toggle(k, on && s.side === k);

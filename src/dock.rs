@@ -11,10 +11,11 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_F11, VK_LBUTTON, VK_RBUTTON};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyboardState, SetKeyboardState, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_F11, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Colors out of the theme of the window.
@@ -1030,12 +1031,51 @@ impl Dock {
         }
     }
 
-    /// Presses F11 for the phone's window.
-    pub fn full(&self) {
+    /// Presses these keys for the phone's window, the first ones held: Windows number and place on the keyboard.
+    fn keys(&self, list: &[(u16, u32)]) {
         if let Some(h) = self.phone() {
+            let at = |place: u32| (place & 0xff) << 16 | (place >> 8 & 1) << 24 | 1;
             unsafe {
-                let _ = PostMessageW(Some(h), WM_KEYDOWN, WPARAM(VK_F11.0 as usize), LPARAM(0x0057_0001));
-                let _ = PostMessageW(Some(h), WM_KEYUP, WPARAM(VK_F11.0 as usize), LPARAM(0xC057_0001u32 as i32 as isize));
+                for (key, place) in list {
+                    let _ = PostMessageW(Some(h), WM_KEYDOWN, WPARAM(*key as usize), LPARAM(at(*place) as isize));
+                }
+                for (key, place) in list.iter().rev() {
+                    let _ = PostMessageW(Some(h), WM_KEYUP, WPARAM(*key as usize), LPARAM((at(*place) | 0xC000_0000) as i32 as isize));
+                }
+            }
+        }
+    }
+
+    pub fn full(&self) {
+        self.keys(&[(VK_F11.0, 0x57)]);
+    }
+
+    /// The phone's own screen dark or on again, by scrcpy's own shortcut. So scrcpy knows, and puts the screen on again
+    /// in the end, whatever happens. `hold` is the key it listens to.
+    pub fn dark(&self, v: bool, hold: &str) {
+        let hold = if hold == "lalt" { (0xA4, 0x38) } else { (0xA3, 0x11d) };
+        let o = (0x4F, 0x18);
+        if v {
+            return self.keys(&[hold, o]);
+        }
+        // SDL lets go of a Shift that Windows does not know to be down. So for a moment Windows does.
+        let Some(h) = self.phone() else { return };
+        unsafe {
+            let (me, its) = (GetCurrentThreadId(), GetWindowThreadProcessId(h, None));
+            let together = AttachThreadInput(me, its, true).as_bool();
+            let shift = |down: u8| {
+                let mut s = [0u8; 256];
+                if GetKeyboardState(&mut s).is_ok() {
+                    (s[0x10], s[0xA0]) = (down, down);
+                    let _ = SetKeyboardState(&s);
+                }
+            };
+            shift(0x80);
+            self.keys(&[hold, (0xA0, 0x2a), o]);
+            std::thread::sleep(Duration::from_millis(60));
+            shift(0);
+            if together {
+                let _ = AttachThreadInput(me, its, false);
             }
         }
     }

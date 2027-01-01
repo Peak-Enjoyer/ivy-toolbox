@@ -143,7 +143,8 @@ pub fn addresses() -> Vec<Ipv4Addr> {
 }
 
 /// Asks for these services until `enough` or the time is up. Costs a few small packets and, while it waits, nothing.
-pub fn ask(services: &[&str], wait: Duration, enough: impl Fn(&[Found]) -> bool) -> Vec<Found> {
+/// `near` is where the phone was last: with its screen off it ignores what is said to everybody, but not what is said to it.
+pub fn ask(services: &[&str], near: Option<Ipv4Addr>, wait: Duration, enough: impl Fn(&[Found]) -> bool) -> Vec<Found> {
     let sockets: Vec<UdpSocket> = addresses()
         .into_iter()
         .filter_map(|ip| {
@@ -166,11 +167,15 @@ pub fn ask(services: &[&str], wait: Duration, enough: impl Fn(&[Found]) -> bool)
             for s in &sockets {
                 for q in services {
                     let p: Vec<&str> = q.split('.').chain(["local"]).collect();
-                    let _ = s.send_to(&question(&p, PTR), GROUP);
+                    for to in [Some(GROUP), near.map(|ip| SocketAddrV4::new(ip, 5353))].into_iter().flatten() {
+                        let _ = s.send_to(&question(&p, PTR), to);
+                    }
                 }
                 for (q, n) in &open {
                     let p: Vec<&str> = [n.as_str()].into_iter().chain(q.split('.')).chain(["local"]).collect();
-                    let _ = s.send_to(&question(&p, SRV), GROUP);
+                    for to in [Some(GROUP), near.map(|ip| SocketAddrV4::new(ip, 5353))].into_iter().flatten() {
+                        let _ = s.send_to(&question(&p, SRV), to);
+                    }
                 }
             }
         }
@@ -210,6 +215,11 @@ pub fn ask(services: &[&str], wait: Duration, enough: impl Fn(&[Found]) -> bool)
         }
     }
     found
+}
+
+/// Does this door open? Knocking also wakes a phone that dozes.
+pub fn open(at: SocketAddrV4, wait: Duration) -> bool {
+    std::net::TcpStream::connect_timeout(&at.into(), wait).is_ok()
 }
 
 /// Is somebody at this address at all?
@@ -294,7 +304,7 @@ mod tests {
     #[ignore]
     fn network() {
         println!("asking from {} networks", addresses().len());
-        let f = ask(&["_adb-tls-connect._tcp", "_adb-tls-pairing._tcp"], Duration::from_secs(4), |_| false);
+        let f = ask(&["_adb-tls-connect._tcp", "_adb-tls-pairing._tcp"], None, Duration::from_secs(4), |_| false);
         println!("phones with wireless debugging: {}", f.len());
         assert!(there(Ipv4Addr::LOCALHOST) && !there(Ipv4Addr::new(192, 0, 2, 1)));
     }

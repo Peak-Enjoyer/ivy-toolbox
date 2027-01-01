@@ -428,6 +428,11 @@ HOW TO USE IT
   down by itself when the Wi-Fi struggles. It cannot change a running picture,
   so the window closes and opens again for a moment.
 
+  If the sound stutters or its pitch wavers: "Against stutter" on the page of
+  IVY Touch. "Steady sound" (on at first) keeps 0.2 seconds in reserve. "For
+  films" lets the picture wait as well, so lips and voices match. "As quick as
+  possible" is for games in very good Wi-Fi.
+
   Screenshots are in Pictures\IVY Touch, recordings in Videos\IVY Touch. Apps
   for banking and films may show a black picture: their own protection.
 

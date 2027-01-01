@@ -56,6 +56,8 @@ pub struct TouchCfg {
     pub awake: bool,
     /// its sound comes out of the PC
     pub sound: bool,
+    /// how much is kept in reserve against pauses of the Wi-Fi: "quick", "steady" or "film"
+    pub flow: String,
     /// "text" (letters are sent as text) or "keys" (like a keyboard on the phone)
     pub typing: String,
     /// what is held for scrcpy's own shortcuts: "rctrl" or "lalt"
@@ -66,7 +68,7 @@ pub struct TouchCfg {
 
 impl Default for TouchCfg {
     fn default() -> Self {
-        TouchCfg { quality: "auto".into(), size: 0, fps: 0, top: false, full: false, keep: true, x: 0, y: 0, h: 0, bar: true, inside: false, side: "right".into(), dark: false, awake: true, sound: true, typing: "text".into(), hold: "rctrl".into(), key: "Alt+T".into() }
+        TouchCfg { quality: "auto".into(), size: 0, fps: 0, top: false, full: false, keep: true, x: 0, y: 0, h: 0, bar: true, inside: false, side: "right".into(), dark: false, awake: true, sound: true, flow: "steady".into(), typing: "text".into(), hold: "rctrl".into(), key: "Alt+T".into() }
     }
 }
 
@@ -81,6 +83,9 @@ impl TouchCfg {
         }
         if ![0, 30, 60, 90, 120].contains(&self.fps) {
             self.fps = 0;
+        }
+        if !["quick", "steady", "film"].contains(&self.flow.as_str()) {
+            self.flow = d.flow;
         }
         if !["text", "keys"].contains(&self.typing.as_str()) {
             self.typing = d.typing;
@@ -101,7 +106,7 @@ impl TouchCfg {
 
     /// The same phone window has to be opened anew for these.
     fn needs_restart(&self, was: &TouchCfg) -> bool {
-        let k = |c: &TouchCfg| (c.quality.clone(), c.size, c.fps, c.dark, c.awake, c.sound, c.typing.clone(), c.hold.clone());
+        let k = |c: &TouchCfg| (c.quality.clone(), c.size, c.fps, c.awake, c.sound, c.flow.clone(), c.typing.clone(), c.hold.clone());
         k(self) != k(was)
     }
 }
@@ -115,15 +120,16 @@ fn side_of(name: &str) -> u8 {
 
 /// Name, longest side (1 = the phone's own), megabits a second, pictures a second
 /// for H.265, which needs about a third less than H.264 for the same picture.
-pub const LEVELS: [(&str, u32, u32, u32); 5] = [("light", 1024, 3, 60), ("fair", 1280, 5, 60), ("good", 1600, 9, 120), ("fine", 1920, 15, 120), ("best", 1, 28, 120)];
+pub const LEVELS: [(&str, u32, u32, u32); 5] = [("light", 1024, 3, 60), ("fair", 1280, 6, 120), ("good", 1600, 9, 120), ("fine", 1920, 15, 120), ("best", 1, 28, 120)];
 
 fn level_of(name: &str) -> Option<usize> {
     LEVELS.iter().position(|l| l.0 == name)
 }
 
-/// The best level a connection of so many megabits a second carries with ease.
+/// The best level a connection of so many megabits a second carries with ease. What is left over is needed after every pause,
+/// to catch up before one notices.
 fn level_for(mbps: f32) -> usize {
-    LEVELS.iter().rposition(|l| mbps >= l.2 as f32 * 2.6).unwrap_or(0)
+    LEVELS.iter().rposition(|l| mbps >= l.2 as f32 * 3.2).unwrap_or(0)
 }
 
 /// What scrcpy is told.
@@ -141,6 +147,15 @@ fn arguments(c: &TouchCfg, level: usize, serial: &str, name: &str, rate: u32, pl
         a.push("--video-codec=h265".into());
     }
     a.push(if c.typing == "keys" { "--keyboard=uhid" } else { "--keyboard=sdk" }.into());
+    // scrcpy keeps 50 ms of sound. When the Wi-Fi pauses for longer, the sound runs dry, and then it is played faster or slower
+    // to get back to those 50 ms, which one hears as distortion. With 200 ms neither happens.
+    if c.sound && c.flow != "quick" {
+        a.push("--audio-buffer=200".into());
+    }
+    // For films the picture waits for the sound. Taps are seen later then.
+    if c.flow == "film" {
+        a.push("--video-buffer=150".into());
+    }
     for (on, what) in [(!c.sound, "--no-audio"), (c.dark, "--turn-screen-off"), (c.awake, "--keep-active"), (c.top, "--always-on-top"), (c.full && !c.inside, "--fullscreen")] {
         if on {
             a.push(what.into());
@@ -163,7 +178,11 @@ struct Phone {
     guid: String,
     name: String,
     ip: Option<Ipv4Addr>,
+    /// changes only when wireless debugging is switched off and on
+    port: u16,
     android: String,
+    /// the quality that worked here last, for "auto"
+    level: Option<usize>,
 }
 
 impl Phone {
@@ -344,6 +363,8 @@ struct Run {
     shown: bool,
     level: usize,
     slow: u32,
+    /// since when there was no hitch
+    smooth: Instant,
     asked: Instant,
 }
 
@@ -391,6 +412,8 @@ struct Worker {
     back: Option<Instant>,
     /// it is being looked for after it was there
     again: bool,
+    /// when to say once more that the phone's own screen stays dark
+    darken: Option<Instant>,
     used: Instant,
     /// our window and the place in it
     slot: (isize, Option<[i32; 4]>, [i32; 2]),
@@ -402,7 +425,7 @@ impl Worker {
     fn new(sh: Arc<Shared>, state: Arc<Mutex<State>>, help: Arc<AtomicBool>, to: Sender<Cmd>, wake: impl Fn() + Send + 'static) -> Worker {
         let cfg = sh.cfg.lock().unwrap().touch.clone();
         let phone = Phone::load();
-        let w = Worker { sh, state, help, to, wake: Box::new(wake), adb: Adb::default(), phone, cfg, want: false, run: None, ids: 0, lost: None, checked: None, fails: 0, card: None, secret: None, view: false, recording: None, level: None, said: Default::default(), last_place: None, back: None, again: false, used: Instant::now(), slot: (0, None, [0; 2]), plain: false };
+        let w = Worker { sh, state, help, to, wake: Box::new(wake), adb: Adb::default(), phone, cfg, want: false, run: None, ids: 0, lost: None, checked: None, fails: 0, card: None, secret: None, view: false, recording: None, level: None, said: Default::default(), last_place: None, back: None, again: false, darken: None, used: Instant::now(), slot: (0, None, [0; 2]), plain: false };
         w.tell(|s| {
             s.engine = adb::ready();
             s.step = "closed".into();
@@ -625,7 +648,7 @@ impl Worker {
     /// Where the phone is right now.
     fn find(&self, wait: Duration) -> Option<SocketAddrV4> {
         let p = self.phone.as_ref()?;
-        mdns::ask(&[CONNECT], wait, |f| f.iter().any(|f| f.name == p.guid)).into_iter().find(|f| f.name == p.guid).map(|f| f.at)
+        mdns::ask(&[CONNECT], p.ip, wait, |f| f.iter().any(|f| f.name == p.guid)).into_iter().find(|f| f.name == p.guid).map(|f| f.at)
     }
 
     /// The phone does not answer: why? Looked into now and then only.
@@ -661,6 +684,17 @@ impl Worker {
 
     /// Looks for the phone once and goes on from there.
     fn seek(&mut self) {
+        // Mostly it is where it was. That door is quicker than any search.
+        let old = self.phone.as_ref().and_then(|p| Some(SocketAddrV4::new(p.ip?, p.port))).filter(|a| a.port() > 0);
+        if let Some(at) = old.filter(|a| mdns::open(*a, Duration::from_millis(600))) {
+            if let Ok(serial) = self.connect(at) {
+                return self.launch(serial);
+            }
+            // Somebody else lives there now. So look for it properly.
+            if let Some(p) = self.phone.as_mut() {
+                p.port = 0;
+            }
+        }
         if let Some(at) = self.find(Duration::from_millis(1100)) {
             self.checked = None;
             match self.connect(at) {
@@ -735,7 +769,7 @@ impl Worker {
         let (ok, out) = adb::run(&["-s", serial, "shell", ask], Duration::from_secs(5));
         let get = |k: &str| out.lines().find_map(|l| l.trim().strip_prefix(k)?.strip_prefix('=')).unwrap_or("").to_string();
         let mut p = self.phone.clone().unwrap_or_default();
-        p.ip = Some(*at.ip());
+        (p.ip, p.port) = (Some(*at.ip()), at.port());
         if ok {
             p.name = [get("ro.product.marketname"), get("ro.product.model")].into_iter().find(|n| !n.is_empty()).unwrap_or(p.name);
             p.android = get("ro.build.version.release");
@@ -747,21 +781,38 @@ impl Worker {
         self.tell_phone();
     }
 
-    /// Which quality to start with. A quick look at how fast the way is takes a fifth of a second.
+    /// Which quality to start with: the one that worked last time. Only a new phone is measured, twice, because one that
+    /// was just woken up is slow at first.
     fn choose_level(&mut self, serial: &str) -> usize {
         if let Some(l) = level_of(&self.cfg.quality) {
             return l;
         }
-        if let Some(l) = self.level {
+        if let Some(l) = self.level.or(self.phone.as_ref().and_then(|p| p.level)).filter(|l| *l < LEVELS.len()) {
+            self.level = Some(l);
             return l;
         }
+        let l = (0..2).map(|_| self.speed(serial)).fold(0.0, f32::max);
+        let l = level_for(l).max(1);
+        self.keep_level(l);
+        l
+    }
+
+    /// For this time and the next.
+    fn keep_level(&mut self, l: usize) {
+        self.level = Some(l);
+        if let Some(p) = self.phone.as_mut().filter(|p| p.level != Some(l)) {
+            p.level = Some(l);
+            p.save();
+        }
+    }
+
+    /// Megabits a second from the phone to here.
+    fn speed(&self, serial: &str) -> f32 {
         let t = Instant::now();
-        let (_, b) = adb::run_raw(&["-s", serial, "exec-out", "head -c 4000000 /dev/zero"], Duration::from_millis(2500));
+        let (_, b) = adb::run_raw(&["-s", serial, "exec-out", "head -c 4000000 /dev/zero"], Duration::from_millis(1500));
         // Starting it takes a moment that has nothing to do with the way.
         let took = (t.elapsed().as_secs_f32() - 0.06).max(0.01);
-        let l = level_for(b.len() as f32 * 8.0 / 1e6 / took);
-        self.level = Some(l);
-        l
+        b.len() as f32 * 8.0 / 1e6 / took
     }
 
     fn launch(&mut self, serial: String) {
@@ -794,7 +845,7 @@ impl Worker {
                 let dock = Dock::follow(pid, wish, move |n| {
                     let _ = to.send(Cmd::Bar(n, id));
                 });
-                self.run = Some(Run { id, pid, serial, line, dock, since: Instant::now(), shown: false, level, slow: 0, asked: Instant::now() });
+                self.run = Some(Run { id, pid, serial, line, dock, since: Instant::now(), shown: false, level, slow: 0, smooth: Instant::now(), asked: Instant::now() });
                 let (_, size, mbps, fps) = LEVELS[level];
                 let (size, fps) = (if c.size > 0 { c.size } else { size }, if c.fps > 0 { c.fps } else { fps.min(dock::monitor_rate()) });
                 let picture = format!("{}, {mbps} Mbit/s, up to {fps} pictures a second", if size > 1 { format!("{size} pixels") } else { "The phone's own pixels".into() });
@@ -813,6 +864,8 @@ impl Worker {
         (r.shown, r.since) = (true, Instant::now());
         self.back = (self.fails == 0 && self.again).then(Instant::now).or(self.back);
         self.again = false;
+        // The window before this one puts the phone's screen on again when it goes, a moment after this one put it out.
+        self.darken = self.cfg.dark.then(|| Instant::now() + Duration::from_millis(1800));
         let to = self.to.clone();
         std::thread::spawn(move || {
             let _ = to.send(Cmd::Band(adb::slow_band()));
@@ -828,6 +881,10 @@ impl Worker {
         if r.asked.elapsed() >= Duration::from_millis(1900) {
             r.asked = Instant::now();
             r.line.ask();
+        }
+        if self.darken.is_some_and(|t| t <= Instant::now()) {
+            self.darken = None;
+            r.dock.dark(true, &self.cfg.hold);
         }
         if r.line.silent() > GONE {
             return self.dropped();
@@ -846,11 +903,19 @@ impl Worker {
             r.slow = if delay.is_some_and(|d| d > SLOW) { r.slow + 1 } else { r.slow.saturating_sub(1) };
         }
         let (tired, level) = (r.slow >= 6, r.level);
+        r.smooth = if r.slow == 0 { r.smooth } else { Instant::now() };
+        // Minutes without a hitch: next time it may be one better. Not the very best, which is for the fastest Wi-Fi only.
+        if self.cfg.quality == "auto" && r.shown && r.smooth.elapsed() > Duration::from_secs(240) && level < 3 {
+            if let Some(p) = self.phone.as_mut().filter(|p| p.level != Some(level + 1)) {
+                p.level = Some(level + 1);
+                p.save();
+            }
+        }
         self.tell(|s| s.delay = delay.map(|d| (d.as_millis() as u32).div_ceil(10) * 10));
         self.keep_place();
         if tired {
             if self.cfg.quality == "auto" && level > 0 {
-                self.level = Some(level - 1);
+                self.keep_level(level - 1);
                 self.tell(|s| s.lowered = true);
                 self.again();
             } else {
@@ -963,6 +1028,10 @@ impl Worker {
         }
         if was.top != self.cfg.top {
             r.dock.on_top(self.cfg.top);
+        }
+        if was.dark != self.cfg.dark {
+            r.dock.dark(self.cfg.dark, &self.cfg.hold);
+            self.darken = None;
         }
         let (bar, top, calm) = (self.cfg.bar, self.cfg.top, ui.more.get("still").and_then(|v| v.as_bool()).unwrap_or(false));
         r.dock.change(|w| (w.bar, w.look, w.zoom, w.top, w.calm) = (bar, Look::of(&ui.bar), ui.zoom, top, calm));
@@ -1103,7 +1172,7 @@ impl Worker {
         }
         let (name, word) = (s.name.clone(), s.word.clone());
         let known: Vec<String> = s.tried.clone();
-        let all = mdns::ask(&[PAIRING, CONNECT], Duration::from_millis(1000), |f| f.iter().any(|f| f.service == PAIRING));
+        let all = mdns::ask(&[PAIRING, CONNECT], None, Duration::from_millis(1000), |f| f.iter().any(|f| f.service == PAIRING));
         // Our own code was scanned: the phone waits for us under the name in it.
         if let Some(f) = all.iter().find(|f| f.service == PAIRING && f.name == name) {
             return self.pair(f.at, &word);
@@ -1146,7 +1215,7 @@ impl Worker {
             return self.tell(|s| s.pair.error = "The code has six digits.".into());
         }
         self.tell(|s| (s.pair.busy, s.pair.error) = (true, String::new()));
-        let at = at.or_else(|| mdns::ask(&[PAIRING], Duration::from_secs(4), |f| !f.is_empty()).first().map(|f| f.at)).or(self.secret.as_ref().and_then(|s| s.at));
+        let at = at.or_else(|| mdns::ask(&[PAIRING], None, Duration::from_secs(4), |f| !f.is_empty()).first().map(|f| f.at)).or(self.secret.as_ref().and_then(|s| s.at));
         match at {
             Some(at) => self.pair(at, &code),
             None => self.tell(|s| (s.pair.busy, s.pair.error) = (false, "The phone's code is not on the network. Is the window with the six digits still open on the phone? Then type the address below it too.".into())),
@@ -1274,7 +1343,7 @@ mod tests {
     #[test]
     fn scrcpy_is_told_the_settings() {
         let a = args(|_| {}, 3, None);
-        for x in ["--serial=192.168.1.20:41235", "--window-title=POCO X8 Pro", "--video-bit-rate=15M", "--max-fps=120", "--max-size=1920", "--video-codec=h265", "--keep-active", "--keyboard=sdk", "--shortcut-mod=rctrl"] {
+        for x in ["--serial=192.168.1.20:41235", "--window-title=POCO X8 Pro", "--video-bit-rate=15M", "--max-fps=120", "--max-size=1920", "--video-codec=h265", "--keep-active", "--keyboard=sdk", "--shortcut-mod=rctrl", "--audio-buffer=200"] {
             assert!(a.contains(x), "{x} in {a}");
         }
         for x in ["--no-audio", "--turn-screen-off", "--always-on-top", "--fullscreen", "--window-x"] {
@@ -1289,19 +1358,21 @@ mod tests {
         // The phone's own size and pace at the best level, but no more than the monitor shows.
         let a = arguments(&TouchCfg::default(), 4, "a:1", "b", 100, None, true).join(" ");
         assert!(a.contains("--max-fps=100") && !a.contains("--max-size") && !a.contains("h265"));
+        assert!(!args(|c| c.flow = "quick".into(), 2, None).contains("-buffer") && args(|c| c.flow = "film".into(), 2, None).contains("--video-buffer=150"));
+        assert!(!args(|c| c.sound = false, 2, None).contains("-buffer"));
         // Inside our window there is no full screen to start in.
         assert!(!args(|c| (c.full, c.inside) = (true, true), 2, None).contains("--fullscreen"));
     }
 
     #[test]
     fn the_quality_fits_the_connection() {
-        assert_eq!([2.0, 9.0, 14.0, 26.0, 41.0, 80.0, 600.0].map(level_for), [0, 0, 1, 2, 3, 4, 4]);
+        assert_eq!([2.0, 9.0, 14.0, 26.0, 41.0, 80.0, 600.0].map(level_for), [0, 0, 0, 1, 2, 3, 4]);
         assert!(LEVELS.windows(2).all(|l| l[0].2 < l[1].2));
     }
 
     #[test]
     fn nonsense_is_put_right() {
-        let mut c: TouchCfg = serde_json::from_str(r#"{"quality":"huge","size":77,"fps":9999,"typing":"x","hold":"q","side":"up","key":"T","h":-4,"x":99999999}"#).unwrap();
+        let mut c: TouchCfg = serde_json::from_str(r#"{"quality":"huge","size":77,"fps":9999,"typing":"x","hold":"q","side":"up","flow":"away","key":"T","h":-4,"x":99999999}"#).unwrap();
         c.tidy();
         assert_eq!(c, TouchCfg::default());
         c.key.clear();
@@ -1312,8 +1383,30 @@ mod tests {
     #[test]
     fn small_changes_leave_the_window_alone() {
         let c = TouchCfg::default();
-        assert!(!TouchCfg { top: true, bar: false, x: 5, h: 900, full: true, keep: false, ..c.clone() }.needs_restart(&c));
-        assert!(TouchCfg { dark: true, ..c.clone() }.needs_restart(&c) && TouchCfg { fps: 30, ..c.clone() }.needs_restart(&c));
+        assert!(!TouchCfg { top: true, bar: false, dark: true, x: 5, h: 900, full: true, keep: false, ..c.clone() }.needs_restart(&c));
+        assert!(TouchCfg { sound: false, ..c.clone() }.needs_restart(&c) && TouchCfg { fps: 30, ..c.clone() }.needs_restart(&c));
+    }
+
+    /// `IVY_PHONE=path of phone.json cargo test --lib -- --ignored --nocapture three_ways`: how long each way to the real phone takes right now.
+    #[test]
+    #[ignore]
+    fn three_ways() {
+        let Some(p) = std::env::var_os("IVY_PHONE").and_then(|f| serde_json::from_slice::<Phone>(&std::fs::read(f).ok()?).ok()) else { return };
+        let mine = |f: &[Found]| f.iter().any(|f| f.name == p.guid);
+        for _ in 0..3 {
+            // Everybody first: the other two would wake it.
+            let t = Instant::now();
+            let all = mine(&mdns::ask(&[CONNECT], None, Duration::from_secs(4), mine));
+            println!("asked everybody: {all} after {} ms", t.elapsed().as_millis());
+            let t = Instant::now();
+            let near = mdns::ask(&[CONNECT], p.ip, Duration::from_secs(4), mine);
+            println!("asked itself: {} after {} ms", mine(&near), t.elapsed().as_millis());
+            if let Some(f) = near.iter().find(|f| f.name == p.guid) {
+                let t = Instant::now();
+                let open = mdns::open(f.at, Duration::from_secs(2));
+                println!("its door: {open} after {} ms", t.elapsed().as_millis());
+            }
+        }
     }
 
     #[test]

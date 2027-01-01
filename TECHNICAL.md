@@ -270,6 +270,14 @@ explains. The connection is Android's wireless debugging only; `--one-device` wi
 - Phone Wi-Fi off for 15 seconds, measured on the same phone: the loss is noticed after 5 to 6 seconds, and the picture is back 4 seconds after the Wi-Fi is. Android 17 leaves wireless debugging
   on meanwhile (`adb_wifi_enabled` stays 1); older versions may switch it off, then the page says so.
 - The camera app and the Wi-Fi scanner take the code for pairing for a Wi-Fi network and try to join it, which cuts the Wi-Fi off for a while. Only the scanner inside "Pair device with QR code" is right.
+- Sound: with scrcpy's own 50 ms in reserve it ran dry again and again in 2.4 GHz Wi-Fi, and its speed was changed by up to several percent to get back to 50 ms (heard as distortion). With 120 ms
+  it was dry in 5 of 9 seconds, with 200 ms only 33 ms were missing in 29 seconds, at 1920 pixels and 15 Mbit/s with the whole picture moving. To look at it: `-Vverbose`, lines `[Audio] Buffering`.
+- "Its own screen stays dark" is switched while the picture runs, with scrcpy's own shortcuts sent to its window (`Dock::dark`): hold + O for dark, hold + Shift + O for on. So scrcpy knows and puts the screen on
+  again in the end. SDL drops a Shift that Windows does not know to be down, so it is set in the shared key state for 60 ms. **Do not use `cmd display power-off`:** it switches off one level deeper, scrcpy does
+  not undo it, and the phone stays black until `cmd display power-reset 0`. When a window is opened anew, the old one puts the screen on a moment after the new one put it out, so dark is said once more after 1.8 seconds.
+- Keeping the phone's Wi-Fi from napping (`cmd wifi force-hi-perf-mode`) is refused without root.
+- The page draws the settings anew only when something in them changed, and nothing while a mouse button is down: otherwise clicks land on a switch that is just being replaced.
+- To measure: run scrcpy by hand with `-Vverbose --print-fps` while the notification shade goes up and down. Single runs differ a lot; compare several in turn, and read what the phone answers to every command.
 - Recording is a second scrcpy without a window, ended with Ctrl+C on its hidden console, or the film would have no end and not play.
 - The settings are saved with `Shared::aside`: no light is told, and presets do not carry them.
 - `cargo test --lib -- --ignored --nocapture network` asks the network, `engine_works` fetches scrcpy and starts our adb, `bar_shows` shows the bar on a stand-in.
