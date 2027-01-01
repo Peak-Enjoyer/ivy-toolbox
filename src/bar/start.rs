@@ -164,6 +164,7 @@ pub enum Job {
 }
 
 pub struct Clerk {
+    tell: Arc<dyn Fn(Value) + Send + Sync>,
     ask: mpsc::Sender<Job>,
     seek: mpsc::Sender<String>,
     done: Arc<Mutex<Vec<Value>>>,
@@ -188,7 +189,7 @@ impl Clerk {
                 let _ = unsafe { PostMessageW(Some(HWND(desk as *mut _)), message, WPARAM(0), LPARAM(0)) };
             }
         };
-        let (a, s, t) = (all.clone(), shown.clone(), tell.clone());
+        let (a, t) = (all.clone(), tell.clone());
         std::thread::Builder::new()
             .name("start menu".into())
             .spawn(move || {
@@ -207,30 +208,12 @@ impl Clerk {
                             let from: Vec<(String, String)> = { let all = a.lock().unwrap(); keys.iter().take(24).map(|k| (k.clone(), find::named(&all, k).map(|e| if e.pic.is_empty() { e.open.clone() } else { e.pic.clone() }).unwrap_or_default())).collect() };
                             json!({ "pics": from.into_iter().map(|(k, at)| { let p = known.icon_at(&k, &at, &pins, 96); (k, p.into()) }).collect::<serde_json::Map<_, _>>() })
                         }
-                        // Not behind the pictures of a long list: somebody waits for this menu.
-                        Job::Offers(key, pins) => {
-                            let (e, t, s) = (entry(&a.lock().unwrap(), &key, &pins), t.clone(), s.clone());
-                            away(move || {
-                                let o = e.map(|e| find::offers(&e)).unwrap_or(find::Offers { key, ..Default::default() });
-                                s.lock().unwrap().extend(o.recent.iter().map(|r| r.0.clone()));
-                                t(json!({ "offers": o }));
-                            });
-                            continue;
-                        }
-                        // That can take long, and the menu goes on meanwhile.
-                        Job::Remove(key) => {
-                            let (e, t) = (entry(&a.lock().unwrap(), &key, &[]), t.clone());
-                            away(move || {
-                                let r = e.map(|e| find::remove(&e)).unwrap_or(Err("This app is not there any more.".into()));
-                                t(json!({ "removed": { "key": key, "gone": r == Ok(true), "said": r.err().unwrap_or_default() } }));
-                            });
-                            continue;
-                        }
-                        Job::Files(_) => continue,
+                        _ => continue,
                     });
                 }
             })
             .unwrap();
+        let after = Arc::new(tell.clone());
         let s = shown.clone();
         std::thread::Builder::new()
             .name("files".into())
@@ -264,11 +247,28 @@ impl Clerk {
                 }
             })
             .unwrap();
-        Clerk { ask, seek, done, all, shown }
+        Clerk { tell: after, ask, seek, done, all, shown }
     }
     pub fn ask(&self, j: Job) {
         match j {
             Job::Files(q) => drop(self.seek.send(q)),
+            // Not behind the pictures of a long list: somebody waits for this menu.
+            Job::Offers(key, pins) => {
+                let (e, t, s) = (self.entry(&key, &pins), self.tell.clone(), self.shown.clone());
+                away(move || {
+                    let o = e.map(|e| find::offers(&e)).unwrap_or(find::Offers { key, ..Default::default() });
+                    s.lock().unwrap().extend(o.recent.iter().map(|r| r.0.clone()));
+                    t(json!({ "offers": o }));
+                });
+            }
+            // That can take long, and the menu goes on meanwhile.
+            Job::Remove(key) => {
+                let (e, t) = (self.entry(&key, &[]), self.tell.clone());
+                away(move || {
+                    let r = e.map(|e| find::remove(&e)).unwrap_or(Err("This app is not there any more.".into()));
+                    t(json!({ "removed": { "key": key, "gone": r == Ok(true), "said": r.err().unwrap_or_default() } }));
+                });
+            }
             j => drop(self.ask.send(j)),
         }
     }
