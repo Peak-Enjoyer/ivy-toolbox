@@ -11,6 +11,7 @@ One program with these parts:
 - **IVY Halo** replaces the phone app HappyLighting for the LED strip on the walls (Bluetooth, `QHM-9A1C`).
 - **IVY Gear** (IVY Mouse) replaces "Inphic IN9 GM.exe" for the Inphic IN9 mouse (USB `248A:5B2F`).
 - **IVY Touch** shows the Android phone in a window and lets mouse and keyboard work on it, over wireless debugging.
+- **IVY AI** holds the window of the Claude app.
 
 - `app/IVY Toolbox.exe` is the program. Its settings are in `app/data/config.json`,
   files added to IVY Frost in `app/data/frost/`.
@@ -47,7 +48,7 @@ draws every mode over time, `cargo run --bin probe -- info|screen|sound` checks 
 ## The window
 
 One page, built into the program: `ui/index.html` (the frame), `ui/style.css`, `ui/themes.js` (colors and drawings),
-`ui/app.js` (what it does), `ui/keyboard.js` and `ui/touch.js` (the pages of those two).
+`ui/app.js` (what it does), `ui/keyboard.js`, `ui/touch.js` and `ui/ai.js` with `ui/ai.css` (the pages of those three).
 
 - The page sends `{cmd, ...}` to `App::page` in `src/main.rs` and gets answers through `window.ivy`.
 - `window.UI` (theme, day, zoom, sizes) is there before the page runs, so the window opens in the right colors.
@@ -61,6 +62,17 @@ One page, built into the program: `ui/index.html` (the frame), `ui/style.css`, `
   front. The drawings are our own; from the ponies come names and colors only.
 - `ui/art.js` paints the landscapes: `SCENES` names the things from back to front, `THINGS` paints them in the colors of the theme. All of it is our own
   (landscapes and rooms, no characters). `sceneOn` paints only when theme, day or size changed.
+- Liquid glass (`ui/glass.js`, `ui/glass.css`, settings `ui.more.glass`: `on`, `clear`, `thick`, `frost`, `flow`) goes over every theme:
+  `applyGlass` switches the class `glass` of the body and puts see-through colors in place of those of the theme (`glassColors`).
+  - Water: WebGL2. A wave equation on a grid of 288 cells (`WAVES`), then the landscape bent by it with lights and glints (`LOOK`).
+    Without WebGL2 the plain background stays. Sixty pictures a second while the pointer moves, thirty otherwise, none in the background.
+  - Panes: `backdrop-filter` with an SVG displacement map, made for each size by `bendPicture` from Snell's law and shared (`bends`). Chromium only.
+    An ancestor with opacity, a filter or a mask cuts the glass off from the background: pages must come in with `transform` only.
+    New kinds of panels belong into `PANES` and into the long list in `glass.css`.
+  - Readable at any setting: `glassColors` looks at 2400 places of the landscape and darkens (night) or brightens (day) what is seen
+    through the glass until text has 6 : 1 and side notes 4.6 : 1; only then does the glass get more color.
+  - `pace` makes it simpler in three steps when pictures come too late.
+  - `cargo run --release --bin look -- page.html 10 script.js` opens a page in WebView2 on its own, to look at and to measure.
 - The picture of a theme (`picOf` in `ui/app.js`): `ui.more.pics[theme]` is an id of the IVY Frost library, `own`, or empty for none; without it the user's own
   file, then `pic` of the theme. Own files are in `data/pictures` (`src/pictures.rs`, `ivy://theme/<id>`) and are **never uploaded**. Commands: `theme_pick`, `theme_unpick`.
   Size and place in the round frame are `ui.more.fits[theme]` = [size, right, down] in hundredths of the frame (`fitPic`, `setFit`, `fitter`); a new picture starts without.
@@ -341,6 +353,30 @@ explains. The connection is Android's wireless debugging only; `--one-device` wi
 - The settings are saved with `Shared::aside`: no light is told, and presets do not carry them.
 - `cargo test --lib -- --ignored --nocapture network` asks the network, `engine_works` fetches scrcpy and starts our adb, `bar_shows` shows the bar on a stand-in.
   `IVY_SAMPLE=target/preview/sample.json cargo test --lib -- --ignored sample` also writes the whole page as `.html`, to open in a browser.
+
+## IVY AI (the Claude app in the window)
+
+`src/claude.rs` moves the window of the real Claude app onto the place the page keeps free (`#aiplace`, command `claude`/`slot`, in real pixels).
+Nothing in that window is read and nothing is sent to it. A Claude sign-in or chat of our own is out: Anthropic's terms do not let other
+programs offer one (code.claude.com/docs/en/legal-and-compliance).
+
+- Found by class `Chrome_WidgetWin_1`, edges to pull at, no owner, and the path of its program: `WindowsApps\Claude_…` or `AnthropicClaude`. Claude Code
+  in a terminal is called `claude.exe` too. Opened through `shell:AppsFolder\Claude_pzs8sxrjxfjjc!Claude`.
+- **Claude's window is not owned by ours**, unlike the phone's. Windows destroys owned windows with their owner, so a crash here would take
+  Claude's window along. The test destroys our window and checks that the other one lives on.
+- So the order of the two is kept by hand. `together` sits in front of our window's own procedure (`SetWindowSubclass`): when Windows is about to bring ours to
+  the front (`WM_WINDOWPOSCHANGING`), Claude is put into that very place and ours right behind it, in the same step. `hwndInsertAfter` is a real
+  window there, not `HWND_TOP`; using `HWND_TOP` instead is refused to programs in the background. The other way round the event `EVENT_SYSTEM_FOREGROUND` does it.
+- Its frame stays. Windows with edges to pull at have about 7 invisible pixels left, right and below; `around` adds them, so that the visible part fits exactly.
+- Another page, or our window minimized: hidden with `SW_HIDE`. Shown by its user meanwhile (icon beside the clock): `News::Called`, and the page opens.
+  Hidden by Claude itself means closed. Maximized, or carried away by its title bar: it floats again (`News::Left`).
+- Moved by hand, our window takes Claude's painted picture along (`DwmRegisterThumbnail`, as with the phone). Resized, Claude follows by itself: beside the monitors Chromium may
+  stop drawing after a moment, and needs about 250 ms to go on, measured with Edge.
+- Claude cannot get smaller than 616 x 408 with its edges (asked with `WM_GETMINMAXINFO`). For less room the page says so.
+- An idle worker has no timer and no hooks. It looks for Claude twice a second only while the page is open and there is no window.
+- `config.json` has two switches about it (`ai`), nothing else. Presets do not carry them.
+- `IVY_EDGE=<empty folder> cargo test --lib -- --ignored --nocapture lies_in_ours` plays everything with a window of Edge, which is built like Claude's.
+  `the_real_one` does it with the real Claude for about three seconds. Tell the user before: it moves their window.
 
 ## IVY Frost
 

@@ -4,7 +4,7 @@
 use ivy::config::{self, Config};
 use ivy::engine::{self, Shared};
 use ivy::modes::{self, MODES};
-use ivy::{adb, bright, dock, gear, glow, gpu, halo, heat, keyboard, presets, ram, remap, scroll, side, taskbar, touch};
+use ivy::{adb, bright, claude, dock, gear, glow, gpu, halo, heat, keyboard, presets, ram, remap, scroll, side, taskbar, touch};
 use ivy::strip::Strip;
 use ivy::sys::{self, News};
 use ivy::{audio, capture, frost, icon, media, mine, overlay, page, pictures};
@@ -42,6 +42,8 @@ enum Ev {
     GearFile(Option<gear::Export>),
     /// something about the phone changed
     Touch,
+    /// something about the Claude app changed
+    Claude(claude::News),
 }
 
 struct App {
@@ -58,6 +60,7 @@ struct App {
     keys_at: Instant,
     touch: touch::Touch,
     touch_said: Value,
+    claude: claude::State,
     /// this window stays in front, because the phone in it is pinned
     front: bool,
     cap_error: Arc<Mutex<Option<String>>>,
@@ -156,6 +159,12 @@ fn main() {
             let _ = p.lock().unwrap().send_event(Ev::Touch);
         })
     };
+    {
+        let p = Mutex::new(proxy.clone());
+        claude::start(&sh.cfg.lock().unwrap().ai, move |n| {
+            let _ = p.lock().unwrap().send_event(Ev::Claude(n));
+        });
+    }
     let (board, board_news): (Arc<Mutex<keyboard::State>>, Arc<AtomicBool>) = Default::default();
     {
         let g = gear.clone();
@@ -221,7 +230,7 @@ fn main() {
         _ => {}
     }));
 
-    let mut app = App { sh, strip, pc, halo: room, gear, gear_said: Value::Null, board, board_news, board_said: Value::Null, keys_said: String::new(), keys_at: Instant::now(), touch, touch_said: Value::Null, front: false, cap_error, mic_state, mic_said: Value::Null, mic_at: Instant::now(), grids, side_at: Instant::now(), pc_at: Instant::now(), dots_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), room_said: Value::Null, cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ticks: vec![], ready: false, said: String::new(), started: Instant::now() };
+    let mut app = App { sh, strip, pc, halo: room, gear, gear_said: Value::Null, board, board_news, board_said: Value::Null, keys_said: String::new(), keys_at: Instant::now(), touch, touch_said: Value::Null, claude: Default::default(), front: false, cap_error, mic_state, mic_said: Value::Null, mic_at: Instant::now(), grids, side_at: Instant::now(), pc_at: Instant::now(), dots_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), room_said: Value::Null, cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ticks: vec![], ready: false, said: String::new(), started: Instant::now() };
     ev.run(move |e, target, flow| {
         match e {
             Event::NewEvents(StartCause::Init) => {
@@ -261,6 +270,18 @@ fn main() {
                     app.js("go", &json!("touch"));
                 }
             }
+            Event::UserEvent(Ev::Claude(n)) => match n {
+                claude::News::State(s) => {
+                    app.claude = s;
+                    app.js("claude", &app.claude_state());
+                }
+                claude::News::Left => app.claude_in(false),
+                claude::News::Called => {
+                    app.view = "ai".into();
+                    app.open(target);
+                    app.js("go", &json!("ai"));
+                }
+            },
             Event::UserEvent(Ev::Files(f)) => app.bring(f),
             Event::UserEvent(Ev::Library(good, bad)) => app.brought(good, bad),
             Event::UserEvent(Ev::ThemePic(id, wrong)) => app.js("pics", &json!([pictures::list(), id, wrong])),
@@ -666,6 +687,7 @@ impl App {
             let _ = v.zoom(ui.zoom as f64);
         }
         sys::frame_color(win.hwnd() as isize, &ui.bar, ui.day);
+        claude::mind(win.hwnd() as isize);
         self.win = Some(win);
         self.front = false;
         self.pinned();
@@ -696,6 +718,8 @@ impl App {
 
     /// Closing the window frees the browser part; the lights go on from the tray.
     fn close(&mut self) {
+        // Claude goes back to where it was before it came here.
+        claude::let_go();
         // Before the window goes: Windows would take the phone's along without a word.
         dock::let_go();
         self.touch.send(touch::Cmd::HomeGone);
@@ -764,7 +788,7 @@ impl App {
         let mine = mine::summary(&c);
         // The window needs the names and little pictures, not all that each place keeps.
         let c = Config { mine: Default::default(), ..c };
-        let v = json!({ "presets_sync": presets::PRESETS, "halo": halo::about(), "room": self.room_state(), "gear": gear::about(), "macros": self.gear.macros.lock().unwrap().list(), "mouse": *self.gear.state.lock().unwrap(), "keyboard": keyboard::about(), "board": self.board_state(), "screens": bright::monitors(), "taskbar": taskbar::about(), "touch": self.touch_state(), "touch_about": touch::about(), "mine": mine, "cfg": c, "modes": modes::about(), "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
+        let v = json!({ "presets_sync": presets::PRESETS, "halo": halo::about(), "room": self.room_state(), "gear": gear::about(), "macros": self.gear.macros.lock().unwrap().list(), "mouse": *self.gear.state.lock().unwrap(), "keyboard": keyboard::about(), "board": self.board_state(), "screens": bright::monitors(), "taskbar": taskbar::about(), "touch": self.touch_state(), "claude": self.claude, "touch_about": touch::about(), "mine": mine, "cfg": c, "modes": modes::about(), "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
             "theirs": sys::run_entry(sys::THEIRS).is_some(), "strip": self.strip_state(), "view": self.view, "library": frost::library(), "frames": frost::frames(),
             "presets": overlay::PRESETS.iter().map(|p| json!({ "id": p.0, "name": p.1, "items": overlay::preset(p.0) })).collect::<Vec<_>>(),
             "fonts": overlay::FONTS.iter().map(|f| json!([f.0, f.1])).collect::<Vec<_>>(), "cool": self.cool_state(),
@@ -778,6 +802,17 @@ impl App {
         let mut v = json!(*self.touch.state.lock().unwrap());
         v["key_ok"] = json!(sys::TOUCH_KEY_OK.load(Relaxed));
         v
+    }
+
+    fn claude_state(&self) -> Value {
+        json!({ "state": self.claude, "cfg": self.sh.cfg.lock().unwrap().ai })
+    }
+
+    /// Claude belongs into this window, or floats.
+    fn claude_in(&self, v: bool) {
+        self.sh.aside(|c| c.ai.inside = v);
+        claude::inside(v);
+        self.js("claude", &self.claude_state());
     }
 
     /// Keeps this window in front of others while a pinned phone sits in it.
@@ -1266,6 +1301,24 @@ impl App {
                     }
                 }
             }
+            // IVY AI: only where Claude's window is. What is in it stays between Claude and its user.
+            "claude" => match text("do").as_str() {
+                "slot" => {
+                    let n: Vec<i32> = m["v"].as_array().map(|a| a.iter().filter_map(|x| x.as_i64().map(|x| x as i32)).collect()).unwrap_or_default();
+                    claude::slot(self.win.as_ref().map_or(0, |w| w.hwnd() as isize), <[i32; 4]>::try_from(n).ok().filter(|s| s[2] > 40 && s[3] > 40));
+                }
+                "in" => {
+                    self.claude_in(true);
+                    claude::open();
+                }
+                "out" => self.claude_in(false),
+                "open" => claude::open(),
+                "start" => sh.aside(|c| c.ai.start = m["v"].as_bool().unwrap_or(true)),
+                "get" => {
+                    let _ = std::process::Command::new("explorer.exe").arg("https://claude.com/download").spawn();
+                }
+                _ => {}
+            },
             // IVY Touch. Nothing here is written into presets, and no light has to know.
             "touch" => match text("do").as_str() {
                 "set" => {
@@ -1454,6 +1507,7 @@ impl App {
                 self.keys_said.clear();
                 self.touch_said = Value::Null;
                 self.touch.send(touch::Cmd::View(self.view == "touch"));
+                claude::look(self.view == "ai", { let c = sh.cfg.lock().unwrap(); c.ai.inside && c.ai.start });
                 remap::capture(false);
                 sh.board_view.store({ let k = &sh.cfg.lock().unwrap().keyboard; k.active && (self.view == "keyboard" || self.view == "home" && k.on) }, Relaxed);
                 if self.view != "halo" {

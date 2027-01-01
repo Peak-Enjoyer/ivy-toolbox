@@ -125,6 +125,8 @@ pub struct Config {
     pub taskbar: crate::taskbar::TaskbarCfg,
     /// IVY Touch: the phone in a window. Which phone it is stands elsewhere, see touch.rs
     pub touch: crate::touch::TouchCfg,
+    /// IVY AI: the Claude app in this window. Nothing about chats or account is ever kept
+    pub ai: crate::claude::AiCfg,
     /// personal sync presets
     pub mine: crate::mine::MineCfg,
     pub ui: UiCfg,
@@ -170,6 +172,7 @@ impl Default for Config {
             sound: Default::default(),
             taskbar: Default::default(),
             touch: Default::default(),
+            ai: Default::default(),
             mine: Default::default(),
             ui: Default::default(),
             main_key: "Alt+X".into(),

@@ -4,6 +4,7 @@ pub mod ble;
 pub mod board;
 pub mod bright;
 pub mod capture;
+pub mod claude;
 pub mod color;
 pub mod cooler;
 pub mod disco;
