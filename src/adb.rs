@@ -274,6 +274,19 @@ fn light(rests: &[&str]) -> String {
     format!("( flock 9; {} ) 9>/data/local/tmp/ivy_touch.lock", steps.join("; "))
 }
 
+/// Runs on the phone while its own screen is dark, `$0` being the shell of our line to it. When that shell is gone, scrcpy has
+/// put the display on again and only the light is missing. When it is still there but the PC has given no sign of life for ten
+/// seconds, the PC is gone without a word (switched off, asleep, out of the Wi-Fi), and Android would notice much later. Then
+/// scrcpy's part on the phone is ended, which puts the display on.
+/// The brackets keep the search from finding this very line.
+fn guard() -> String {
+    format!(
+        "f=/data/local/tmp/ivy_touch.$0; while [ -d /proc/$0 ]; do sleep 2; \
+        if [ $(($(date +%s)-$(stat -c %Y $f 2>/dev/null || date +%s))) -gt 10 ]; then pkill -f genymobile.[s]crcpy.Server; break; fi; done; rm -f $f; {}",
+        light(&["1.5", "3"])
+    )
+}
+
 /// A line to the phone that stays open: what is said into it happens at once, and how long an
 /// answer takes tells how the connection is doing.
 pub struct Line {
@@ -324,11 +337,10 @@ impl Line {
         self.say(&format!("{} >/dev/null 2>&1 &", light(&["0.5"])));
     }
 
-    /// The phone's own screen is about to go dark. When this line ends, in good order or because the connection is lost, scrcpy
-    /// switches the screen on again, and nobody on the PC can help with the light. So the phone watches for that itself.
+    /// The phone's own screen is about to go dark. However this ends, the phone has to come back from it by itself.
     pub fn guard(&mut self) {
         if !std::mem::replace(&mut self.guarded, true) {
-            self.say(&format!("setsid nohup sh -c 'while [ -d /proc/$0 ]; do sleep 1; done; {}' $$ >/dev/null 2>&1 </dev/null &", light(&["1.5", "3"])));
+            self.say(&format!(": > /data/local/tmp/ivy_touch.$$; setsid nohup sh -c '{}' $$ >/dev/null 2>&1 </dev/null &", guard()));
         }
     }
 
@@ -338,7 +350,9 @@ impl Line {
         self.at = Instant::now();
         self.sent.lock().unwrap().push((self.asked, Instant::now()));
         let n = self.asked;
-        self.say(&format!("echo ivy~{n}"));
+        // The phone's watcher sees from this file that the PC is still there.
+        let alive = if self.guarded { "; : > /data/local/tmp/ivy_touch.$$" } else { "" };
+        self.say(&format!("echo ivy~{n}{alive}"));
     }
 
     /// How long the last answer took. While one is overdue, how long we have been waiting.
@@ -394,6 +408,8 @@ mod tests {
         // Two of them belong to the cases, in each of the two steps.
         assert_eq!(l.matches('(').count() + 4, l.matches(')').count());
         assert!(!l.contains("dumpsys"), "that holds up the picture");
+        let g = guard();
+        assert!(!g.contains('\n') && !g.contains('\'') && !g.contains("scrcpy.Server") && g.contains("[s]crcpy.Server"));
     }
 
     #[test]

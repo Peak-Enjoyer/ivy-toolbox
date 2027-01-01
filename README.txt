@@ -428,6 +428,13 @@ HOW TO USE IT
   down by itself when the Wi-Fi struggles. It cannot change a running picture,
   so the window closes and opens again for a moment.
 
+  "Its own screen stays dark" ends by itself when the phone's window or IVY
+  Toolbox is closed, when the PC shuts down, and when the connection breaks:
+  the phone's screen comes back on after about 3 seconds, or about 12 when the
+  PC is gone without a word, for example after a power cut. The choice is
+  remembered, so the screen goes dark again the next time you open the phone.
+  Switching it holds the picture for about a quarter of a second.
+
   If the sound stutters or its pitch wavers: "Against stutter" on the page of
   IVY Touch. "Steady sound" (on at first) keeps 0.2 seconds in reserve. "For
   films" lets the picture wait as well, so lips and voices match. "As quick as
