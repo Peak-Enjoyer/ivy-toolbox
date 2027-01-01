@@ -17,7 +17,7 @@ use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::window::{Icon, Theme, Window, WindowBuilder};
 #[cfg(windows)]
-use tao::platform::windows::WindowExtWindows;
+use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use wry::{MemoryUsageLevel, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
@@ -361,6 +361,12 @@ const SCREEN_CARD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320
 <rect width="320" height="320" fill="#231a5c"/><rect width="320" height="320" fill="url(#a)"/><rect width="320" height="320" fill="url(#b)"/><rect width="320" height="320" fill="url(#c)"/>
 <g fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><rect x="76" y="98" width="168" height="104" rx="10"/><path d="M160 204v24M126 230h68"/></g></svg>"##;
 
+/// A logo of one's own for the page, if there is one.
+fn logo() -> String {
+    let p = |n: u32| std::fs::read(config::dir().join(format!("logo/logo-{n}.png"))).ok().map(|b| format!("data:image/png;base64,{}", base64(&b)));
+    format!("window.LOGO={}", json!([p(96).unwrap_or_default(), p(256).unwrap_or_default()]))
+}
+
 /// Pictures and videos of the library for the page: ivy://thumb/<id> and ivy://play/<id>.
 fn serve(r: wry::http::Request<Vec<u8>>) -> wry::http::Response<std::borrow::Cow<'static, [u8]>> {
     let none = || wry::http::Response::builder().status(404).body(std::borrow::Cow::from(vec![])).unwrap();
@@ -474,7 +480,13 @@ fn watch(sh: Arc<Shared>) {
 }
 
 fn picture(size: usize, lit: bool) -> Vec<u8> {
-    icon::rgba(size, lit)
+    icon::own(size as u32).unwrap_or_else(|| icon::rgba(size, lit))
+}
+
+/// As big as Windows shows it, so nothing is blurred: small for title bars and the tray, big for the taskbar.
+fn icon_size(big: bool) -> u32 {
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXICON, SM_CXSMICON};
+    unsafe { GetSystemMetrics(if big { SM_CXICON } else { SM_CXSMICON }) }.clamp(16, 256) as u32
 }
 
 /// The name with the version, as the title bar, the taskbar and the tray icon show it.
@@ -536,7 +548,8 @@ impl App {
             t.set_menu(Some(Box::new(menu)));
             return;
         }
-        let ic = tray_icon::Icon::from_rgba(picture(32, true), 32, 32).unwrap();
+        let n = icon_size(false);
+        let ic = tray_icon::Icon::from_rgba(picture(n as usize, true), n, n).unwrap();
         self.tray = TrayIconBuilder::new().with_menu(Box::new(menu)).with_menu_on_left_click(false).with_tooltip(tray_words(level)).with_icon(ic).build().ok();
     }
 
@@ -589,7 +602,8 @@ impl App {
             .with_maximized(ui.max)
             .with_theme(Some(if ui.day { Theme::Light } else { Theme::Dark }))
             .with_background_color((r, g, b, 255))
-            .with_window_icon(Icon::from_rgba(picture(64, true), 64, 64).ok())
+            .with_window_icon({ let n = icon_size(false); Icon::from_rgba(picture(n as usize, true), n, n).ok() })
+            .with_taskbar_icon({ let n = icon_size(true); Icon::from_rgba(picture(n as usize, true), n, n).ok() })
             .build(target);
         let Ok(win) = win else { return };
         let (p, p2) = (self.proxy.clone(), self.proxy.clone());
@@ -608,6 +622,7 @@ impl App {
             // F5 would empty the page, and Ctrl and plus belongs to our own zoom.
             .with_browser_accelerator_keys(false)
             .with_initialization_script(page::look(&ui, env!("CARGO_PKG_VERSION")))
+            .with_initialization_script(logo())
             .with_html(page::html())
             .with_ipc_handler(move |r| {
                 let _ = p.send_event(Ev::Page(r.into_body()));

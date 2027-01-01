@@ -31,6 +31,17 @@ pub fn rgba(size: usize, lit: bool) -> Vec<u8> {
     v
 }
 
+/// A logo of one's own: `data/logo/logo-<size>.png`. The one that fits, or the next bigger one made smaller.
+pub fn own(size: u32) -> Option<Vec<u8>> {
+    let dir = crate::config::dir().join("logo");
+    let mut there: Vec<u32> = std::fs::read_dir(&dir).ok()?.flatten().filter_map(|f| f.file_name().to_str()?.strip_prefix("logo-")?.strip_suffix(".png")?.parse().ok()).collect();
+    there.sort();
+    let best = there.iter().find(|s| **s >= size).or(there.last())?;
+    let p = image::open(dir.join(format!("logo-{best}.png"))).ok()?.to_rgba8();
+    let p = if p.dimensions() == (size, size) { p } else { image::imageops::resize(&p, size, size, image::imageops::FilterType::Lanczos3) };
+    Some(p.into_raw())
+}
+
 /// The same icon as a Windows .ico file.
 pub fn ico() -> Vec<u8> {
     let sizes = [16usize, 24, 32, 48, 64, 128];

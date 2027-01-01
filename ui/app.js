@@ -1452,7 +1452,7 @@ function drawSettings() {
         flip("More shortcuts for the light strip", c.hotkeys, v => { set("hotkeys", v); drawSettings(); }, "Ctrl + Alt + Shift with one more key:"), el("div", { className: "keys" + (c.hotkeys ? "" : " off3") }, key("L", "Light strip on or off"), key("N", "Next favorite"), key("↑ ↓", "Brighter, darker"))),
       setBox("In this window", el("div", { className: "keys" }, key("Ctrl + K", "Search"), key("Ctrl + and Ctrl −", "Everything bigger or smaller"), key("Ctrl + mouse wheel", "The same with the wheel"), key("Ctrl + 0", "Back to 100%"), key("Ctrl + B", "Small or wide menu"), key("Ctrl + ,", "Settings"), key("Alt + ←", "Back to the page before"))),
       setBox("With the mouse", el("div", { className: "keys" }, key("Wheel over the tray icon", "Brightness of all monitors"), key("Wheel on the taskbar", "Volume"), key("Double-click", "Clear a glowing monitor")))],
-    about: () => [setBox("IVY Toolbox " + (UI.version || ""), el("p", { className: "hint", style: "margin-top:0" }, "One program for the lights around your monitor, in your PC and in your room, for the cooler's screen, your monitors, the volume, your mouse and your phone."),
+    about: () => [setBox("IVY Toolbox " + (UI.version || ""), ...((window.LOGO || [])[1] ? [el("img", { src: LOGO[1], alt: "", className: "biglogo", draggable: false })] : []), el("p", { className: "hint", style: "margin-top:0" }, "One program for the lights around your monitor, in your PC and in your room, for the cooler's screen, your monitors, the volume, your mouse and your phone."),
         el("p", { className: "hint" }, "Everything stays on this PC. Nothing is sent anywhere. IVY Touch gets scrcpy from GitHub once and otherwise talks to your phone only.")),
       setBox("How everything is doing", el("div", { className: "keys" }, ...Object.keys(APPS).filter(v => APPS[v].words && there(v)).map(v => { const w = APPS[v].words(), d = key("", APPS[v].name); d.lastElementChild.replaceWith(el("span", { className: "state" }, el("i", { className: "dot " + (w[0] === null ? "" : w[0] ? "ok" : "bad") }), el("span", {}, w[1]))); return d; })))],
   };
@@ -1865,6 +1865,8 @@ window.ivy = {
   thumbs(o) { for (const id in o) if (thumbs[id]) drawThumb(thumbs[id], bytes(o[id])); },
 };
 addEventListener("contextmenu", e => e.preventDefault());
+// A logo of one's own takes the place of the built-in one.
+if ((window.LOGO || [])[0]) $("#brand .home svg").replaceWith(el("img", { src: LOGO[0], alt: "", className: "logo", draggable: false }));
 drawMenu(); applySizes(); applyTheme(); wake();
 for (const g of document.querySelectorAll(".grip")) pull(g);
 send("ready");

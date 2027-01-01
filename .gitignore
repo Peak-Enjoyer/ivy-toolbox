@@ -43,5 +43,8 @@ app/data/web/
 app/data/macros.json
 app/data/mouse.json
 
+# A logo of one's own. The one here is made from a picture by the artist Lollipony: not ours to upload
+app/data/logo/
+
 # IVY Touch: scrcpy (fetched from its makers) and which phone is paired
 app/data/touch/

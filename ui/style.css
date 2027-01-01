@@ -349,3 +349,4 @@ body.slim { --menu: 64px; } body.slim #menugrip { display: none; }
 #tkeys .on { background: var(--accent); color: var(--onaccent); } #tkeys button.on:hover { background: var(--accent); color: var(--onaccent); filter: brightness(1.08); }
 #ptouch .text[type=password] { width: 100%; }
 .vert { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 5px 0 3px; color: var(--soft); } .vert > div { position: relative; width: 22px; height: 82px; } .vert input[type=range] { position: absolute; left: 50%; top: 50%; width: 82px; transform: translate(-50%, -50%) rotate(-90deg); } .vert input:disabled { opacity: .35; cursor: default; }
+#brand .logo { width: 32px; height: 32px; margin: -2px; flex: none; } .biglogo { display: block; width: 148px; height: 148px; margin: 6px auto 14px; }

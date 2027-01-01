@@ -55,6 +55,8 @@ One page, built into the program: `ui/index.html` (the frame), `ui/style.css`, `
 - Pictures of lights stay on dark ground by day too (class `room`), or their colors could not be judged.
 - The background (`Deco`) is drawn thirty times a second from ready-made stamps, and only while the window is in
   front. The drawings are our own; from the ponies come names and colors only.
+- A logo of one's own: pictures `logo-<size>.png` in `data/logo` are used for the window, the taskbar, the tray and the page (`icon::own`). The one on the user's PC is made from a picture by the artist Lollipony
+  and is **never uploaded**; the program file and the releases keep the built-in logo from `icon.rs`.
 - The title bar takes the color of the theme through `DwmSetWindowAttribute` (`sys::frame_color`).
 
 ## Adding a mode
