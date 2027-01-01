@@ -90,6 +90,11 @@ pub fn feel(vals: &HashMap<String, f32>) -> Feel {
     }
 }
 
+/// How wild the style is, 0..1.
+pub fn wild(vals: &HashMap<String, f32>) -> f32 {
+    [0.1, 0.5, 0.6, 0.85, 1.0][(vals.get("feel").copied().unwrap_or(2.0) as usize).min(4)]
+}
+
 /// The side monitors may not blur the hits of these away.
 pub fn quick(id: &str, m: &crate::config::ModeCfg) -> bool {
     id == "eq" && m.vals.get("feel").copied().unwrap_or(2.0) >= 2.0

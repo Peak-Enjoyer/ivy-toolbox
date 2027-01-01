@@ -93,8 +93,9 @@ pub struct Shared {
     pub frost_spin: AtomicBool,
     /// the cooler shows what the lights in the PC show
     pub frost_glow: AtomicBool,
-    /// in rays round the middle
+    /// as fog with laser beams: then `frost_screen` holds only the colors, and this the music
     pub frost_disco: AtomicBool,
+    pub frost_music: Mutex<crate::disco::Levels>,
     pub frost_screen: Mutex<Vec<C>>,
     /// light a sync preset throws on the cooler screen, 0xRRGGBB
     pub frost_wash: AtomicU32,
@@ -213,6 +214,7 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
     let mut cooler_dyed = false;
     // what the cooler takes over from the lights in the PC is made of the screen
     let mut glow_looks = false;
+    let mut disco = crate::disco::Ears::default();
     // the main color of the screen, and the light of music that is mixed with the screen
     let mut main: Option<C> = None;
     let mut beat: Vec<f32> = vec![];
@@ -294,6 +296,10 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
             needs |= def("load").map(|d| crate::modes::needs(d, &cfg.modes.get("load").cloned().unwrap_or_default().vals)).unwrap_or(0);
         }
         let cooler_glow = sh.frost_glow.load(Relaxed);
+        let cooler_disco = cooler_glow && sh.frost_disco.load(Relaxed);
+        if cooler_disco {
+            needs |= AUDIO;
+        }
         let cooler_looks = cooler_live || cooler_glow && glow_looks;
         if cooler_looks {
             needs |= SCREEN | if cooler_dyed || cooler_glow { MIX } else { 0 };
@@ -433,7 +439,14 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
         glow.beat.clone_from(&beat);
         // The same light and the same colors as in the PC, all over the cooler's screen.
         if cooler_glow {
-            *sh.frost_screen.lock().unwrap() = glow.on_cooler(&cfg, &lay, sh.frost_disco.load(Relaxed), pc_awake, &out, &cooler.soft, inp.main);
+            let picture = glow.on_cooler(&cfg, &lay, dt, pc_awake, &out, &cooler.soft, inp.main);
+            if cooler_disco {
+                let wild = cfg.modes.get("eq").map_or(0.6, |m| wild(&m.vals));
+                *sh.frost_music.lock().unwrap() = disco.step(&inp.audio, wild, cfg.gentle, dt);
+                sh.frost_screen.lock().unwrap().clone_from(&glow.cooler);
+            } else {
+                *sh.frost_screen.lock().unwrap() = picture;
+            }
         }
         let goal = if lit { 1.0 } else { 0.0 };
         master = if master < goal { (master + dt / 0.5).min(goal) } else { (master - dt / 0.5).max(goal) };

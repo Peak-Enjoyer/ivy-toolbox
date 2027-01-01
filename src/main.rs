@@ -362,9 +362,12 @@ const GLOW_CARD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320" 
 <rect width="320" height="320" fill="#140f33"/><rect width="320" height="320" fill="url(#a)"/><rect width="320" height="320" fill="url(#b)"/><rect width="320" height="320" fill="url(#c)"/>
 <g fill="#fff"><ellipse cx="124" cy="206" rx="24" ry="18"/><ellipse cx="204" cy="190" rx="24" ry="18"/></g><path d="M143 206V118l80-16v88" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
 
-/// Rays of light round the middle: the card of Disco.
-const DISCO_CARD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320"><rect width="320" height="320" fill="#140f33"/>
-<g stroke="#140f33" stroke-width="2"><path d="M160 180L0 320V210Z" fill="#ff2d9b"/><path d="M160 180L0 210V90Z" fill="#8a3cff"/><path d="M160 180L0 90V0H70Z" fill="#3a5bff"/><path d="M160 180L70 0H250Z" fill="#00d0ff"/><path d="M160 180L250 0H320V90Z" fill="#00e0a0"/><path d="M160 180L320 90V210Z" fill="#ffc400"/><path d="M160 180L320 210V320Z" fill="#ff7a1f"/><path d="M160 180L320 320H0Z" fill="#ff2d5f"/></g></svg>"##;
+/// Laser beams in fog: the card of Disco.
+const DISCO_CARD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320">
+<defs><radialGradient id="a" cx="35%" cy="85%" r="65%"><stop offset="0" stop-color="#ff2d9b" stop-opacity=".85"/><stop offset="1" stop-color="#ff2d9b" stop-opacity="0"/></radialGradient>
+<radialGradient id="b" cx="75%" cy="80%" r="60%"><stop offset="0" stop-color="#3a8bff" stop-opacity=".8"/><stop offset="1" stop-color="#3a8bff" stop-opacity="0"/></radialGradient></defs>
+<rect width="320" height="320" fill="#120a24"/><rect width="320" height="320" fill="url(#a)"/><rect width="320" height="320" fill="url(#b)"/>
+<g stroke-linecap="round"><g stroke="#ff4fb0"><path d="M50 330L265 -10" stroke-width="30" stroke-opacity=".28"/><path d="M50 330L265 -10" stroke-width="6"/><path d="M45 330L170 -10M60 330L330 105" stroke-width="2.5"/></g><g stroke="#6fb4ff"><path d="M270 330L70 -10" stroke-width="30" stroke-opacity=".28"/><path d="M270 330L70 -10" stroke-width="6"/><path d="M285 330L215 -10M290 330L286 -10" stroke-width="2.5"/></g></g></svg>"##;
 
 /// A monitor on a wash of color: the card of the cooler's live screen picture.
 const SCREEN_CARD: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="320" height="320" viewBox="0 0 320 320">

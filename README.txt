@@ -526,9 +526,10 @@ HOW TO USE IT
   "Cooler: Mountains", "Color" and "Disco" beside the card of Sound Mountains
   choose what the cooler shows. "Color" is linked with IVY Glow: the same
   colors as the lights in the PC, in time with them, bass below and treble
-  above, as one soft light. "Disco" is the same in rays round the middle. Both
-  are in the library of IVY Frost, too, and follow whatever the lights in the
-  PC play.
+  above, as one soft light. "Disco" is fog with laser beams behind it, in the
+  same colors: the bass moves the wide beams and lights up the fog, the
+  treble makes the thin beams flicker. Both are in the library of IVY Frost,
+  too, and take the colors of whatever the lights in the PC play.
 
   If lights flicker: Settings, Light strip, Smoothness. If the strip still
   flashes white: "Save USB power" in the same place.

@@ -6,6 +6,7 @@ pub mod bright;
 pub mod capture;
 pub mod color;
 pub mod cooler;
+pub mod disco;
 pub mod dock;
 pub mod config;
 pub mod engine;

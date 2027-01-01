@@ -9,6 +9,7 @@
 //! screen's ambience, worked out the way the side monitors do it (`side.rs`).
 use crate::color::*;
 use crate::config::{Config, ModeCfg};
+use crate::disco::Swell;
 use crate::engine::Shared;
 use crate::fusion::{self, Fusion};
 use crate::layout::Layout;
@@ -407,6 +408,9 @@ pub struct Glow {
     pub beat: Vec<f32>,
     /// which lamps of the strip each place of the cooler's screen is near to
     near: Option<side::Lens>,
+    /// its colors at full strength, and the light on them
+    pub cooler: Vec<C>,
+    swell: Vec<Swell>,
 }
 
 /// The PC takes its picture from the strip's effect. Never for the screen: see `AMBIENCE`.
@@ -598,37 +602,48 @@ impl Glow {
     ///
     /// Every place looks at the lamps around it, as if the strip ran round the cooler's screen, so
     /// bass swells from below and treble from above. Giving each place the one lamp an LED there
-    /// has (`place`) draws hard rays round the middle: that is `disco`.
+    /// has (`place`) draws hard rays round the middle.
+    ///
+    /// Music comes up and dies away more softly than in the lamps: a whole screen that changes
+    /// by half from one picture to the next looks broken.
     #[allow(clippy::too_many_arguments)]
-    pub fn on_cooler(&mut self, c: &Config, lay: &Layout, disco: bool, lit: bool, strip: &[C], screen: &[C], main: C) -> Vec<C> {
+    pub fn on_cooler(&mut self, c: &Config, lay: &Layout, dt: f32, lit: bool, strip: &[C], screen: &[C], main: C) -> Vec<C> {
         // While the lights in the PC are off, the strip says what is played.
         let own = self.all.as_ref().filter(|_| lit);
         let (frame, beat) = own.map_or((strip, &self.beat), |p| (&p.out[..], &p.beat));
         let id = if lit || c.glow.before.is_some() { plays(c) } else { &c.mode };
         let n = crate::frost::GRID;
         let here = |k: usize| screen.get(k).copied().unwrap_or(BLACK);
-        if id == AMBIENCE {
-            return (0..n * n).map(here).collect();
-        }
         let mid = |k: usize| (k as f32 + 0.5) / n as f32;
-        if disco {
-            let at = |k: usize| place(if c.glow.flip { 1.0 - mid(k % n) } else { mid(k % n) }, mid(k / n));
-            return (0..n * n).map(|k| if beat.is_empty() { sample(frame, at(k)) } else { dye(here(k), main) * between(beat, at(k)) }).collect();
-        }
         let near = self.near.get_or_insert_with(|| {
             let places: Vec<_> = (0..n * n).map(|k| ((if c.glow.flip { 1.0 - mid(k % n) } else { mid(k % n) }, mid(k / n)), 0.3)).collect();
             side::Lens::of_points(&places, &lay.pts.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>())
         });
-        if !beat.is_empty() {
-            near.light(beat).enumerate().map(|(k, b)| dye(here(k), main) * b).collect()
+        let (to, light): (Vec<C>, Vec<f32>) = if id == AMBIENCE || !beat.is_empty() {
+            ((0..n * n).map(|k| dye(here(k), main)).collect(), if beat.is_empty() { vec![1.0; n * n] } else { near.light(beat).collect() })
         } else if frame.len() == lay.n {
             // The brighter lamps decide on the color, all of them on how bright it is.
             let colors = near.look(&frame.iter().map(|c| (C(c.0 * c.0, c.1 * c.1, c.2 * c.2), 0.02 + c.peak())).collect::<Vec<_>>(), 0.0, 1.0);
             let peaks: Vec<f32> = frame.iter().map(|c| c.peak()).collect();
-            colors.iter().zip(near.light(&peaks)).map(|(c, b)| *c * (b / c.peak().max(0.001))).collect()
+            (colors.iter().map(|c| *c * (1.0 / c.peak().max(0.001))).collect(), near.light(&peaks).collect())
         } else {
-            vec![BLACK; n * n]
+            (vec![BLACK; n * n], vec![0.0; n * n])
+        };
+        // Another cover or another scene glides in.
+        let musical = def(id).is_some_and(|d| d.needs & modes::AUDIO != 0);
+        let pace = follow(dt, if musical || id == AMBIENCE { 0.35 } else { 0.05 });
+        if self.cooler.len() != to.len() {
+            self.cooler = to;
+            self.swell = vec![Swell::default(); n * n];
+        } else {
+            self.cooler.iter_mut().zip(&to).for_each(|(a, b)| *a = mix(*a, *b, pace));
         }
+        let (rise, fall) = if musical { (0.038, 0.11) } else { (0.02, 0.02) };
+        let lit: Vec<f32> = self.swell.iter_mut().zip(&light).map(|(s, b)| s.step(*b, rise, fall, dt)).collect();
+        if id == AMBIENCE {
+            return (0..n * n).map(here).collect();
+        }
+        self.cooler.iter().zip(lit).map(|(c, b)| *c * b).collect()
     }
 
     /// True while there is light, or it is still fading out.
@@ -1278,30 +1293,26 @@ mod tests {
             let mut strip = Player::new(def(mode).unwrap(), set.vals, &set.colors, 1);
             let (mut g, mut soft) = (Glow::default(), side::Ambient::default());
             g.tune(&c);
-            let mut run = |bands: [f32; 24]| {
+            let mut run = |bands: [f32; 24], lit: bool| {
                 inp.audio.bands = bands;
+                let mut all = vec![];
                 for _ in 0..240 {
                     strip.step(&lay, &inp, 1.0 / 60.0);
                     g.beat.clone_from(&strip.beat);
                     g.step(&c, &lay, &strip.out, &inp, 1.0 / 60.0, true, None);
                     soft.step(&inp.screen, aspect, || crate::frost::screen_places("right", c.side.spread / 100.0, aspect), c.side.vivid, c.side.smooth, 1.0 / 60.0);
+                    all = g.on_cooler(&c, &lay, 1.0 / 60.0, lit, &strip.out, &soft.soft, inp.main);
                 }
-                let all = g.on_cooler(&c, &lay, false, true, &strip.out, &soft.soft, inp.main);
-                // With the PC's lights switched off, it goes by the strip.
-                if together {
-                    assert_eq!(g.on_cooler(&c, &lay, false, false, &strip.out, &soft.soft, inp.main), all);
-                }
-                // Disco gives every place exactly what an LED there shows, whatever plays.
-                let (disco, leds) = (g.on_cooler(&c, &lay, true, true, &strip.out, &soft.soft, inp.main), g.parts.concat());
-                for (k, b) in cells.iter().zip(&leds) {
-                    let a = disco[*k].clamp();
-                    assert!((a.0 - b.0).abs().max((a.1 - b.1).abs()).max((a.2 - b.2).abs()) < 0.02, "disco, {mode} {on} {together}, place {k}: {a:?} {b:?}");
-                }
-                (all, leds)
+                (all, g.parts.concat())
             };
             // Everything equally loud: the same as an LED at every place.
-            let (all, leds) = run([0.7; 24]);
+            let (all, leds) = run([0.7; 24], true);
             assert_eq!(all.len(), n * n);
+            // With the PC's lights switched off, it goes by the strip.
+            if together {
+                let (off, _) = run([0.7; 24], false);
+                assert!(off.iter().zip(&all).all(|(a, b)| (a.0 - b.0).abs().max((a.1 - b.1).abs()).max((a.2 - b.2).abs()) < 0.01));
+            }
             for (k, b) in cells.iter().zip(&leds) {
                 let a = all[*k].clamp();
                 assert!((a.0 - b.0).abs().max((a.1 - b.1).abs()).max((a.2 - b.2).abs()) < 0.02, "{mode} {on} {together}, place {k}: {a:?} {b:?}");
@@ -1310,20 +1321,57 @@ mod tests {
                 continue;
             }
             // Bass only is light from below, treble only light from above.
-            let (bass, _) = run(std::array::from_fn(|b| if b < 9 { 1.0 } else { 0.0 }));
-            let (treble, _) = run(std::array::from_fn(|b| if b > 14 { 1.0 } else { 0.0 }));
+            let (bass, _) = run(std::array::from_fn(|b| if b < 9 { 1.0 } else { 0.0 }), true);
+            let (treble, _) = run(std::array::from_fn(|b| if b > 14 { 1.0 } else { 0.0 }), true);
             let (top, low) = (n / 2, n * (n - 1) + n / 2);
             assert!(bass[low].peak() > 0.5 && bass[top].peak() < 0.2, "{:?} {:?}", bass[low], bass[top]);
             assert!(treble[top].peak() > 0.5 && treble[low].peak() < 0.2, "{:?} {:?}", treble[top], treble[low]);
             // A single tone: places side by side are about as bright, also round the middle.
             for band in [2, 8, 14, 20] {
-                let (one, _) = run(std::array::from_fn(|b| if b == band { 1.0 } else { 0.0 }));
+                let (one, _) = run(std::array::from_fn(|b| if b == band { 1.0 } else { 0.0 }), true);
                 for k in (0..n * n).filter(|k| k % n < n - 1 && k / n < n - 1) {
                     for o in [k + 1, k + n] {
                         assert!((one[k].peak() - one[o].peak()).abs() < 0.12, "tone {band}, places {k} and {o}: {:?} {:?}", one[k], one[o]);
                     }
                 }
             }
+        }
+    }
+
+    /// The cooler with loud techno in the wilder styles: it goes along clearly, but never jumps.
+    /// It jumped by half its brightness from one picture to the next before.
+    #[test]
+    fn the_cooler_swells_and_never_jumps() {
+        use crate::audio::{tests::techno, Analyser};
+        let lay = Layout::new(15, 41, 15, 0, true, 2.39);
+        let col = C(0.3, 0.1, 1.0);
+        for feel in [2.0, 3.0, 4.0] {
+            let mut c = Config::default();
+            (c.mode, c.glow.together) = ("eq".into(), true);
+            let set = ModeCfg { vals: HashMap::from([("screen".to_string(), 1.0), ("feel".to_string(), feel)]), colors: vec![] };
+            c.modes.insert("eq".into(), set.clone());
+            let (mut an, mut strip, mut g, mut i) = (Analyser::new(48000.0), Player::new(def("eq").unwrap(), set.vals, &[], 1), Glow::default(), 0usize);
+            g.tune(&c);
+            let mut all = vec![];
+            for f in 0..900 {
+                for _ in 0..800 {
+                    let v = techno(i as f32 / 48000.0);
+                    an.push(v, v);
+                    i += 1;
+                }
+                an.analyse(1.0 / 60.0);
+                let inp = Inputs { audio: an.out.clone(), main: col, ..Default::default() };
+                strip.step(&lay, &inp, 1.0 / 60.0);
+                g.beat.clone_from(&strip.beat);
+                let now = g.on_cooler(&c, &lay, 1.0 / 60.0, true, &strip.out, &[col; 144], col);
+                if f > 400 {
+                    all.push(now.iter().map(|c| c.peak()).sum::<f32>() / now.len() as f32);
+                }
+            }
+            let jump = all.windows(2).map(|w| (w[0] - w[1]).abs()).fold(0.0, f32::max);
+            all.sort_by(f32::total_cmp);
+            let swing = all[all.len() * 9 / 10] - all[all.len() / 10];
+            assert!(jump < 0.09 && swing > 0.2, "style {feel}: jump {jump}, swing {swing}");
         }
     }
 

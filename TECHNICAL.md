@@ -97,8 +97,13 @@ at the screen (`Lens::dance`). `color::dye` joins the two: a color at full stren
 and `frost::dyed` colors the preset's own loop, but no picture chosen instead of it.
 The cooler picture `screen:glow` (`GLOW_ITEM`) is `Glow::on_cooler`: the colors and the light of the PC's lights on a
 12 x 12 grid. Each place looks softly at the lamps around it, as if the strip ran round the cooler's screen. Not one
-lamp for each place, as the LEDs have it: that draws hard rays round the middle, which was "Color" in 4.2.0 and is now
-`screen:disco`. Both follow the strip while the PC's lights are off.
+lamp for each place, as the LEDs have it: that draws hard rays round the middle, which was "Color" in 4.2.0. It
+follows the strip while the PC's lights are off. **A screen is not a lamp:** taking over the light of the LEDs as it is
+made the whole screen jump by up to 54 % from one picture to the next, which looks broken. So its light goes through
+`disco::Swell`, which never jumps, and its colors glide.
+`screen:disco` (`src/disco.rs`) draws fog with laser beams behind it. `Ears` listens with the lights, sixty times a
+second, and hands over `Levels`; `Disco::draw` makes the picture from them and from `Glow::cooler`, the same colors at
+full strength. Only the thin beams flicker, the fog swells. Both get about forty pictures a second; one takes about 4 ms.
 
 How the Equalizer moves (`feel`, `modes::FEELS`): `Audio::punch` is the range of the kick drum (35 to 130 Hz), not as loud
 as it is but measured between its own quietest and loudest of the last seconds, because pressed music is loud all the

@@ -234,8 +234,7 @@ pub const SPIN_ITEM: &str = "screen:spin";
 /// What the lights in the PC show, as if the cooler's screen were one more of them: with
 /// music in the colors of the screen, those colors in time with bass and treble.
 pub const GLOW_ITEM: &str = "screen:glow";
-/// The same with rays of light round the middle: the first version of it, which the user wanted
-/// to keep under this name.
+/// Fog with laser beams behind it, in the same colors: see `disco.rs`.
 pub const DISCO_ITEM: &str = "screen:disco";
 /// Places around that ring. Their colors run into each other, so none can be seen.
 pub const SPIN_PLACES: usize = 72;
@@ -645,6 +644,7 @@ pub fn run(sh: Arc<Shared>) {
     let mut washed = 0;
     let mut lit_grid: Vec<C> = vec![];
     // the loop takes its colors from the screen: these, blown up
+    let mut lasers = crate::disco::Disco::default();
     let mut dye = false;
     let mut colors = Img::default();
     while !sh.quit.load(Relaxed) {
@@ -795,7 +795,11 @@ pub fn run(sh: Arc<Shared>) {
             let grid = sh.frost_screen.lock().unwrap().clone();
             // Only when there is something to see, not for the last tiny steps of a fade.
             let moved = grid.len() != lit_grid.len() || grid.iter().zip(&lit_grid).any(|(a, b)| (a.0 - b.0).abs().max((a.1 - b.1).abs()).max((a.2 - b.2).abs()) > 0.002);
-            if dye {
+            if disco {
+                let music = *sh.frost_music.lock().unwrap();
+                img = lasers.draw(&grid, &music, dt as f32);
+                new = true;
+            } else if dye {
                 if moved || fresh {
                     colors = blow_up(&grid);
                     lit_grid = grid;
@@ -806,7 +810,8 @@ pub fn run(sh: Arc<Shared>) {
                 lit_grid = grid;
                 new = true;
             }
-            next = if dye { next.min(0.033) } else { 0.033 };
+            // What moves with music needs more pictures to look smooth. The screen takes eighty.
+            next = if dye { next.min(0.033) } else if glow { 0.024 } else { 0.033 };
         }
 
         // ---- the numbers

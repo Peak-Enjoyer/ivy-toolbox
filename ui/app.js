@@ -454,7 +454,8 @@ function drawKnobs() {
   if (knob === "pic") {
     if (f.item === "screen:ambience") kids.push(field("Look", [["", "Same as IVY Glow"], ...SCREEN_LOOKS], f.screen_look, v => { f.screen_look = v; frostSave(); }),
       el("p", { className: "hint" }, "Softness, color boost and calm are the ones of IVY Glow's screen ambience."));
-    if (/^screen:(glow|disco)$/.test(f.item)) kids.push(el("p", { className: "hint" }, "Linked with IVY Glow: the cooler shows the same colors as the lights in your PC and moves with them."));
+    if (f.item === "screen:glow") kids.push(el("p", { className: "hint" }, "Linked with IVY Glow: the cooler shows the same colors as the lights in your PC and moves with them."));
+    if (f.item === "screen:disco") kids.push(el("p", { className: "hint" }, "Fog with laser beams behind it, in the colors of the lights in your PC. It listens to the sound your PC plays: the bass moves the wide beams and the fog, the treble the thin beams."));
     if (f.item === "screen:spin") kids.push(el("p", { className: "hint" }, "One light turning in step with your fans. Its color, speed and tail are the ones of Spin."));
     const save = () => { frostSave(); };
     if (!e.still && !f.item.startsWith("screen:")) kids.push(el("h3", { style: "margin-top:4px" }, "Where the loop starts over"), chips([["auto", "Automatic", "Blends only if there would be a jump"], ["blend", "Blend", "The end melts into the beginning"], ["back", "There and back", "Forwards, then backwards"], ["plain", "Hard cut", "Exactly as in the file"]], l.ends, k => { l.ends = k; save(); drawKnobs(); }),
@@ -1035,8 +1036,8 @@ function drawPreset(p) {
   // Something else may have been picked further down, under IVY Frost.
   if (offers.length && !offers.some(([v]) => v === cool)) offers.unshift([cool, (S.library.find(e => e.id === cool) || {}).name || "Something else"]);
   if (offers.length) all.push(field("Cooler screen", offers, cool, v => { set("/frost/item", v); drawSync(); }));
-  if (p.id === "sound") all.push(flip("Disco", disco, v => { set("/frost/item", v ? "screen:disco" : "screen:glow"); drawSync(); }, "The cooler in rays of light round the middle, moving with bass and treble. Off: one soft light."));
-  if (COOLERS[p.id] && /^screen:(glow|disco)$/.test(f.item)) all.push(hint("The cooler is linked with IVY Glow: the same colors as the lights in your PC, moving with bass and treble."));
+  if (p.id === "sound") all.push(flip("Disco", disco, v => { set("/frost/item", v ? "screen:disco" : "screen:glow"); drawSync(); }, "Fog with laser beams behind it. The wide beams and the fog follow the bass, the thin beams the treble. Off: one soft light."));
+  if (COOLERS[p.id] && /^screen:(glow|disco)$/.test(f.item)) all.push(hint(disco ? "Its colors are those of the lights in your PC. “How it moves” sets how hard the beams flicker, too." : "The cooler is linked with IVY Glow: the same colors as the lights in your PC, swelling with bass and treble."));
   if (p.mode === "sync") all.push(field("Look on the PC and cooler", SCREEN_LOOKS, a.look, v => { set("/glow/ambience/look", v); set("/frost/screen_look", ""); drawSync(); }));
   all.push(slider("Brightness", 1, 100, Math.round(c.brightness), pc, v => ["/brightness", "/glow/bright", "/frost/brightness"].forEach(k => set(k, v))));
   if (p.id === "load") {
