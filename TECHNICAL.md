@@ -63,6 +63,7 @@ One page, built into the program: `ui/index.html` (the frame), `ui/style.css`, `
   (landscapes and rooms, no characters). `sceneOn` paints only when theme, day or size changed.
 - The picture of a theme (`picOf` in `ui/app.js`): `ui.more.pics[theme]` is an id of the IVY Frost library, `own`, or empty for none; without it the user's own
   file, then `pic` of the theme. Own files are in `data/pictures` (`src/pictures.rs`, `ivy://theme/<id>`) and are **never uploaded**. Commands: `theme_pick`, `theme_unpick`.
+  Size and place in the round frame are `ui.more.fits[theme]` = [size, right, down] in hundredths of the frame (`fitPic`, `setFit`, `fitter`); a new picture starts without.
 - A logo of one's own: pictures `logo-<size>.png` in `data/logo` are used for the window, the taskbar, the tray and the page (`icon::own`). The one on the user's PC is made from a picture by the artist Lollipony
   and is **never uploaded**; the program file and the releases keep the built-in logo from `icon.rs`.
 - The title bar takes the color of the theme through `DwmSetWindowAttribute` (`sys::frame_color`).

@@ -96,13 +96,32 @@ const picOf = t => { const v = (more().pics || {})[t.id]; return v !== undefined
 // `calm`: a small still one, for lists.
 function picEl(t, calm, id = picOf(t)) {
   if (!id) return null; const gone = e => () => { const b = e.closest(".tpic"); if (b) b.classList.add("gone"); };
-  const img = src => { const i = el("img", { src, alt: "", draggable: false }); i.onerror = gone(i); return i; }, box = (...k) => el("span", { className: "tpic" }, ...k);
+  const img = src => { const i = el("img", { src, alt: "", draggable: false }); i.onerror = gone(i); return i; }, box = m => { const b = el("span", { className: "tpic", "data-pic": t.id }, m); m.onload = m.onloadedmetadata = () => fitPic(b); return b; };
   if (id === "own") return box(img(url("theme", t.id) + "?" + PICS[t.id]));
   const e = S && S.library.find(x => x.id === id);
   if (calm || more().still) return box(img(url("thumb", id)));
   if (e && e.still) return box(img(url("play", id)));
-  const v = el("video", { src: url("play", id), poster: url("thumb", id), muted: true, loop: true, playsInline: true, disablePictureInPicture: true }); v.onerror = () => v.replaceWith(img(url("thumb", id)));
+  const v = el("video", { src: url("play", id), poster: url("thumb", id), muted: true, loop: true, playsInline: true, disablePictureInPicture: true }); v.onerror = () => { const b = v.parentNode, i = img(url("thumb", id)); i.onload = () => b && fitPic(b); v.replaceWith(i); };
   v.onloadeddata = films; return box(v);
+}
+/* How big the picture is in its round frame and where: [size, right, down], the last two in hundredths of the frame.
+   At size 1 the short side fills the frame, whatever the shape of the picture. */
+const fitOf = id => (more().fits || {})[id] || [1, 0, 0];
+function fitPic(b) {
+  const m = b.querySelector("img, video"), w = m && (m.naturalWidth || m.videoWidth), h = m && (m.naturalHeight || m.videoHeight); if (!w || !h) return;
+  const [z, x, y] = fitOf(b.dataset.pic);
+  Object.assign(m.style, { position: "absolute", maxWidth: "none", width: Math.max(1, w / h) * 100 + "%", height: Math.max(1, h / w) * 100 + "%", left: 50 + x + "%", top: 50 + y + "%", transform: `translate(-50%, -50%) scale(${z})` });
+}
+function setFit(id, fit, shape = [1, 1]) {
+  const m = more(), f = { ...(m.fits || {}) };
+  if (fit) {
+    const z = Math.max(.4, Math.min(4, fit[0])), far = k => shape[k] * z * 50 + 20, held = (v, k) => Math.round(Math.max(-far(k), Math.min(far(k), v)) * 10) / 10; // some of it always stays in sight
+    fit = [Math.round(z * 100) / 100, held(fit[1], 0), held(fit[2], 1)];
+  }
+  if (!fit || fit[0] === 1 && !fit[1] && !fit[2]) delete f[id]; else f[id] = fit;
+  m.fits = f; if (!Object.keys(f).length) delete m.fits;
+  for (const b of document.querySelectorAll(".tpic[data-pic]")) if (b.dataset.pic === id) fitPic(b);
+  saveUi();
 }
 // Films rest together with the drawings: when you look elsewhere, nothing moves.
 function films() { const on = !more().still && document.hasFocus() && !document.hidden; for (const v of document.querySelectorAll(".tpic video")) on && v.offsetWidth ? v.play().catch(() => {}) : v.pause(); }
@@ -1592,19 +1611,37 @@ function drawThemes() {
   box.replaceChildren(...kids); box.scrollTop = y; drawThemePictures();
 }
 /* The picture of the theme in use, and where to get another one */
-const setPic = (id, v) => { const m = more(), p = { ...(m.pics || {}) }; v === undefined ? delete p[id] : p[id] = v; m.pics = p; if (!Object.keys(p).length) delete m.pics; saveUi(); drawArt(); if (view === "themes") drawThemes(); };
+const setPic = (id, v) => { const m = more(), p = { ...(m.pics || {}) }, was = picOf(THEME(id)); v === undefined ? delete p[id] : p[id] = v; m.pics = p; if (!Object.keys(p).length) delete m.pics; if (picOf(THEME(id)) !== was) setFit(id, null); saveUi(); drawArt(); if (view === "themes") drawThemes(); };
 function choosePic(id) { choosing = id; drawThemes(); $("#pthemes").scrollTop = 0; }
+// The round frame, big: drag the picture, turn the wheel or use the slider, and every other place follows at once.
+function fitter(t) {
+  const pic = picEl(t, false); pic.classList.add("fitter"); pic.tabIndex = 0; pic.setAttribute("role", "img"); pic.setAttribute("aria-label", "Picture for " + t.name + ". Arrow keys move it, plus and minus change its size.");
+  const shape = () => { const m = pic.querySelector("img, video"), w = m.naturalWidth || m.videoWidth || 1, h = m.naturalHeight || m.videoHeight || 1; return [Math.max(1, w / h), Math.max(1, h / w)]; };
+  const size = slider("Size", 40, 400, Math.round(fitOf(t.id)[0] * 100), v => v + "%", v => grow(v / 100, true)), i = size.querySelector("input"), o = size.querySelector("output");
+  const show = () => { const v = Math.round(fitOf(t.id)[0] * 100); i.value = v; i.style.setProperty("--v", (v - 40) / 3.6 + "%"); o.textContent = v + "%"; };
+  // What is in the middle of the frame stays there while the size changes.
+  const grow = (z, quiet) => { const [was, x, y] = fitOf(t.id); z = Math.max(.4, Math.min(4, z)); setFit(t.id, [z, x * z / was, y * z / was], shape()); if (!quiet) show(); };
+  let hold = null;
+  pic.onpointerdown = e => { if (e.button) return; e.preventDefault(); pic.focus({ preventScroll: true }); pic.setPointerCapture(e.pointerId); pic.classList.add("held"); hold = [e.clientX, e.clientY, fitOf(t.id)]; };
+  pic.onpointermove = e => { if (!hold) return; const [X, Y, [z, x, y]] = hold, k = 100 / pic.clientWidth; setFit(t.id, [z, x + (e.clientX - X) * k, y + (e.clientY - Y) * k], shape()); };
+  pic.onpointerup = pic.onpointercancel = pic.onlostpointercapture = () => { if (!hold) return; hold = null; pic.classList.remove("held"); if (late && !busyField()) { late = false; again(); } };
+  pic.onwheel = e => { if (e.ctrlKey) return; e.preventDefault(); grow(fitOf(t.id)[0] * (e.deltaY < 0 ? 1.07 : 1 / 1.07)); };
+  pic.onkeydown = e => { const go = { ArrowLeft: [-2, 0], ArrowRight: [2, 0], ArrowUp: [0, -2], ArrowDown: [0, 2] }[e.key], by = { "+": 1.07, "=": 1.07, "-": 1 / 1.07 }[e.key]; if (e.ctrlKey || e.altKey || !go && !by) return; e.preventDefault(); e.stopPropagation(); const [z, x, y] = fitOf(t.id); go ? setFit(t.id, [z, x + go[0], y + go[1]], shape()) : grow(z * by); };
+  return el("div", { className: "fitrow" }, pic, el("div", {}, el("p", { className: "hint", style: "margin-top:0" }, "Drag the picture to move it. Turn the mouse wheel over it, or use the slider, to make it bigger or smaller."), size,
+    el("div", { className: "tools" }, button("Done", () => { choosing = null; drawThemes(); }, "btn main"), button("Back to the middle", () => { setFit(t.id, null); show(); }))));
+}
 function pictureBox() {
   const t = THEME(UI.theme), p = picEl(t, false), pony = THEMES.findIndex(x => x.id === t.id) < THEMES.findIndex(x => x[0] === "special") && t.id !== "own";
   setTimeout(films);
   return setBox("Picture for " + t.name, el("div", { className: "picrow" }, p || el("span", { className: "tpic blank" }, icon("plus")), el("div", {}, el("p", { className: "hint", style: "margin-top:0" }, p ? "It shows on the home page and at the top of every page." : pony ? "No picture of " + t.name + " yet. Choose one from your PC, or drop it on this page." : "No picture yet. Choose one from your PC, or drop it on this page."),
-    el("div", { className: "tools" }, button(p ? "Change" : "Choose a picture", () => choosePic(t.id), p ? "btn" : "btn main"), ...(p ? [button("None", () => setPic(t.id, ""))] : [])))));
+    el("div", { className: "tools" }, button(p ? "Change or resize" : "Choose a picture", () => choosePic(t.id), p ? "btn" : "btn main"), ...(p ? [button("None", () => setPic(t.id, ""))] : [])))));
 }
 function chooser() {
-  const t = THEME(choosing), now = picOf(t), done = v => { choosing = null; setPic(t.id, v); }, one = e => el("button", { className: "pictile", title: e.name, "aria-label": e.name, "aria-pressed": now === e.id, onclick: () => done(e.id) }, el("img", { src: url("thumb", e.id), alt: "", loading: "lazy", draggable: false }), el("small", {}, e.name));
+  const t = THEME(choosing), now = picOf(t), done = v => { setPic(t.id, v); $("#pthemes").scrollTop = 0; }, one = e => el("button", { className: "pictile", title: e.name, "aria-label": e.name, "aria-pressed": now === e.id, onclick: () => done(e.id) }, el("img", { src: url("thumb", e.id), alt: "", loading: "lazy", draggable: false }), el("small", {}, e.name));
   const rows = [["My Files", "From your pictures in IVY Frost"], ["Claude", "Claude"], ["IVY Loops", "Loops"]].map(([g, name]) => [name, S.library.filter(e => e.group === g && !e.id.startsWith("screen:"))]).filter(r => r[1].length);
-  return el("section", { className: "box chooser" }, el("h2", {}, "Picture for " + t.name), el("p", { className: "hint", style: "margin-top:0" }, "Pictures and GIFs from your PC stay on this PC. Cut-out pictures with a see-through background look best."),
-    el("div", { className: "tools" }, button("From my PC…", () => send("theme_pick", { id: t.id }), "btn main"), ...(PICS[t.id] && now !== "own" ? [button("My own one", () => done("own"))] : []), ...(PICS[t.id] ? [button("Remove my own one", () => send("theme_unpick", { id: t.id }))] : []), ...(t.pic && now !== t.pic ? [button("The usual one", () => done(t.pic))] : []), ...(now ? [button("None", () => done(""))] : []), button("Close", () => { choosing = null; drawThemes(); })),
+  setTimeout(films);
+  return el("section", { className: "box chooser" }, el("h2", {}, "Picture for " + t.name), ...(now ? [fitter(t), el("h3", {}, "Another picture")] : []), el("p", { className: "hint", style: "margin-top:0" }, "Pictures and GIFs from your PC stay on this PC. Cut-out pictures with a see-through background look best."),
+    el("div", { className: "tools" }, button("From my PC…", () => send("theme_pick", { id: t.id }), now ? "btn" : "btn main"), ...(PICS[t.id] && now !== "own" ? [button("My own one", () => done("own"))] : []), ...(PICS[t.id] ? [button("Remove my own one", () => send("theme_unpick", { id: t.id }))] : []), ...(t.pic && now !== t.pic ? [button("The usual one", () => done(t.pic))] : []), ...(now ? [button("None", () => done(""))] : []), button("Close", () => { choosing = null; drawThemes(); })),
     ...rows.flatMap(([name, list]) => [el("h3", {}, name), el("div", { className: "pictiles" }, ...list.map(one))]));
 }
 // Painted when they come into sight, a few at a time.
@@ -1967,7 +2004,7 @@ function pour(old, now) {
   return old;
 }
 // Nobody gets a list closed or a field emptied under their hands: the page is drawn anew when they are done.
-let late = false; const busyField = () => { const e = document.activeElement; return !!e && e.matches("#pages select, #pages input:not([type=range]):not([type=checkbox])"); };
+let late = false; const busyField = () => { const e = document.activeElement; return !!$(".fitter.held") || !!e && e.matches("#pages select, #pages input:not([type=range]):not([type=checkbox])"); };
 addEventListener("focusout", () => setTimeout(() => { if (late && !busyField()) { late = false; again(); } }, 60));
 window.ivy = {
   state(s) { const first = !S; S = pour(S, s); drawSaving(); if (K().active !== !!$("#menu [data-go=keyboard]")) { drawMenu(); if ($("#h_light")) drawTiles(); } if (first) return go(s.view || "home"); if (busyField()) { late = true; return; } again(); },
@@ -1991,7 +2028,7 @@ window.ivy = {
     const im = new ImageData(w, h); for (let i = 0; i < w * h; i++) { im.data.set(p.subarray(i * 3, i * 3 + 3), i * 4); im.data[i * 4 + 3] = 255; } cv.getContext("2d").putImageData(im, 0, 0); } },
   frame(s) { frame = bytes(s); if (view === "light") drawGlow(); else if (view === "home" && S) drawHomeGlow(); else if (view === "glow" && S) drawMonitor(); },
   mic(m) { if (!S) return; const was = S.mic || {}; S.mic = m; const bar = $("#miclevel"); if (bar) bar.style.width = m.level + "%"; if ((was.error !== m.error || was.gone !== m.gone) && $("#micnote")) $("#micnote").textContent = micWords(); },
-  pics([list, id, wrong]) { PICS = list; if (wrong) { toast("That picture cannot be read"); return; } if (list[id]) choosing = null; const m = more(); if (m.pics && (m.pics[id] === "own" || list[id])) { delete m.pics[id]; saveUi(); } drawArt(); if (view === "themes" && S) drawThemes(); },
+  pics([list, id, wrong]) { PICS = list; if (wrong) { toast("That picture cannot be read"); return; } const m = more(); if (list[id] && m.fits) { delete m.fits[id]; saveUi(); } if (list[id] && view === "themes") { choosing = id; $("#pthemes").scrollTop = 0; } if (m.pics && (m.pics[id] === "own" || list[id])) { delete m.pics[id]; saveUi(); } drawArt(); if (view === "themes" && S) drawThemes(); },
   mics(l) { if (!S) return; S.mics = l; if (view === "sync" && editing === "mic" && !busyField()) drawSync(); },
   thumbs(o) { for (const id in o) if (thumbs[id]) drawThumb(thumbs[id], bytes(o[id])); },
 };

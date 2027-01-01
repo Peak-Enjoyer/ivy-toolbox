@@ -49,6 +49,11 @@ NEW SINCE 4.2 (not in a download yet)
     ponies, click the + on the card, or drop a picture on the page Themes.
     PNG, JPG, WebP and GIF work, and so do your pictures in IVY Frost. Your
     own files stay on this PC, in data\pictures.
+  - Move and resize that picture in its round frame: click it on the card, or
+    "Change or resize" under Themes. Drag it, turn the mouse wheel over it or
+    use the slider. The arrow keys, + and - work too.
+  - Fixed: with the theme Rainbow Dash the drawings in the background could
+    stand still after the window opened.
   - "Landscapes and pictures" under Themes, Movement switches it all off.
 
 
