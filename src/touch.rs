@@ -48,6 +48,8 @@ pub struct TouchCfg {
     pub h: i32,
     /// the bar with the buttons
     pub bar: bool,
+    /// the phone sits inside the window of IVY Toolbox
+    pub inside: bool,
     /// the phone's own screen stays dark
     pub dark: bool,
     pub awake: bool,
@@ -63,7 +65,7 @@ pub struct TouchCfg {
 
 impl Default for TouchCfg {
     fn default() -> Self {
-        TouchCfg { quality: "auto".into(), size: 0, fps: 0, top: false, full: false, keep: true, x: 0, y: 0, h: 0, bar: true, dark: false, awake: true, sound: true, typing: "text".into(), hold: "rctrl".into(), key: "Alt+T".into() }
+        TouchCfg { quality: "auto".into(), size: 0, fps: 0, top: false, full: false, keep: true, x: 0, y: 0, h: 0, bar: true, inside: false, dark: false, awake: true, sound: true, typing: "text".into(), hold: "rctrl".into(), key: "Alt+T".into() }
     }
 }
 
@@ -101,7 +103,8 @@ impl TouchCfg {
 }
 
 /// Name, longest side (1 = the phone's own), megabits a second, pictures a second
-pub const LEVELS: [(&str, u32, u32, u32); 5] = [("light", 1024, 3, 30), ("fair", 1280, 7, 60), ("good", 1600, 12, 60), ("fine", 1920, 20, 60), ("best", 1, 36, 120)];
+/// for H.265, which needs about a third less than H.264 for the same picture.
+pub const LEVELS: [(&str, u32, u32, u32); 5] = [("light", 1024, 3, 60), ("fair", 1280, 5, 60), ("good", 1600, 9, 120), ("fine", 1920, 15, 120), ("best", 1, 28, 120)];
 
 fn level_of(name: &str) -> Option<usize> {
     LEVELS.iter().position(|l| l.0 == name)
@@ -109,11 +112,11 @@ fn level_of(name: &str) -> Option<usize> {
 
 /// The best level a connection of so many megabits a second carries with ease.
 fn level_for(mbps: f32) -> usize {
-    LEVELS.iter().rposition(|l| mbps >= l.2 as f32 * 5.0).unwrap_or(0)
+    LEVELS.iter().rposition(|l| mbps >= l.2 as f32 * 2.6).unwrap_or(0)
 }
 
 /// What scrcpy is told.
-fn arguments(c: &TouchCfg, level: usize, serial: &str, name: &str, rate: u32, place: Option<Place>) -> Vec<String> {
+fn arguments(c: &TouchCfg, level: usize, serial: &str, name: &str, rate: u32, place: Option<Place>, plain: bool) -> Vec<String> {
     let (_, size, mbps, fps) = LEVELS[level.min(LEVELS.len() - 1)];
     let size = if c.size > 0 { c.size } else { size };
     // More pictures than the monitor shows would be for nothing.
@@ -122,8 +125,12 @@ fn arguments(c: &TouchCfg, level: usize, serial: &str, name: &str, rate: u32, pl
     if size > 1 {
         a.push(format!("--max-size={size}"));
     }
+    // Not every phone can do it. Then the usual H.264 has to do.
+    if !plain {
+        a.push("--video-codec=h265".into());
+    }
     a.push(if c.typing == "keys" { "--keyboard=uhid" } else { "--keyboard=sdk" }.into());
-    for (on, what) in [(!c.sound, "--no-audio"), (c.dark, "--turn-screen-off"), (c.awake, "--keep-active"), (c.top, "--always-on-top"), (c.full, "--fullscreen")] {
+    for (on, what) in [(!c.sound, "--no-audio"), (c.dark, "--turn-screen-off"), (c.awake, "--keep-active"), (c.top, "--always-on-top"), (c.full && !c.inside, "--fullscreen")] {
         if on {
             a.push(what.into());
         }
@@ -203,6 +210,16 @@ pub struct State {
     pub input: Option<bool>,
     /// a file that was just made, and a number that goes up with each
     pub made: (u32, String),
+    /// the phone sits in the window of IVY Toolbox, or should
+    pub inside: bool,
+    /// its window is held over ours right now
+    pub over: bool,
+    /// goes up when it arrives somewhere
+    pub landed: u32,
+    /// shape of its picture, width by height in thousandths
+    pub shape: u32,
+    /// this PC is in the slow 2.4 GHz part of the Wi-Fi
+    pub slow_band: bool,
 }
 
 /// What is wrong, in one line, and what to do about it: for the card in place of the phone.
@@ -234,6 +251,14 @@ pub enum Cmd {
     /// its page is open
     View(bool),
     Bar(dock::News, u64),
+    /// our window, and the place for the phone in it
+    Slot(isize, Option<[i32; 4]>),
+    /// put it inside or let it float; true when it is pulled out with the mouse
+    Inside(bool, bool),
+    /// our window closes
+    HomeGone,
+    Wheel(i32),
+    Band(bool),
     Ended(u64, i32),
     RecordEnded(i32),
     Made(Option<PathBuf>, &'static str),
@@ -283,6 +308,9 @@ impl Touch {
             "key" => Cmd::Key(arg.into()),
             "shot" => Cmd::Shot,
             "record" => Cmd::Record,
+            "wheel" => Cmd::Wheel(arg.parse().unwrap_or(0)),
+            "in" => Cmd::Inside(true, false),
+            "out" => Cmd::Inside(false, arg == "pull"),
             "forget" => Cmd::Forget,
             _ => return,
         });
@@ -346,16 +374,21 @@ struct Worker {
     said: Arc<Mutex<String>>,
     last_place: Option<Place>,
     used: Instant,
+    /// our window and the place in it
+    slot: (isize, Option<[i32; 4]>),
+    /// this phone does not manage H.265
+    plain: bool,
 }
 
 impl Worker {
     fn new(sh: Arc<Shared>, state: Arc<Mutex<State>>, help: Arc<AtomicBool>, to: Sender<Cmd>, wake: impl Fn() + Send + 'static) -> Worker {
         let cfg = sh.cfg.lock().unwrap().touch.clone();
         let phone = Phone::load();
-        let w = Worker { sh, state, help, to, wake: Box::new(wake), adb: Adb::default(), phone, cfg, want: false, run: None, ids: 0, lost: None, checked: None, fails: 0, card: None, secret: None, view: false, recording: None, level: None, said: Default::default(), last_place: None, used: Instant::now() };
+        let w = Worker { sh, state, help, to, wake: Box::new(wake), adb: Adb::default(), phone, cfg, want: false, run: None, ids: 0, lost: None, checked: None, fails: 0, card: None, secret: None, view: false, recording: None, level: None, said: Default::default(), last_place: None, used: Instant::now(), slot: (0, None), plain: false };
         w.tell(|s| {
             s.engine = adb::ready();
             s.step = "closed".into();
+            (s.inside, s.shape) = (w.cfg.inside, 460);
         });
         w.tell_phone();
         w
@@ -455,7 +488,7 @@ impl Worker {
                 self.phone = None;
                 self.level = None;
                 let _ = std::fs::remove_file(Phone::file());
-                self.tell(|s| *s = State { engine: s.engine, step: "closed".into(), made: std::mem::take(&mut s.made), ..Default::default() });
+                self.tell(|s| *s = State { engine: s.engine, step: "closed".into(), made: std::mem::take(&mut s.made), inside: s.inside, landed: s.landed, shape: s.shape, ..Default::default() });
             }
             Cmd::Changed => self.changed(),
             Cmd::View(v) => {
@@ -472,7 +505,30 @@ impl Worker {
                 dock::News::Press("help") => self.ask_help(),
                 dock::News::Press("stop") => self.close(),
                 dock::News::Press(b) => self.press(b),
+                dock::News::Wheel(n) => self.volume(n),
+                dock::News::Over(v) => self.tell(|s| s.over = v),
+                dock::News::Drop => self.inside(true, false),
+                dock::News::Landed(_) => self.tell(|s| (s.over, s.landed) = (false, s.landed + 1)),
+                dock::News::Turned(a) => self.tell(|s| s.shape = (a.clamp(0.2, 5.0) * 1000.0).round() as u32),
             },
+            Cmd::Slot(home, slot) => {
+                self.slot = (home, slot);
+                if let Some(r) = &self.run {
+                    r.dock.place_at(|w| (w.home, w.slot) = (home, slot));
+                }
+            }
+            Cmd::Inside(v, pull) => self.inside(v, pull),
+            Cmd::HomeGone => {
+                self.slot = (0, None);
+                // It lives in there, so it goes along.
+                if self.run.as_ref().is_some_and(|r| r.dock.docked()) {
+                    self.close();
+                } else if let Some(r) = &self.run {
+                    r.dock.place_at(|w| (w.home, w.slot) = (0, None));
+                }
+            }
+            Cmd::Wheel(n) => self.volume(n.clamp(-20, 20)),
+            Cmd::Band(v) => self.tell(|s| s.slow_band = v),
             Cmd::Ended(id, code) => self.ended(id, code),
             Cmd::RecordEnded(code) => {
                 if let Some(r) = self.recording.take() {
@@ -613,7 +669,7 @@ impl Worker {
 
     fn show_card(&mut self) {
         // Only in place of a window that was there. Before that, the page tells it.
-        let Some(p) = self.last_place else { return };
+        let Some(p) = self.last_place.filter(|_| !self.cfg.inside || self.slot.1.is_none()) else { return };
         let (title, text) = words(&self.state.lock().unwrap().trouble, &self.name());
         match &self.card {
             Some(c) => c.say(&title, &text),
@@ -690,7 +746,7 @@ impl Worker {
         let level = self.choose_level(&serial);
         let c = self.cfg.clone();
         let place = self.last_place.or((c.h > 0).then_some(Place { x: c.x, y: c.y, w: c.h * 46 / 100, h: c.h })).filter(dock::on_a_monitor);
-        let args = arguments(&c, level, &serial, &self.name(), dock::monitor_rate(), place);
+        let args = arguments(&c, level, &serial, &self.name(), dock::monitor_rate(), place, self.plain);
         self.ids += 1;
         let id = self.ids;
         let Some(line) = Line::open(&serial) else { return };
@@ -711,7 +767,8 @@ impl Worker {
         }) {
             Ok(pid) => {
                 let ui = self.sh.cfg.lock().unwrap().ui.clone();
-                let wish = Wish { look: Look::of(&ui.bar), zoom: ui.zoom, bar: c.bar, recording: self.recording.is_some(), done: None };
+                let calm = ui.more.get("still").and_then(|v| v.as_bool()).unwrap_or(false);
+                let wish = Wish { bar: c.bar, recording: self.recording.is_some(), inside: c.inside, home: self.slot.0, slot: self.slot.1, free: place, top: c.top, calm, ..Wish::new(Look::of(&ui.bar), ui.zoom) };
                 let dock = Dock::follow(pid, wish, move |n| {
                     let _ = to.send(Cmd::Bar(n, id));
                 });
@@ -732,6 +789,10 @@ impl Worker {
     fn shown(&mut self, id: u64) {
         let Some(r) = self.run.as_mut().filter(|r| r.id == id) else { return };
         (r.shown, r.since) = (true, Instant::now());
+        let to = self.to.clone();
+        std::thread::spawn(move || {
+            let _ = to.send(Cmd::Band(adb::slow_band()));
+        });
         (self.lost, self.fails, self.card) = (None, 0, None);
         self.tell(|s| (s.step, s.trouble, s.detail, s.here) = ("open".into(), String::new(), String::new(), Some(true)));
     }
@@ -815,6 +876,7 @@ impl Worker {
         }
         if !shown {
             self.fails += 1;
+            self.plain = true;
             if self.fails >= 3 {
                 self.want = false;
                 self.shut();
@@ -877,11 +939,30 @@ impl Worker {
         if was.top != self.cfg.top {
             r.dock.on_top(self.cfg.top);
         }
-        let bar = self.cfg.bar;
-        r.dock.change(|w| (w.bar, w.look, w.zoom) = (bar, Look::of(&ui.bar), ui.zoom));
+        let (bar, top, calm) = (self.cfg.bar, self.cfg.top, ui.more.get("still").and_then(|v| v.as_bool()).unwrap_or(false));
+        r.dock.change(|w| (w.bar, w.look, w.zoom, w.top, w.calm) = (bar, Look::of(&ui.bar), ui.zoom, top, calm));
+    }
+
+    /// Into the window of IVY Toolbox or out of it. It stays like that the next time.
+    fn inside(&mut self, v: bool, pull: bool) {
+        self.cfg.inside = v;
+        self.sh.aside(|c| c.touch.inside = v);
+        self.tell(|s| s.inside = v);
+        let free = self.last_place.or((self.cfg.h > 0).then_some(Place { x: self.cfg.x, y: self.cfg.y, w: self.cfg.h * 46 / 100, h: self.cfg.h })).filter(dock::on_a_monitor);
+        if let Some(r) = &self.run {
+            r.dock.place_at(|w| (w.inside, w.pull, w.free) = (v, pull, free));
+        }
     }
 
     // ---- buttons, pictures and films
+
+    /// The phone's own volume, one step for every notch.
+    fn volume(&mut self, n: i32) {
+        if let Some(r) = self.run.as_mut().filter(|_| n != 0) {
+            let key = if n > 0 { " VOLUME_UP" } else { " VOLUME_DOWN" };
+            r.line.say(&format!("input keyevent{} >/dev/null 2>&1", key.repeat(n.unsigned_abs() as usize)));
+        }
+    }
 
     fn press(&mut self, b: &str) {
         match b {
@@ -937,9 +1018,9 @@ impl Worker {
         }
         let Some(r) = &self.run else { return };
         let Some(file) = new_file("Videos", "mp4") else { return self.made(None, "record") };
-        // A second scrcpy without a window, so the picture on the PC goes on as it is.
+        // A second scrcpy without a window, so the picture on the PC goes on as it is. In H.264, which every player knows.
         let (_, size, mbps, _) = LEVELS[r.level];
-        let mut a: Vec<String> = vec![format!("--serial={}", r.serial), "--no-window".into(), "--no-playback".into(), "--no-control".into(), "--no-terminal-title".into(), format!("--record={}", file.display()), format!("--video-bit-rate={}M", mbps.max(8)), "--max-fps=60".into()];
+        let mut a: Vec<String> = vec![format!("--serial={}", r.serial), "--no-window".into(), "--no-playback".into(), "--no-control".into(), "--no-terminal-title".into(), format!("--record={}", file.display()), format!("--video-bit-rate={}M", (mbps * 3 / 2).max(8)), "--max-fps=60".into()];
         if size > 1 {
             a.push(format!("--max-size={size}"));
         }
@@ -1146,13 +1227,13 @@ mod tests {
         let mut c = TouchCfg::default();
         f(&mut c);
         c.tidy();
-        arguments(&c, level, "192.168.1.20:41235", "POCO X8 Pro", 144, place).join(" ")
+        arguments(&c, level, "192.168.1.20:41235", "POCO X8 Pro", 144, place, false).join(" ")
     }
 
     #[test]
     fn scrcpy_is_told_the_settings() {
         let a = args(|_| {}, 3, None);
-        for x in ["--serial=192.168.1.20:41235", "--window-title=POCO X8 Pro", "--video-bit-rate=20M", "--max-fps=60", "--max-size=1920", "--keep-active", "--keyboard=sdk", "--shortcut-mod=rctrl"] {
+        for x in ["--serial=192.168.1.20:41235", "--window-title=POCO X8 Pro", "--video-bit-rate=15M", "--max-fps=120", "--max-size=1920", "--video-codec=h265", "--keep-active", "--keyboard=sdk", "--shortcut-mod=rctrl"] {
             assert!(a.contains(x), "{x} in {a}");
         }
         for x in ["--no-audio", "--turn-screen-off", "--always-on-top", "--fullscreen", "--window-x"] {
@@ -1165,13 +1246,15 @@ mod tests {
         assert!(!a.contains("--max-size") && !a.contains("--keep-active"));
         assert!(!args(|c| c.keep = false, 0, Some(Place { x: 1, y: 1, w: 460, h: 1000 })).contains("--window-x"));
         // The phone's own size and pace at the best level, but no more than the monitor shows.
-        let a = arguments(&TouchCfg::default(), 4, "a:1", "b", 100, None).join(" ");
-        assert!(a.contains("--max-fps=100") && !a.contains("--max-size"));
+        let a = arguments(&TouchCfg::default(), 4, "a:1", "b", 100, None, true).join(" ");
+        assert!(a.contains("--max-fps=100") && !a.contains("--max-size") && !a.contains("h265"));
+        // Inside our window there is no full screen to start in.
+        assert!(!args(|c| (c.full, c.inside) = (true, true), 2, None).contains("--fullscreen"));
     }
 
     #[test]
     fn the_quality_fits_the_connection() {
-        assert_eq!([2.0, 20.0, 40.0, 70.0, 110.0, 200.0, 600.0].map(level_for), [0, 0, 1, 2, 3, 4, 4]);
+        assert_eq!([2.0, 9.0, 14.0, 26.0, 41.0, 80.0, 600.0].map(level_for), [0, 0, 1, 2, 3, 4, 4]);
         assert!(LEVELS.windows(2).all(|l| l[0].2 < l[1].2));
     }
 

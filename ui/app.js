@@ -229,7 +229,7 @@ function go(v, back) {
   for (const p of document.querySelectorAll(".page")) p.classList.toggle("open", p.dataset.page.split(" ").includes(v));
   send("view", { v }); drawAdjust(); if (!S) return;
   tab = v === "side" ? SIDE : lightTab; notice(null);
-  drawHead(); PAGES[v](); drawDots();
+  drawHead(); PAGES[v](); drawDots(); sendSlot();
   if (v === "home") { sizeDeco(); wake(); }
 }
 // Everything on the open page once more, after a change.

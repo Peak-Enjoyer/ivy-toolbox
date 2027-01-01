@@ -337,6 +337,17 @@ impl Drop for Line {
     }
 }
 
+/// Is this PC in the 2.4 GHz part of the Wi-Fi? That one is slow and shared with Bluetooth and the
+/// neighbours. Windows says it in its own language, but the number is the same in all.
+pub fn slow_band() -> bool {
+    let out = windows_tool("netsh.exe").args(["wlan", "show", "interfaces"]).stdout(Stdio::piped()).output();
+    out.is_ok_and(|o| in_slow_band(&String::from_utf8_lossy(&o.stdout)))
+}
+
+fn in_slow_band(said: &str) -> bool {
+    said.lines().any(|l| l.split_once(':').is_some_and(|(_, v)| matches!(v.trim(), "2.4 GHz" | "2,4 GHz")))
+}
+
 /// Where the engine is, for the page.
 pub fn place() -> String {
     engine().display().to_string()
@@ -351,6 +362,7 @@ mod tests {
     fn the_fingerprint_is_right() {
         assert_eq!(sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
         assert_eq!(SHA256.len(), 64);
+        assert!(in_slow_band("    Band                   : 2.4 GHz\r\n") && !in_slow_band("    Band : 5 GHz\n    SSID : my 2.4 GHz net") && !in_slow_band(""));
         assert!(URL.contains(&format!("/v{VERSION}/")) && URL.starts_with("https://github.com/Genymobile/scrcpy/"));
     }
 

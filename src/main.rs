@@ -4,7 +4,7 @@
 use ivy::config::{self, Config};
 use ivy::engine::{self, Shared};
 use ivy::modes::{self, MODES};
-use ivy::{adb, bright, gear, glow, gpu, halo, heat, keyboard, presets, ram, remap, scroll, side, touch};
+use ivy::{adb, bright, dock, gear, glow, gpu, halo, heat, keyboard, presets, ram, remap, scroll, side, touch};
 use ivy::strip::Strip;
 use ivy::sys::{self, News};
 use ivy::{audio, capture, frost, icon, media, mine, overlay, page};
@@ -638,6 +638,9 @@ impl App {
 
     /// Closing the window frees the browser part; the lights go on from the tray.
     fn close(&mut self) {
+        // Before the window goes: Windows would take the phone's along without a word.
+        dock::let_go();
+        self.touch.send(touch::Cmd::HomeGone);
         self.sh.window_open.store(false, Relaxed);
         self.sh.side_view.store(false, Relaxed);
         self.sh.frost_view.store(false, Relaxed);
@@ -1173,7 +1176,7 @@ impl App {
                     if let Ok(mut t) = serde_json::from_value::<touch::TouchCfg>(m["v"].clone()) {
                         sh.aside(|c| {
                             // Where its window is, the page does not know.
-                            (t.x, t.y, t.h) = (c.touch.x, c.touch.y, c.touch.h);
+                            (t.x, t.y, t.h, t.inside) = (c.touch.x, c.touch.y, c.touch.h, c.touch.inside);
                             t.tidy();
                             c.touch = t;
                         });
@@ -1187,6 +1190,12 @@ impl App {
                 }
                 "licence" => {
                     let _ = std::process::Command::new("explorer.exe").arg(std::path::Path::new(&adb::place()).join("LICENSE.txt")).spawn();
+                }
+                // The place for the phone in this window, in real pixels. Nothing while another page is open.
+                "slot" => {
+                    let n: Vec<i32> = m["v"].as_array().map(|a| a.iter().filter_map(|x| x.as_i64().map(|x| x as i32)).collect()).unwrap_or_default();
+                    let home = self.win.as_ref().map_or(0, |w| w.hwnd() as isize);
+                    self.touch.send(touch::Cmd::Slot(home, <[i32; 4]>::try_from(n).ok().filter(|s| s[2] > 40 && s[3] > 40)));
                 }
                 what => self.touch.page(what, &text("v"), &text("at")),
             },
