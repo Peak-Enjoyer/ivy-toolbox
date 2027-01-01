@@ -20,6 +20,8 @@ use windows::Win32::Graphics::Dxgi::*;
 
 /// So many pieces of glass at once: three drops, a name, a menu, previews, the gallery and Start.
 pub const MOST: usize = 8;
+/// Not more often than this is looked at what is behind the glass.
+const BEHIND: Duration = Duration::from_micros(16_000);
 /// The softened pictures get half as big so many times.
 const DEEP: usize = 5;
 
@@ -610,7 +612,7 @@ impl Drop for Pane {
 fn work(mut press: Press, wish: Arc<Mutex<Wish>>, told: Arc<Told>, quit: Arc<AtomicBool>, frozen: bool) {
     let mut dup: Option<(IDXGIOutputDuplication, DXGI_MODE_ROTATION)> = None;
     let (mut before, mut retry) = (Wish::default(), Instant::now());
-    let (mut have, mut flowed) = (false, Instant::now());
+    let (mut have, mut flowed, mut looked) = (false, Instant::now(), Instant::now());
     let (w, h) = (press.screen.right - press.screen.left, press.screen.bottom - press.screen.top);
     while !quit.load(Relaxed) {
         let now = wish.lock().unwrap().clone();
@@ -631,6 +633,12 @@ fn work(mut press: Press, wish: Arc<Mutex<Wish>>, told: Arc<Told>, quit: Arc<Ato
                 told.blind.store(dup.is_none(), Relaxed);
             }
             let mut lost = false;
+            // What is behind it is looked at sixty times a second at most, on a fast monitor too. What
+            // changes meanwhile adds up, so nothing is missed. The glass itself moves as fast as it can.
+            if let Some(rest) = BEHIND.checked_sub(looked.elapsed()).filter(|_| have && now == before) {
+                std::thread::park_timeout(rest);
+                continue;
+            }
             if let Some((d, turned)) = &dup {
                 let (mut info, mut res) = (DXGI_OUTDUPL_FRAME_INFO::default(), None);
                 // While the glass moves nobody waits for the monitor.
@@ -648,7 +656,7 @@ fn work(mut press: Press, wish: Arc<Mutex<Wish>>, told: Arc<Told>, quit: Arc<Ato
                             let all = RECT { left: 0, top: 0, right: press.behind.w as i32, bottom: press.behind.h as i32 };
                             let whole = !have || now.pieces != before.pieces;
                             if let Ok(new) = unsafe { press.take(&t, *turned, if whole { all } else { cut }, whole) } {
-                                (fresh, have) = (new, true);
+                                (fresh, have, looked) = (new, true, Instant::now());
                             }
                         }
                         lost = unsafe { d.ReleaseFrame() }.is_err();
