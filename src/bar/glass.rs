@@ -23,6 +23,9 @@ pub const MOST: usize = 8;
 /// So long what is behind the glass is left alone after a look. With the wait for the next picture of the monitor that
 /// makes about sixty looks a second.
 const BEHIND: Duration = Duration::from_micros(10_500);
+/// The same when nothing has changed for a while, although Windows says so all the time. A moving
+/// wallpaper does that to the whole monitor.
+const CALM: Duration = Duration::from_millis(33);
 /// The softened pictures get half as big so many times.
 const DEEP: usize = 5;
 
@@ -614,7 +617,7 @@ impl Drop for Pane {
 fn work(mut press: Press, wish: Arc<Mutex<Wish>>, told: Arc<Told>, quit: Arc<AtomicBool>, frozen: bool) {
     let mut dup: Option<(IDXGIOutputDuplication, DXGI_MODE_ROTATION)> = None;
     let (mut before, mut retry) = (Wish::default(), Instant::now());
-    let (mut have, mut flowed, mut looked) = (false, Instant::now(), Instant::now());
+    let (mut have, mut flowed, mut looked, mut same) = (false, Instant::now(), Instant::now(), 0u32);
     let (w, h) = (press.screen.right - press.screen.left, press.screen.bottom - press.screen.top);
     while !quit.load(Relaxed) {
         let now = wish.lock().unwrap().clone();
@@ -637,7 +640,7 @@ fn work(mut press: Press, wish: Arc<Mutex<Wish>>, told: Arc<Told>, quit: Arc<Ato
             let mut lost = false;
             // What is behind it is looked at about sixty times a second, on a fast monitor too. What
             // changes meanwhile adds up, so nothing is missed. The glass itself moves as fast as it can.
-            if let Some(rest) = BEHIND.checked_sub(looked.elapsed()).filter(|_| have && now == before) {
+            if let Some(rest) = (if same > 40 { CALM } else { BEHIND }).checked_sub(looked.elapsed()).filter(|_| have && now == before) {
                 std::thread::park_timeout(rest);
                 continue;
             }
@@ -659,6 +662,7 @@ fn work(mut press: Press, wish: Arc<Mutex<Wish>>, told: Arc<Told>, quit: Arc<Ato
                             let whole = !have || now.pieces != before.pieces;
                             if let Ok(new) = unsafe { press.take(&t, *turned, if whole { all } else { cut }, whole) } {
                                 (fresh, have, looked) = (new, true, Instant::now());
+                                same = if new { 0 } else { same.saturating_add(1) };
                             }
                         }
                         lost = unsafe { d.ReleaseFrame() }.is_err();

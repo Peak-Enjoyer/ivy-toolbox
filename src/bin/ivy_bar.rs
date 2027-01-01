@@ -240,6 +240,17 @@ impl App {
         }
         self.last.retain(|_, h| self.wins.iter().any(|w| w.h == *h));
         let list = self.known.apps(&self.wins, &self.cfg.pins, self.front);
+        #[cfg(debug_assertions)]
+        {
+            let now: Vec<String> = list.iter().map(|a| format!("{}{}{}", a.name, if a.wins.is_empty() { "" } else { "*" }, if a.calls { "!" } else { "" })).collect();
+            thread_local!(static WAS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(vec![]) });
+            WAS.with_borrow_mut(|w| {
+                if *w != now {
+                    eprintln!("apps +{:?} -{:?}", now.iter().filter(|a| !w.contains(a)).collect::<Vec<_>>(), w.iter().filter(|a| !now.contains(a)).collect::<Vec<_>>());
+                    *w = now;
+                }
+            });
+        }
         for b in self.bars.iter_mut().filter(|b| b.ready) {
             let mut icons = serde_json::Map::new();
             for a in &list {
@@ -284,6 +295,10 @@ impl App {
                     let (s, a) = (b.v.place.scale, b.v.area);
                     b.hull = p.iter().filter(|p| p.bar).map(|p| RECT { left: a.left + (p.x * s) as i32, top: a.top + (p.y * s) as i32, right: a.left + ((p.x + p.w) * s) as i32, bottom: a.top + ((p.y + p.h) * s) as i32 }).reduce(|a, b| RECT { left: a.left.min(b.left), top: a.top.min(b.top), right: a.right.max(b.right), bottom: a.bottom.max(b.bottom) });
                     b.moved += 1;
+                    // Its first sign of life. If it is not wanted now, it goes to sleep.
+                    if b.moved == 1 && !b.v.is_up() {
+                        b.sinking = Some(Instant::now());
+                    }
                     b.busy = m["busy"].as_bool().unwrap_or(false);
                     b.v.pieces(p, more);
                 }
@@ -669,6 +684,9 @@ fn main() -> windows::core::Result<()> {
                     (WM_TIMER, TURN) => {
                         app.turn();
                         app.looked_up();
+                        if app.known.soon {
+                            DIRTY.set(true);
+                        }
                     }
                     (LOOKED_UP, _) => app.looked_up(),
                     (SENSED, _) => {

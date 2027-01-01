@@ -3,6 +3,7 @@
 use super::Pin;
 use serde::Serialize;
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 use windows::core::{w, Interface, BOOL, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
@@ -132,6 +133,52 @@ pub struct Known {
     pub calls: Vec<isize>,
     /// programs in the order they came, so none jumps about
     order: Vec<String>,
+    steady: Steady<Win>,
+    /// something came or went just now: look again in a moment
+    pub soon: bool,
+}
+
+/// Windows that only flash up for a moment get no icon, and a program that closes one window and
+/// opens the next, as at its start, keeps the one it has.
+struct Steady<T> {
+    /// handle, when it came, when it was last there
+    seen: Vec<(isize, Instant, Instant, T)>,
+    begun: bool,
+}
+
+impl<T> Default for Steady<T> {
+    fn default() -> Self {
+        Steady { seen: vec![], begun: false }
+    }
+}
+
+const COMES: Duration = Duration::from_millis(260);
+const GOES: Duration = Duration::from_millis(420);
+
+impl<T: Clone> Steady<T> {
+    /// What is to be shown, and whether that will change without anything new happening.
+    fn pass(&mut self, now: Instant, list: Vec<(isize, T)>) -> (Vec<T>, bool) {
+        // What was there from the beginning is shown at once.
+        let born = if self.begun { now } else { now - COMES };
+        self.begun = true;
+        let mut out = vec![];
+        for (h, t) in &list {
+            match self.seen.iter_mut().find(|s| s.0 == *h) {
+                Some(s) => (s.2, s.3) = (now, t.clone()),
+                None => self.seen.push((*h, born, now, t.clone())),
+            }
+        }
+        self.seen.retain(|s| now - s.2 < GOES && (s.2 == now || s.2 - s.1 >= COMES));
+        let mut soon = false;
+        // In the order of Windows, then the ones that just went.
+        for s in list.iter().filter_map(|l| self.seen.iter().find(|s| s.0 == l.0)).chain(self.seen.iter().filter(|s| s.2 != now)) {
+            if now - s.1 >= COMES {
+                out.push(s.3.clone());
+            }
+            soon |= now - s.1 < COMES || s.2 != now;
+        }
+        (out, soon)
+    }
 }
 
 impl Known {
@@ -139,7 +186,8 @@ impl Known {
         let list: Vec<(HWND, u32)> = every().into_iter().filter(|h| belongs(*h)).map(|h| { let mut pid = 0; unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) }; (h, pid) }).collect();
         self.keys.retain(|(h, p), _| list.iter().any(|(a, b)| a.0 as isize == *h && b == p));
         self.calls.retain(|h| list.iter().any(|(a, _)| a.0 as isize == *h));
-        list.into_iter()
+        let all = list
+            .into_iter()
             .map(|(h, pid)| {
                 let id = (h.0 as isize, pid);
                 if !self.keys.contains_key(&id) {
@@ -154,9 +202,12 @@ impl Known {
                     self.keys.insert(id, (key, exe));
                 }
                 let (key, exe) = self.keys[&id].clone();
-                Win { h: id.0, title: text(|b| unsafe { GetWindowTextW(h, b) }), key, exe }
+                (id.0, Win { h: id.0, title: text(|b| unsafe { GetWindowTextW(h, b) }), key, exe })
             })
-            .collect()
+            .collect();
+        let (wins, soon) = self.steady.pass(Instant::now(), all);
+        self.soon = soon;
+        wins
     }
 
     /// Pinned ones first, in their order, then the others as they came.
@@ -450,6 +501,22 @@ mod tests {
         assert!(v[0].active && v[0].pinned && v[0].wins.len() == 1 && !v[1].active);
         assert_eq!(keys(v), ["b", "a", "c"]);
         assert_eq!(keys(k.apps(&[win(3, "c")], &pins, 3)), ["b", "c"]);
+    }
+
+    #[test]
+    fn what_only_flashes_up_gets_no_icon() {
+        let (mut s, t) = (Steady::default(), Instant::now());
+        let at = |ms| t + Duration::from_millis(ms);
+        // At the start everything is there at once.
+        assert_eq!(s.pass(at(0), vec![(1, "a")]), (vec!["a"], false));
+        // A new one has to stay for a moment; one that is gone before is never seen.
+        assert_eq!(s.pass(at(100), vec![(2, "b"), (1, "a")]), (vec!["a"], true));
+        assert_eq!(s.pass(at(200), vec![(1, "a")]), (vec!["a"], false));
+        assert_eq!(s.pass(at(300), vec![(3, "c"), (1, "a")]), (vec!["a"], true));
+        assert_eq!(s.pass(at(600), vec![(3, "c"), (1, "a")]), (vec!["c", "a"], false));
+        // One that went stays a little longer, in case the next one is on its way.
+        assert_eq!(s.pass(at(700), vec![(3, "c")]), (vec!["c", "a"], true));
+        assert_eq!(s.pass(at(1100), vec![(3, "c")]), (vec!["c"], false));
     }
 
     /// Only looks: `cargo test --lib -- --ignored --nocapture real_apps`
