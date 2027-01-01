@@ -100,6 +100,14 @@ The cooler picture `screen:glow` (`GLOW_ITEM`) is `Glow::on_cooler`: the colors 
 lamp for each place, as the LEDs have it: that draws hard rays round the middle, which was "Color" in 4.2.0 and is now
 `screen:disco`. Both follow the strip while the PC's lights are off.
 
+How the Equalizer moves (`feel`, `modes::FEELS`): `Audio::punch` is the range of the kick drum (35 to 130 Hz), not as loud
+as it is but measured between its own quietest and loudest of the last seconds, because pressed music is loud all the
+time. Every band is stretched the same way (`contrast`). A hit reaches all lamps, wherever they are (`hit`), and the rest
+steps back between hits (`duck`). "Classic" is exactly the Equalizer up to 4.2.0. Everything goes through the strip's
+`Player::beat`, so the PC, the cooler and the side monitors move alike. Measured with made-up techno at 132 beats a
+minute and full sensitivity, the lamp that swings least (10th to 90th percentile) moves by 2 % in Classic, 32 % in
+Dynamic, 55 % in Big bass and 75 % in Techno.
+
 ## IVY Bright and IVY Volume
 
 - `src/bright.rs`: one brightness for every monitor. DDC/CI (VCP code `0x10`) where the monitor answers,

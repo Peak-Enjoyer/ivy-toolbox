@@ -126,6 +126,9 @@ pub struct Analyser {
     top: f32,
     top_rms: f32,
     top_chroma: f32,
+    /// loudest and quietest the kick drum's range has been lately
+    low_hi: f32,
+    low_lo: f32,
     flux: f32,
     since: f32,
     turn: u32,
@@ -135,7 +138,7 @@ pub struct Analyser {
 impl Analyser {
     pub fn new(rate: f32) -> Analyser {
         let hann = |n: usize| (0..n).map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / n as f32).cos()).collect();
-        Analyser { rate, ring: vec![0.0; LONG], side: vec![(0.0, 0.0); LONG], at: 0, win: hann(N), long: hann(LONG), prev: vec![0.0; N / 2], top: 0.0, top_rms: 0.0, top_chroma: 0.0, flux: 0.0, since: 1.0, turn: 0, out: Audio::default() }
+        Analyser { rate, ring: vec![0.0; LONG], side: vec![(0.0, 0.0); LONG], at: 0, win: hann(N), long: hann(LONG), prev: vec![0.0; N / 2], top: 0.0, top_rms: 0.0, top_chroma: 0.0, low_hi: 0.0, low_lo: 0.0, flux: 0.0, since: 1.0, turn: 0, out: Audio::default() }
     }
 
     pub fn push(&mut self, l: f32, r: f32) {
@@ -194,6 +197,15 @@ impl Analyser {
         }
         let low = o.bands[..6].iter().cloned().fold(0.0, f32::max);
         o.bass = ((low - 0.35) / 0.65).clamp(0.0, 1.0);
+        // How hard the bass hits. Techno is loud all the time, so what counts is not how loud the
+        // kick drum's range is, but how far it stands out of its own last seconds.
+        let low = (((35.0 / hz) as usize).max(1)..=(130.0 / hz) as usize).map(|i| mag[i] * mag[i]).sum::<f32>().sqrt();
+        self.low_hi = (self.low_hi - self.low_hi * (dt / 5.0)).max(low);
+        self.low_lo += (low - self.low_lo) * (dt / if low < self.low_lo { 0.05 } else { 2.5 }).min(1.0);
+        let span = (self.low_hi - self.low_lo).max(self.low_hi * 0.35).max(1e-5);
+        // Music with hardly any bass must not flash with the little there is.
+        let there = (self.low_hi / (self.top * 0.25)).min(1.0);
+        o.punch = if quiet { 0.0 } else { ((low - self.low_lo) / span).clamp(0.0, 1.0) * there };
         let (mut a, mut b) = (0.0, 1e-6);
         for (k, v) in o.bands.iter().enumerate() {
             a += k as f32 / 23.0 * v * v;
@@ -274,9 +286,9 @@ fn fft(re: &mut [f32], im: &mut [f32]) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
-    fn run(an: &mut Analyser, secs: f32, f: impl Fn(f32) -> f32) -> Vec<Audio> {
+    pub(crate) fn run(an: &mut Analyser, secs: f32, f: impl Fn(f32) -> f32) -> Vec<Audio> {
         let step = 576;
         let mut res = vec![];
         let mut i = 0usize;
@@ -315,6 +327,35 @@ mod tests {
             let n = o.last().unwrap().beat_id;
             assert!((18..=22).contains(&n), "heard {n} of 20 beats at volume {vol}");
         }
+    }
+    /// A techno track, pressed to full loudness: kicks, a rolling bass between them, and hats.
+    pub(crate) fn techno(t: f32) -> f32 {
+        let (beat, tau) = (60.0 / 132.0, std::f32::consts::TAU);
+        let (p, q) = (t % beat, t % (beat / 4.0));
+        let kick = (tau * (48.0 * p + 9.0 * (1.0 - (-p * 30.0).exp()))).sin() * (-p * 9.0).exp();
+        let bass = (tau * 55.0 * t).sin() * (-q * 9.0).exp() * if p < beat / 4.0 { 0.0 } else { 0.5 };
+        let hat = ((t * 91_733.0).sin() * 43_758.547).fract() * (-((t + beat / 2.0) % beat) * 28.0).exp() * 0.25;
+        let pad = 0.16 * ((tau * 220.0 * t).sin() + (tau * 331.0 * t).sin() + (tau * 1320.0 * t).sin() * 0.6);
+        ((kick * 1.5 + bass + hat + pad) * 1.6).tanh() * 0.9
+    }
+    #[test]
+    fn a_kick_stands_out_of_loud_techno() {
+        let mut an = Analyser::new(48000.0);
+        run(&mut an, 4.0, techno);
+        let beat = 60.0 / 132.0;
+        let o = run(&mut an, beat * 16.0, techno);
+        // `run` starts its clock anew, so the beats lie at whole multiples.
+        let (mut on, mut off) = (vec![], vec![]);
+        for (i, a) in o.iter().enumerate() {
+            let p = (i as f32 * 0.012) % beat;
+            if (0.05..0.12).contains(&p) { on.push(a.punch) } else if (0.3..0.42).contains(&p) { off.push(a.punch) }
+        }
+        let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
+        assert!(mean(&on) > mean(&off) * 2.0 && mean(&on) > 0.7, "kick {} between {}", mean(&on), mean(&off));
+        // A tone that only hums along is no hit.
+        let mut an = Analyser::new(48000.0);
+        let hum = run(&mut an, 12.0, |t| 0.5 * (t * 60.0 * 6.283).sin()).pop().unwrap();
+        assert!(hum.punch < 0.1 && hum.bass > 0.8, "{}", hum.punch);
     }
     #[test]
     fn silence_is_dark() {

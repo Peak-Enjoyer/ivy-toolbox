@@ -294,6 +294,8 @@ pub fn run(sh: Arc<Shared>, latest: Arc<Mutex<Arc<Screen>>>, grids: Grids) {
     // which lamps the cells of each monitor are next to, and whether they dance with them
     let mut near: HashMap<String, Lens> = HashMap::new();
     let mut dance = false;
+    // the strip's music has hits that must not be smoothed away
+    let mut quick = false;
     let mut soft: HashMap<String, Vec<C>> = HashMap::new();
     let (mut cfg, mut main_name) = (SideCfg::default(), String::new());
     let (mut rev, mut screens) = (u64::MAX, u64::MAX);
@@ -307,7 +309,7 @@ pub fn run(sh: Arc<Shared>, latest: Arc<Mutex<Arc<Screen>>>, grids: Grids) {
         // ---- settings and monitors
         let (r, s) = (sh.rev.load(Relaxed), sh.screens.load(Relaxed));
         if r != rev || s != screens {
-            let (new, name) = { let c = sh.cfg.lock().unwrap(); dance = dances(&c); (shown(&c), c.display.clone()) };
+            let (new, name) = { let c = sh.cfg.lock().unwrap(); dance = dances(&c); quick = c.modes.get(&c.mode).map_or(c.mode == "eq", |m| crate::modes::quick(&c.mode, m)); (shown(&c), c.display.clone()) };
             near.clear();
             if s != screens || name != main_name {
                 all = capture::displays();
@@ -394,6 +396,9 @@ pub fn run(sh: Arc<Shared>, latest: Arc<Mutex<Arc<Screen>>>, grids: Grids) {
         last = Instant::now();
         let scr = latest.lock().unwrap().clone();
         let lamps: Vec<(C, f32)> = if cfg.style == "strip" { sh.lamps.lock().unwrap().iter().map(|c| (C(c.0 * c.0, c.1 * c.1, c.2 * c.2), 0.2 + c.peak())).collect() } else { vec![] };
+        // How long the colors take. What dances has its own rise and fall already.
+        let calm = (cfg.smooth / 100.0).powi(2) * 2.0;
+        let pace = |strip: bool| if quick && (strip || dance) { calm.min(0.05) } else { calm };
         let (beat, tone) = if dance && lamps.is_empty() { sh.beat.lock().unwrap().clone() } else { Default::default() };
         let aspect = (m.rect.right - m.rect.left) as f32 / (m.rect.bottom - m.rect.top).max(1) as f32;
         if scr.ok() || !lamps.is_empty() {
@@ -433,7 +438,7 @@ pub fn run(sh: Arc<Shared>, latest: Arc<Mutex<Arc<Screen>>>, grids: Grids) {
                     lens.dance(from, vivid, gain, by, &beat, tone)
                 };
                 let cur = soft.entry(d.name.clone()).or_default();
-                glide(cur, &to, dt, (cfg.smooth / 100.0).powi(2) * 2.0);
+                glide(cur, &to, dt, if own { calm } else { pace(strip) });
                 res.insert(d.name.clone(), Grid { w: lens.w, h: lens.h, px: cur.clone() });
             }
             if over || wins.contains_key(&over_name) {
@@ -460,7 +465,7 @@ pub fn run(sh: Arc<Shared>, latest: Arc<Mutex<Arc<Screen>>>, grids: Grids) {
                         None => lens.look(from, vivid, gain),
                     };
                     let cur = soft.entry(over_name.clone()).or_default();
-                    glide(cur, &to, dt, (cfg.smooth / 100.0).powi(2) * 2.0);
+                    glide(cur, &to, dt, pace(strip));
                     res.insert(over_name.clone(), Grid { w: lens.w, h: lens.h, px: cur.clone() });
                 }
             }

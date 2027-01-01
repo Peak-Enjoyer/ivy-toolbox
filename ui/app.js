@@ -894,6 +894,20 @@ function coolerPick(p) {
   };
   return el("div", { className: "chips quick", role: "group", "aria-label": "Cooler screen" }, el("span", {}, "Cooler:"), ...COOLERS[p.id].map(([v, n]) => el("button", { "aria-pressed": now === v, onclick: () => pick(v) }, n)));
 }
+// How Sound Mountains move, from calm to wild: one click under the card.
+function stylePick(p) {
+  const key = "/modes/" + p.mode, q = mode(p.mode).params.find(x => x.key === "feel"), kept = ((S.cfg.sync.tweaks || {})[p.id] || {})[key] ?? S.cfg.modes[p.mode] ?? {}, now = (kept.vals || {}).feel ?? q.def;
+  const pick = i => {
+    const v = { colors: [...(kept.colors || [])], vals: { ...kept.vals, feel: i } };
+    ((S.cfg.sync.tweaks ||= {})[p.id] ||= {})[key] = v;
+    send("preset_set", { id: p.id, key, value: v });
+    if (presetOn(p)) S.cfg.modes[p.mode] = structuredClone(v); else send("preset", { id: p.id });
+    drawSync();
+  };
+  return el("div", { className: "chips quick", role: "group", "aria-label": "How it moves" }, el("span", {}, "Moves:"), ...q.list.map((n, i) => el("button", { "aria-pressed": now === i, onclick: () => pick(i) }, n)));
+}
+const FEEL_WORDS = ["Slow and soft, for calm evenings.", "As loud as the music is, bass below and treble above.", "Every sound that stands out, and the bass reaches all lights.", "Every kick lights up everything, the rest steps back.", "Nearly dark between the kicks, full light on every one."];
+const FLASHES = "This style flashes with the beat. “Soften flashes” in the settings makes it calmer.";
 /* ---- personal presets: fifteen places of one's own */
 const presetColors = p => {
   const kept = ((((S.cfg.sync.tweaks || {})[p.id] || {})["/modes/" + p.mode]) || {}).colors || [], on = S.presets_sync.find(presetOn);
@@ -956,13 +970,13 @@ function drawSync() {
   const on = S.presets_sync.find(presetOn);
   const card = p => {
     const colors = presetColors(p);
-    return el("div", { className: "pbox" + (p.id === "load" ? " wide" : "") },
+    return el("div", { className: "pbox" + (COOLERS[p.id] ? " wide" : "") },
       el("button", { className: "preset", "aria-pressed": on === p, onclick: () => send("preset", { id: p.id }) },
         el("img", { src: url("thumb", p.cooler), alt: "", loading: "lazy" }),
         el("span", { className: "bar", style: colors.length > 1 ? `background:linear-gradient(90deg,${colors.join(",")})` : "" }),
         el("span", { className: "words" }, el("b", {}, p.name), el("small", {}, p.about))),
       el("button", { className: "edit", title: "Change its settings", "aria-label": "Edit " + p.name, onclick: () => openPreset(p) }, "Edit"),
-      ...(p.id === "load" ? [el("div", { className: "wide1" }, quickPick(p), coolerPick(p))] : COOLERS[p.id] ? [coolerPick(p)] : []));
+      ...(COOLERS[p.id] ? [el("div", { className: "wide1" }, p.id === "load" ? quickPick(p) : stylePick(p), coolerPick(p))] : []));
   };
   $("#sync").replaceChildren(el("div", { className: "head" }, syncSwitch(),
       ...(S.cfg.sync.before ? [button("Back to how it was", () => send("preset_off"))] : [])),
@@ -1013,6 +1027,8 @@ function drawPreset(p) {
   if (p.id === "load") all.push(field("Everything shows", [...READINGS, ["", "Each part its own"]], g.load.all, v => { set("/glow/load/all", v); g.load.all = v; drawSync(); }));
   // The program changes more along with it and sends the page everything anew.
   if (canMix) all.push(flip("Colors of your screen", mix, v => { put("screen", v ? 1 : 0); drawSync(); }, "Mixes it with Screen Ambience: the music still sets how bright everything is, but the colors come from your main screen. For the strip, the PC, the cooler and the side monitors."));
+  const style = m.params.find(q => q.key === "feel");
+  if (style) { const at = val(m, style); all.push(field("How it moves", style.list.map((t, i) => [i, t]), at, v => { put("feel", +v); drawSync(); }), hint(FEEL_WORDS[at] + (at > 2 ? " " + FLASHES : "")), (q => slider(q.label, q.min, q.max, val(m, q), pc, v => put("sense", v)))(m.params.find(q => q.key === "sense"))); }
   // Disco is a switch of its own here: the same picture in another shape.
   const disco = f.item === "screen:disco", cool = disco ? "screen:glow" : f.item;
   const offers = (COOLERS[p.id] || []).filter(([v]) => v !== "screen:disco").map(([v, , n]) => [v, n]);
@@ -1050,7 +1066,7 @@ function drawPreset(p) {
     light.push(colorEditor([...colors(m)], min, max, list => { fx().colors = [...list]; saveFx(); }));
   }
   for (const q of m.params) {
-    if (!shown(m, q) || q.key === "screen" || oneReading && /^(left|right|heat|[cgm](green|red))$/.test(q.key)) continue;
+    if (!shown(m, q) || /^(screen|feel|sense)$/.test(q.key) && canMix || oneReading && /^(left|right|heat|[cgm](green|red))$/.test(q.key)) continue;
     const v = val(m, q);
     if (q.kind === "choice") light.push(field(q.label, q.list.map((t, i) => [i, t]), v, x => { put(q.key, +x); drawSync(); }));
     else if (q.kind === "toggle") light.push(flip(q.label, v > .5, x => { put(q.key, x ? 1 : 0); drawSync(); }));
@@ -1411,6 +1427,7 @@ function drawSide() {
       const s = el("select", {}, ...p.list.map((t, i) => el("option", { value: i, selected: i === v }, t)));
       s.onchange = () => { put(p.key, +s.value); drawSide(); };
       kids.push(el("label", { className: "field" }, p.label, s));
+      if (p.key === "feel") kids.push(el("p", { className: "hint" }, FEEL_WORDS[v] + (v > 2 ? " " + FLASHES : "")));
       continue;
     }
     if (p.kind === "toggle") kids.push(flip(p.label, v > .5, on => { put(p.key, on ? 1 : 0); if (p.key === "heat" || p.key === "screen") drawSide(); }));

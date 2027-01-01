@@ -1225,7 +1225,7 @@ mod tests {
         let lay = Layout::new(15, 41, 15, 0, true, 2.39);
         for together in [true, false] {
             let run = |inp: &mut Inputs, on: f32| {
-                let set = ModeCfg { vals: HashMap::from([("screen".to_string(), on)]), colors: vec!["#800000".into()] };
+                let set = ModeCfg { vals: HashMap::from([("screen".to_string(), on), ("feel".to_string(), 1.0)]), colors: vec!["#800000".into()] };
                 let mut c = Config::default();
                 (c.mode, c.glow.mode, c.glow.together) = ("eq".into(), "eq".into(), together);
                 c.modes.insert("eq".into(), set.clone());
@@ -1268,7 +1268,7 @@ mod tests {
         inp.audio.bands = [0.7; 24];
         let lay = Layout::new(15, 41, 15, 0, true, aspect);
         for (mode, on, together) in [("eq", 1.0, true), ("eq", 0.0, true), ("eq", 1.0, false), ("sync", 0.0, true)] {
-            let set = ModeCfg { vals: HashMap::from([("screen".to_string(), on)]), colors: vec!["#d6ff0a".into()] };
+            let set = ModeCfg { vals: HashMap::from([("screen".to_string(), on), ("feel".to_string(), 1.0)]), colors: vec!["#d6ff0a".into()] };
             let mut c = Config::default();
             (c.mode, c.glow.mode, c.glow.together, c.glow.ambience.look) = (mode.into(), mode.into(), together, "right".into());
             c.modes.insert("eq".into(), set.clone());

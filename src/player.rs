@@ -107,7 +107,7 @@ impl Player {
             paint: &inp.paint,
         };
         self.fx.step(&c, &mut self.raw);
-        let tau = inp.calm * calm_share(self.def);
+        let tau = inp.calm * calm_share(self.def) * if self.def.id == "eq" { feel(&self.vals).calm } else { 1.0 };
         if let Some(u) = &mut self.under {
             u.step(lay, inp, dt);
             let k = if tau > 0.001 && self.beat.len() == lay.n { follow(dt, tau) } else { 1.0 };
@@ -203,7 +203,7 @@ mod tests {
         let main = main_color(&screen);
         assert!(main.0 > main.2 && main.0 > main.1 * 3.0, "the cover is what counts: {main:?}");
         let mut inp = Inputs { main, screen: std::sync::Arc::new(screen), calm: 0.125, ..Default::default() };
-        let set = ModeCfg { vals: HashMap::from([("screen".to_string(), 1.0)]), colors: vec!["#00ff00".into()] };
+        let set = ModeCfg { vals: HashMap::from([("screen".to_string(), 1.0), ("feel".to_string(), 1.0)]), colors: vec!["#00ff00".into()] };
         assert_eq!(needs(def("eq").unwrap(), &set.vals), AUDIO | SCREEN | MIX);
         assert_eq!(needs(def("eq").unwrap(), &HashMap::new()), AUDIO);
         let mut p = Player::new(def("eq").unwrap(), set.vals.clone(), &set.colors, 1);
@@ -219,11 +219,58 @@ mod tests {
         assert!(quiet.iter().zip(&loud).all(|(q, l)| q.peak() < l.peak() * 0.15), "silence is dark");
         assert!(p.beat.len() == lay.n && p.beat.iter().all(|b| *b > 0.9));
         // Switched off, its own colors are back.
-        p.tune(ModeCfg { vals: HashMap::new(), colors: set.colors.clone() }, None);
+        p.tune(ModeCfg { vals: HashMap::from([("feel".to_string(), 1.0)]), colors: set.colors.clone() }, None);
         let own = run(&mut p, 1.0);
         assert!(p.beat.is_empty() && own.iter().all(|c| c.1 > 0.7 && c.1 > c.0 && c.1 > c.2));
         // A black screen stays black.
         assert_eq!(dye(BLACK, BLACK), BLACK);
+    }
+
+    /// The styles, with loud techno and at full sensitivity, where the user saw steady lights:
+    /// every lamp has to swing with the kicks, and more so from style to style.
+    #[test]
+    fn loud_techno_moves_every_light() {
+        use crate::audio::{tests::techno, Analyser};
+        let lay = Layout::new(15, 41, 15, 0, true, 2.39);
+        let (mut an, mut i, mut heard) = (Analyser::new(48000.0), 0usize, vec![]);
+        for _ in 0..900 {
+            for _ in 0..800 {
+                let v = techno(i as f32 / 48000.0);
+                an.push(v, v);
+                i += 1;
+            }
+            an.analyse(1.0 / 60.0);
+            heard.push(an.out.clone());
+        }
+        // The smallest swing of any lamp, from its dark moments to its bright ones.
+        let swing = |feel: f32, heard: &[Audio]| {
+            let vals = HashMap::from([("screen".to_string(), 1.0), ("sense".to_string(), 100.0), ("base".to_string(), 0.0), ("feel".to_string(), feel)]);
+            let mut p = Player::new(def("eq").unwrap(), vals, &[], 1);
+            let mut seen = vec![vec![]; lay.n];
+            for (k, a) in heard.iter().enumerate() {
+                p.step(&lay, &Inputs { audio: a.clone(), main: WHITE, calm: 0.125, ..Default::default() }, 1.0 / 60.0);
+                if k > 400 {
+                    seen.iter_mut().zip(&p.beat).for_each(|(s, b)| s.push(*b));
+                }
+            }
+            seen.iter_mut().map(|s| { s.sort_by(f32::total_cmp); s[s.len() * 9 / 10] - s[s.len() / 10] }).fold(1.0, f32::min)
+        };
+        let all: Vec<f32> = (0..5).map(|f| swing(f as f32, &heard)).collect();
+        assert!(all[1] < 0.2 && all[2] > 0.25 && all[3] > 0.45 && all[4] > 0.7, "{all:?}");
+        assert!(all[1] < all[2] && all[2] < all[3] && all[3] < all[4], "{all:?}");
+        // A song without a kick drum does not flash in any style.
+        let (mut an, mut i, mut song) = (Analyser::new(48000.0), 0usize, vec![]);
+        for _ in 0..900 {
+            for _ in 0..800 {
+                let t = i as f32 / 48000.0;
+                let v = 0.2 * ((t * 330.0 * 6.283).sin() + (t * 494.0 * 6.283).sin()) * (0.7 + 0.3 * (t * 2.0).sin()) + 0.004 * (t * 60.0 * 6.283).sin() * (t * 9.0).sin();
+                an.push(v, v);
+                i += 1;
+            }
+            an.analyse(1.0 / 60.0);
+            song.push(an.out.clone());
+        }
+        assert!(song[400..].iter().all(|a| a.punch < 0.25), "{:?}", song.iter().map(|a| a.punch).fold(0.0, f32::max));
     }
 
     /// Every mode, on odd strips, with every slider at both ends: no crash, no NaN, no nonsense values.

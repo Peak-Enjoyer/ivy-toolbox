@@ -57,6 +57,44 @@ const fn c(key: &'static str, label: &'static str, list: &'static [&'static str]
 /// What one side of the PC mode can show.
 pub const GAUGES: &[&str] = &["CPU usage", "CPU temperature", "CPU usage, colored by heat", "GPU usage", "GPU temperature", "GPU usage, colored by heat", "Memory in use", "VRAM in use", "VRAM temperature"];
 
+/// Styles of the Equalizer, from calm to wild.
+pub const FEELS: &[&str] = &["Smooth", "Classic", "Dynamic", "Big bass", "Techno"];
+
+/// What a style means. All shares are 0..1, times in seconds.
+pub struct Feel {
+    /// how much a sound has to stand out of its own last seconds, instead of just being loud
+    contrast: f32,
+    /// how much of a hit of the bass reaches every light, wherever it is
+    hit: f32,
+    /// the higher, the more only real kicks count and not the bass rolling between them
+    power: f32,
+    /// how much everything else steps back between the hits
+    duck: f32,
+    /// how fast sounds and hits come up and die away
+    rise: f32,
+    fall: f32,
+    tail: f32,
+    /// share of the setting against flicker
+    pub calm: f32,
+}
+
+/// The style set for the Equalizer. Number 1 is how it was before there were styles.
+pub fn feel(vals: &HashMap<String, f32>) -> Feel {
+    let f = |contrast, hit, power, duck, rise, fall, tail, calm| Feel { contrast, hit, power, duck, rise, fall, tail, calm };
+    match vals.get("feel").copied().unwrap_or(2.0) as usize {
+        0 => f(0.35, 0.3, 1.3, 0.0, 0.05, 0.40, 0.45, 1.5),
+        1 => f(0.0, 0.0, 1.0, 0.0, 0.01, 0.11, 0.1, 1.0),
+        3 => f(0.9, 1.0, 2.4, 0.72, 0.008, 0.08, 0.16, 0.15),
+        4 => f(1.0, 1.0, 3.0, 0.95, 0.006, 0.07, 0.13, 0.0),
+        _ => f(0.8, 0.85, 2.0, 0.5, 0.008, 0.10, 0.18, 0.3),
+    }
+}
+
+/// The side monitors may not blur the hits of these away.
+pub fn quick(id: &str, m: &crate::config::ModeCfg) -> bool {
+    id == "eq" && m.vals.get("feel").copied().unwrap_or(2.0) >= 2.0
+}
+
 macro_rules! modes {
     ($( $id:literal, $name:literal, $group:literal, $needs:expr, $about:literal, [$($p:expr),*], [$($c:literal),*]; )*) => {
         &[ $( ModeDef { id: $id, name: $name, group: $group, about: $about, needs: $needs, params: &[$($p),*], colors: &[$($c),*] } ),* ]
@@ -77,7 +115,7 @@ pub static MODES: &[ModeDef] = modes![
         [s("punch", "Bass strength", 65.0), s("vivid", "Vividness", 45.0), s("smooth", "Smoothness", 25.0)], [];
     // ---- Music
     "eq", "Equalizer", "Music", AUDIO, "Bass at the bottom, treble at the top, both sides alike.",
-        [t("screen", "Colors of your screen", false), s("sense", "Sensitivity", 50.0), s("base", "Background glow", 10.0), t("flip", "Bass at the top", false)], ["#ff1744", "#ff6d00", "#ffd600", "#00e676", "#00b0ff", "#7c4dff"];
+        [t("screen", "Colors of your screen", false), c("feel", "How it moves", FEELS, 2.0), s("sense", "Sensitivity", 50.0), s("base", "Background glow", 10.0), t("flip", "Bass at the top", false)], ["#ff1744", "#ff6d00", "#ffd600", "#00e676", "#00b0ff", "#7c4dff"];
     "vu", "Sound Towers", "Music", AUDIO, "Left and right volume climb the sides and meet at the top.",
         [s("sense", "Sensitivity", 50.0), s("fall", "Fall speed", 50.0), t("dot", "Peak dot", true)], ["#00e676", "#c6ff00", "#ffc400", "#ff1744"];
     "shock", "Shockwave", "Music", AUDIO, "Each kick drum sends a ring out from the top centre.",
@@ -265,10 +303,12 @@ pub struct Audio {
     pub bright: f32,
     pub beat_id: u32,
     pub beat: f32,
+    /// how hard the bass hits right now, measured against its own last seconds
+    pub punch: f32,
 }
 impl Default for Audio {
     fn default() -> Self {
-        Audio { left: 0.0, right: 0.0, level: 0.0, bass: 0.0, bands: [0.0; 24], chroma: [0.0; 12], bright: 0.4, beat_id: 0, beat: 0.0 }
+        Audio { left: 0.0, right: 0.0, level: 0.0, bass: 0.0, bands: [0.0; 24], chroma: [0.0; 12], bright: 0.4, beat_id: 0, beat: 0.0, punch: 0.0 }
     }
 }
 
@@ -715,12 +755,24 @@ pub fn make(id: &str, seed: u64) -> Box<dyn Fx> {
         // ------------------------------------------------ Music
         "eq" => {
             let mut lv = [0.0f32; 24];
+            // the loudest and quietest every band has been lately, and the hit of the bass
+            let (mut hi, mut lo, mut hit) = ([0.0f32; 24], [0.0f32; 24], 0.0f32);
             fx(move |c, o| {
+                let feel = feel(c.vals);
                 let g = 0.6 + c.p("sense") * 0.8;
-                for (a, b) in lv.iter_mut().zip(&c.audio.bands) {
-                    let w = (b * g).min(1.0);
-                    *a += (w - *a) * follow(c.dt, if w > *a { 0.01 } else { 0.11 });
+                for (k, b) in c.audio.bands.iter().enumerate() {
+                    hi[k] = (hi[k] + (b - hi[k]) * follow(c.dt, 3.0)).max(*b);
+                    lo[k] += (b - lo[k]) * follow(c.dt, if *b < lo[k] { 0.08 } else { 2.0 });
+                    // Faint sounds stay faint, however much they move.
+                    let out = ((b - lo[k]) / (hi[k] - lo[k]).max(0.22)).clamp(0.0, 1.0) * ease((hi[k] - 0.2) / 0.35);
+                    // Put on the scale of plain loudness, which starts at a quarter.
+                    let out = 0.25 + 0.75 * (out * (0.5 + g * 0.5)).min(1.0);
+                    let w = (b * g).min(1.0) * (1.0 - feel.contrast) + out * feel.contrast;
+                    lv[k] += (w - lv[k]) * follow(c.dt, if w > lv[k] { feel.rise } else { feel.fall });
                 }
+                // Sensitivity lifts weak hits; the strongest are at the top anyway.
+                let now = c.audio.punch.powf(feel.power * (1.25 - c.p("sense") * 0.5)).max(c.audio.beat * ease(c.audio.punch * 1.6));
+                hit += (now - hit) * follow(c.dt, if now > hit { feel.rise } else { feel.tail });
                 for (i, a) in o.iter_mut().enumerate() {
                     let mut u = 1.0 - c.lay.pts[i].m;
                     if c.on("flip") {
@@ -730,6 +782,9 @@ pub fn make(id: &str, seed: u64) -> Box<dyn Fx> {
                     let (k, f) = (x as usize, x.fract());
                     let v = lv[k] * (1.0 - f) + lv[(k + 1).min(23)] * f;
                     let v = ((v - 0.25) / 0.75).clamp(0.0, 1.0).powf(1.3);
+                    // A hit lights up everything, in the milder styles the far end a little less.
+                    let far = if c.on("flip") { c.lay.pts[i].m } else { u };
+                    let v = (v * (1.0 - feel.duck * (1.0 - hit))).max(hit * feel.hit * (1.0 - (1.0 - feel.hit) * far));
                     let col = ramp(c.pal, u);
                     *a = mix(col, WHITE, (v - 0.8).max(0.0) * 1.2) * (c.p("base") * 0.5 + v * (1.0 - c.p("base") * 0.5));
                 }
@@ -1817,7 +1872,7 @@ impl Bars {
 pub fn demo_audio(t: f64) -> Audio {
     let beat = (t * 2.0).rem_euclid(1.0) as f32;
     let kick = (-beat * 5.0).exp();
-    let mut a = Audio { beat_id: (t * 2.0) as u32, beat: (-beat * 8.0).exp(), bass: 0.25 + 0.75 * kick, ..Default::default() };
+    let mut a = Audio { beat_id: (t * 2.0) as u32, beat: (-beat * 8.0).exp(), bass: 0.25 + 0.75 * kick, punch: kick, ..Default::default() };
     for (i, b) in a.bands.iter_mut().enumerate() {
         let hi = i as f32 / 23.0;
         *b = (kick * (1.0 - hi).powi(2) + 0.85 * noise(t * 5.0, i as f64 * 1.3) * (0.5 + 0.5 * hi)).min(1.0);

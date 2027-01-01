@@ -514,7 +514,16 @@ HOW TO USE IT
   come on with it; "Side monitors glow too" switches them off again. The
   Equalizer has the same switch in IVY Light and IVY Glow.
 
-  "Cooler: Mountains", "Color" and "Disco" under the card of Sound Mountains
+  How Sound Mountains move: the buttons beside its card go from calm to wild.
+  "Smooth" is slow and soft. "Classic" shows how loud the music is, bass
+  below and treble above. "Dynamic" shows what stands out, and the bass
+  reaches every light. "Big bass" lights up everything with every kick.
+  "Techno" is nearly dark between the kicks. Loud music such as techno needs
+  the last three: with "Classic" the lights stay at the top. The same choice
+  is in the Equalizer, as "How it moves". The last two flash; "Soften
+  flashes" in the settings makes them calmer.
+
+  "Cooler: Mountains", "Color" and "Disco" beside the card of Sound Mountains
   choose what the cooler shows. "Color" is linked with IVY Glow: the same
   colors as the lights in the PC, in time with them, bass below and treble
   above, as one soft light. "Disco" is the same in rays round the middle. Both
