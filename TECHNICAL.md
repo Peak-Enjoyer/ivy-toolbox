@@ -37,6 +37,10 @@ It has no schedule, runs only while a mode needs the temperature and stops a few
 then, with the program closed, copy `target/release/ivy_light.exe` to `app/IVY Toolbox.exe` and
 `target/release/ivy_heat.exe` to `app/IVY Light Temperature.exe` and `target/release/ivy_ram.exe` to
 `app/IVY Glow Memory.exe`.
+
+Rust writes the full paths of the source into the programs, and with them the name of the Windows user. Before a release, build in Git Bash with
+
+    CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$(cygpath -w "$HOME")=home"$'\x1f'"--remap-path-prefix=$(cygpath -w "$PWD")=ivy" cargo build --release --bin ivy_light --bin ivy_heat --bin ivy_ram
 `cargo test --lib` runs all modes at extreme settings. `cargo run --bin sheet -- out.bmp [mode ids]`
 draws every mode over time, `cargo run --bin probe -- info|screen|sound` checks the hardware.
 
