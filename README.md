@@ -1,10 +1,10 @@
 # IVY Toolbox
 
-One Windows program for the lights, screens and mouse of the PC and the lights of the room, in place of SyncLight, TRCC, SignalRGB, HappyLighting, a brightness app, a volume scroller and the program of the mouse.
+One Windows program for the lights, screens and mouse of the PC, the lights of the room and your Android phone, in place of SyncLight, TRCC, SignalRGB, HappyLighting, a brightness app, a volume scroller and the program of the mouse.
 
 **[Download the newest version](../../releases/latest)** · [Full guide](README.txt) · [Technical notes](TECHNICAL.md)
 
-## The eight apps
+## The nine apps
 
 | App | What it does |
 | --- | --- |
@@ -16,6 +16,7 @@ One Windows program for the lights, screens and mouse of the PC and the lights o
 | **IVY Bright** | One brightness for all monitors |
 | **IVY Volume** | The mouse wheel at the bottom of a monitor turns the volume |
 | **IVY Gear** | The mouse (IVY Mouse): buttons, DPI, macros, profiles, battery and light. Optional: the keyboard on its cable (IVY Keyboard): light for every key, changed keys, layers, macros, game mode |
+| **IVY Touch** | Your Android phone in a window, over Wi-Fi: tap with the mouse, type with the keyboard. Floats, or snaps into the program |
 
 **Sync Presets** set the light strip, the PC, the cooler screen and the side monitors together with one click. IVY Halo stands on its own.
 
@@ -34,6 +35,7 @@ The window has 34 themes (ponies, pastels, classics), each for day and night, a 
 | IVY Glow | a Gigabyte mainboard with RGB Fusion 2; memory lights also need the free PawnIO driver |
 | IVY Halo | Bluetooth in the PC and a strip that works with HappyLighting (`QHM-9A1C`) |
 | IVY Gear | the Inphic IN9 mouse with its wireless receiver (USB `248A:5B2F`); the CIY X79 keyboard on its cable (USB `258A:0049`) (optional) |
+| IVY Touch | an Android phone with wireless debugging in the same Wi-Fi; tested with a POCO X8 Pro on Android 17 |
 
 ## Install
 
@@ -51,6 +53,7 @@ To update, copy the new files over the old ones and keep your `data` folder.
 | Alt+W | Side monitors on or off |
 | Alt+X | The glow over the main monitor on or off |
 | Alt+H | Room lights on or off |
+| Alt+T | The phone's window opens or closes |
 | Ctrl+K | Search, in the window |
 | Ctrl and +, - or the mouse wheel | Everything in the window bigger or smaller; Ctrl+0 for 100% |
 | Ctrl+B | Small or wide menu |
@@ -62,3 +65,5 @@ To update, copy the new files over the old ones and keep your `data` folder.
 - To build it: [Rust](https://rustup.rs), then `cargo build --release --bin ivy_light --bin ivy_heat --bin ivy_ram`
 
 The phone app for the room strip is a project of its own, `ivy-halo-phone`. The videos and frames of TRCC belong to Thermalright and are not included.
+
+IVY Touch is built on [scrcpy](https://github.com/Genymobile/scrcpy) by Genymobile (Apache License 2.0). It is not included: the program fetches the official release when you ask it to, and checks it.

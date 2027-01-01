@@ -255,6 +255,18 @@ explains. The connection is Android's wireless debugging only; `--one-device` wi
 - Xiaomi: `persist.security.adbinput` is 1 when "USB debugging (Security settings)" is on. Without it the phone ignores input.
 - `src/dock.rs`: the bar is a window owned by scrcpy's window, so Windows keeps it in front of it and closes it along; it never takes the keyboard.
   It is drawn only when something changes. The card stands in for the window while the phone is looked for.
+- Inside the window of IVY Toolbox: the page keeps a place free (`#tplace`) and tells the program where it is in real pixels (`slot`). The bar's
+  thread lays scrcpy's window exactly on it, without a frame and owned by our window, so it moves, minimizes and stays in front along with it. It is not made
+  a child window, because SDL gives the keyboard only to a window that is in front itself (read in its source, not tried). Nothing of the page can lie in front of it, so for the search and other pages the place is taken
+  away and the window hides. **Windows destroys owned windows with their owner:** `dock::let_go` has to run before ours closes.
+- While our window is moved or resized, Windows paints the phone's live picture into it (`DwmRegisterThumbnail`, `ride_on`), and the real window waits beside the monitors: two
+  windows of two programs never move in the same picture of the monitor. Measured with the test `sticks`: 4 to 13 pixels behind before, 0 now.
+- Dragged in: `EVENT_SYSTEM_MOVESIZESTART` and `END` of scrcpy's window, with the pointer over ours and nothing in between. Pulled out: the page cannot hand a mouse
+  button that is down to another window, so the bar's thread carries the window after the pointer until the button is up (`carry`).
+- Picture: H.265, as it needs a good third less than H.264. A start that fails is tried again with H.264 (`plain`). Recordings are always H.264, which every player knows.
+- `ADB_BURST_MODE=1` makes adb faster (41 instead of 26 Mbit/s here) but after a stream was cut off nothing came through any more. **Do not use it.**
+- Measured on 2027-01-01 with a POCO X8 Pro (Android 17, HyperOS 4), the PC in 2.4 GHz Wi-Fi: adb carries about 26 Mbit/s, pings take 2 to 200 ms. At 1920 pixels, 15 Mbit/s and up to
+  120 pictures a second scrcpy takes 0.17 % of the processor (Ryzen 7 9800X3D) and 126 MB, each adb 4 MB and about 0.1 %.
 - Recording is a second scrcpy without a window, ended with Ctrl+C on its hidden console, or the film would have no end and not play.
 - The settings are saved with `Shared::aside`: no light is told, and presets do not carry them.
 - `cargo test --lib -- --ignored --nocapture network` asks the network, `engine_works` fetches scrcpy and starts our adb, `bar_shows` shows the bar on a stand-in.

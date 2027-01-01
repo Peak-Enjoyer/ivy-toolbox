@@ -48,8 +48,8 @@ pub enum News {
     Press(&'static str),
     /// the wheel was turned over the bar, up or down
     Wheel(i32),
-    /// the phone's window is held over ours, or not any more
-    Over(bool),
+    /// the phone's window is held over ours: 1 left, 2 middle, 3 right, 0 not any more
+    Over(u8),
     /// and let go there
     Drop,
     /// it arrived: in our window, or outside
@@ -236,10 +236,14 @@ struct Bar {
     aspect: f32,
     /// the user is moving the phone's window: how big it was at the start
     dragged: Option<(i32, i32)>,
-    /// and is over the window of IVY Toolbox with it
-    home: bool,
+    /// and is over the window of IVY Toolbox with it: 1 left, 2 middle, 3 right
+    home: u8,
+    /// the side it sits on
+    side: u8,
     /// its frame, kept while it has none
     frame: isize,
+    /// our window is being moved or resized: Windows paints the phone's picture into it meanwhile
+    ride: Option<isize>,
 }
 
 /// What the rest of the program wants from the bar and the phone's window.
@@ -255,6 +259,9 @@ pub struct Wish {
     pub inside: bool,
     pub home: isize,
     pub slot: Option<[i32; 4]>,
+    /// which side that is, and where the middle one begins and ends
+    pub side: u8,
+    pub zones: [i32; 2],
     /// it is pulled out with the mouse right now
     pub pull: bool,
     /// where it floats when it is not inside
@@ -266,7 +273,7 @@ pub struct Wish {
 
 impl Wish {
     pub fn new(look: Look, zoom: f32) -> Wish {
-        Wish { look, zoom, bar: true, recording: false, done: None, inside: false, home: 0, slot: None, pull: false, free: None, top: false, calm: false }
+        Wish { look, zoom, bar: true, recording: false, done: None, inside: false, home: 0, slot: None, side: 3, zones: [0; 2], pull: false, free: None, top: false, calm: false }
     }
 }
 
@@ -276,9 +283,38 @@ const CLASS: PCWSTR = w!("IvyTouchBar");
 const WM_LOOK: u32 = WM_APP + 1;
 const WM_FOLLOW: u32 = WM_APP + 2;
 const WM_DRAG: u32 = WM_APP + 3;
+const WM_RIDE: u32 = WM_APP + 4;
 
 /// The phone's window while it belongs to ours. Windows would destroy it together with ours.
 static OWNED: AtomicIsize = AtomicIsize::new(0);
+
+/// The phone's place in our window goes straight to the bar that is there, not through the thread that talks to the phone.
+static NOW: Mutex<Option<(Arc<Mutex<Wish>>, Arc<AtomicIsize>)>> = Mutex::new(None);
+
+pub fn slot(home: isize, slot: Option<[i32; 4]>, zones: [i32; 2]) {
+    if let Some((wish, win)) = &*NOW.lock().unwrap() {
+        {
+            let mut w = wish.lock().unwrap();
+            (w.home, w.slot, w.zones) = (home, slot, zones);
+        }
+        let h = win.load(Relaxed);
+        if h != 0 {
+            unsafe {
+                let _ = PostMessageW(Some(HWND(h as *mut _)), WM_FOLLOW, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
+}
+
+/// A place beside all monitors for a window of this size, as near to the monitor it is on as it can be. Near another
+/// one with another scaling it would be told to change its size.
+unsafe fn aside(r: &RECT) -> (i32, i32) {
+    let all = [SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN].map(|m| GetSystemMetrics(m));
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    let mine = MonitorFromRect(r, MONITOR_DEFAULTTONEAREST);
+    let list = [(r.left, all[1] - h - 8), (r.left, all[1] + all[3] + 8), (all[0] + all[2] + 8, r.top), (all[0] - w - 8, r.top)];
+    list.into_iter().find(|(x, y)| MonitorFromRect(&RECT { left: *x, top: *y, right: x + w, bottom: y + h }, MONITOR_DEFAULTTONEAREST) == mine).unwrap_or(list[0])
+}
 
 /// Lets go of the phone's window at once, before ours is closed.
 pub fn let_go() {
@@ -358,8 +394,26 @@ fn holds(r: &RECT, p: POINT) -> bool {
     p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom
 }
 
-/// Is the pointer over our window, and nothing but the phone in between?
-unsafe fn over_home(phone: HWND, home: isize) -> bool {
+/// Left, middle or right (1 to 3), for a pointer this far into our window.
+fn side_at(x: i32, wide: i32, zones: [i32; 2]) -> u8 {
+    // Before the page has said where its middle is, thirds will do.
+    let [a, b] = if zones[0] > 0 && zones[1] > zones[0] && zones[1] < wide { zones } else { [wide * 42 / 100, wide * 71 / 100] };
+    1 + (x >= a) as u8 + (x >= b) as u8
+}
+
+/// Over which side of our window the pointer is, with nothing but the phone in between. 0: not over it.
+unsafe fn over_home(phone: HWND, home: isize, zones: [i32; 2]) -> u8 {
+    if !above_home(phone, home) {
+        return 0;
+    }
+    let (h, mut p, mut r) = (HWND(home as *mut _), POINT::default(), RECT::default());
+    let _ = GetCursorPos(&mut p);
+    let _ = ScreenToClient(h, &mut p);
+    let _ = GetClientRect(h, &mut r);
+    side_at(p.x, r.right, zones)
+}
+
+unsafe fn above_home(phone: HWND, home: isize) -> bool {
     let (target, mut p) = (HWND(home as *mut _), POINT::default());
     let _ = GetCursorPos(&mut p);
     if home == 0 || !IsWindowVisible(target).as_bool() || IsIconic(target).as_bool() || !holds(&frame_of(target), p) {
@@ -458,8 +512,10 @@ impl Bar {
         let _ = SetWindowPos(self.phone, Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         SetWindowLongPtrW(self.phone, GWLP_HWNDPARENT, wish.home);
         OWNED.store(self.phone.0 as isize, Relaxed);
-        let _ = SetWindowPos(self.phone, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        let top = GetWindowLongW(HWND(wish.home as *mut _), GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0;
+        let _ = SetWindowPos(self.phone, Some(if top { HWND_TOPMOST } else { HWND_TOP }), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         self.docked.store(true, Relaxed);
+        self.side = wish.side;
         self.fly(|| self.slot(), wish.calm);
         (self.tell)(News::Landed(true));
     }
@@ -493,7 +549,7 @@ impl Bar {
     unsafe fn carry(&mut self, was: &RECT, w: i32, h: i32, wish: &Wish) {
         let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
         let start = Instant::now();
-        let mut over = false;
+        let mut over = 0;
         loop {
             let mut p = POINT::default();
             let _ = GetCursorPos(&mut p);
@@ -501,7 +557,8 @@ impl Bar {
             let hang = RECT { left: p.x - w / 2, top: p.y - 16, right: p.x - w / 2 + w, bottom: p.y - 16 + h };
             let k = if wish.calm { 1.0 } else { glide(start.elapsed().as_secs_f32() / 0.2) };
             self.put(&between(was, &hang, k, k), SWP_ASYNCWINDOWPOS);
-            let now = over_home(self.phone, wish.home);
+            let (home, zones) = { let w = self.wish.lock().unwrap(); (w.home, w.zones) };
+            let now = over_home(self.phone, home, zones);
             if now != over {
                 over = now;
                 (self.tell)(News::Over(over));
@@ -514,7 +571,42 @@ impl Bar {
                 std::thread::sleep(Duration::from_millis(8));
             }
         }
-        (self.tell)(if over { News::Drop } else { News::Landed(false) });
+        (self.tell)(if over > 0 { News::Drop } else { News::Landed(false) });
+    }
+
+    /// Our window starts to move or to change its size. Two windows of two programs never move in the same picture of the
+    /// monitor, so one would always trail behind. Until it is over, Windows itself paints the phone's live picture into our
+    /// window, where it cannot come apart, and the real one waits beside the monitors.
+    unsafe fn ride_on(&mut self) {
+        let wish = self.wish.lock().unwrap().clone();
+        let Some(r) = self.slot().filter(|_| self.docked.load(Relaxed) && self.ride.is_none() && !fills(self.phone)) else { return };
+        let Ok(t) = DwmRegisterThumbnail(HWND(wish.home as *mut _), self.phone) else { return };
+        self.ride = Some(t);
+        self.ride_to(&wish);
+        // It has to be there before the other one goes.
+        let _ = DwmFlush();
+        let (x, y) = aside(&r);
+        let _ = SetWindowPos(self.phone, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
+    }
+
+    unsafe fn ride_to(&self, wish: &Wish) {
+        if let Some(t) = self.ride {
+            let s = wish.slot.unwrap_or_default();
+            let p = DWM_THUMBNAIL_PROPERTIES { dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY, rcDestination: RECT { left: s[0], top: s[1], right: s[0] + s[2], bottom: s[1] + s[3] }, opacity: 255, fVisible: wish.slot.is_some().into(), fSourceClientAreaOnly: true.into(), ..Default::default() };
+            let _ = DwmUpdateThumbnailProperties(t, &p);
+        }
+    }
+
+    /// Over: the real window comes back below the painted one, which goes when that has drawn itself in its new size.
+    unsafe fn ride_off(&mut self) {
+        let Some(t) = self.ride.take() else { return };
+        if let Some(r) = self.slot() {
+            self.put(&r, Default::default());
+        }
+        for _ in 0..3 {
+            let _ = DwmFlush();
+        }
+        let _ = DwmUnregisterThumbnail(t);
     }
 
     /// The phone's window in ours: does it have to come, go or move?
@@ -526,8 +618,13 @@ impl Bar {
             return self.docked.load(Relaxed);
         }
         if !wish.inside {
+            self.ride_off();
             self.leave(wish);
             return false;
+        }
+        if self.ride.is_some() {
+            self.ride_to(wish);
+            return true;
         }
         let Some(r) = self.slot() else {
             // Another page is open there.
@@ -541,7 +638,14 @@ impl Bar {
                 self.strip();
             }
             let shape = |r: &RECT| (r.right - r.left) as f32 / (r.bottom - r.top).max(1) as f32;
-            if now != r {
+            // To another side: it flies there, as soon as the page has made the place.
+            if wish.side != self.side {
+                if now != r {
+                    self.side = wish.side;
+                    self.fly(|| self.slot(), wish.calm);
+                    (self.tell)(News::Landed(true));
+                }
+            } else if now != r {
                 if (shape(&now) > 1.0) != (shape(&r) > 1.0) {
                     // The phone was turned: the place has to get another shape.
                     self.aspect = shape(&now);
@@ -693,6 +797,13 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             // Take the tick away again.
             SetTimer(Some(h), 1, DONE.as_millis() as u32 + 60, None);
         }
+        WM_TIMER if wp.0 == 2 => {
+            let _ = KillTimer(Some(h), 2);
+            with(|b| {
+                b.ride_off();
+                b.fit();
+            });
+        }
         WM_TIMER => {
             let _ = KillTimer(Some(h), 1);
             with(|b| {
@@ -706,8 +817,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             }
             // Moved by hand, not pulled at its edges: does it come to our window?
             if let Some(size) = b.dragged {
-                let (r, home) = (rect_of(b.phone), b.wish.lock().unwrap().home);
-                let over = (r.right - r.left, r.bottom - r.top) == size && over_home(b.phone, home);
+                let (r, (home, zones)) = (rect_of(b.phone), { let w = b.wish.lock().unwrap(); (w.home, w.zones) });
+                let over = if (r.right - r.left, r.bottom - r.top) == size { over_home(b.phone, home, zones) } else { 0 };
                 if over != b.home {
                     b.home = over;
                     (b.tell)(News::Over(over));
@@ -719,10 +830,18 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
         WM_DRAG => with(|b| {
             let r = rect_of(b.phone);
             b.dragged = (wp.0 == 1 && !b.docked.load(Relaxed)).then_some((r.right - r.left, r.bottom - r.top));
-            if wp.0 == 0 && std::mem::take(&mut b.home) {
+            if wp.0 == 0 && std::mem::take(&mut b.home) > 0 {
                 (b.tell)(News::Drop);
             }
         }),
+        WM_RIDE if wp.0 == 1 => {
+            let _ = KillTimer(Some(h), 2);
+            with(|b| b.ride_on());
+        }
+        // The page needs a moment for its last size.
+        WM_RIDE => {
+            SetTimer(Some(h), 2, 140, None);
+        }
         WM_DESTROY => PostQuitMessage(0),
         _ => return DefWindowProcW(h, m, wp, lp),
     }
@@ -741,6 +860,9 @@ unsafe extern "system" fn moved(_: HWINEVENTHOOK, event: u32, h: HWND, object: i
         }
         EVENT_SYSTEM_MOVESIZESTART | EVENT_SYSTEM_MOVESIZEEND if phone => {
             let _ = PostMessageW(Some(w), WM_DRAG, WPARAM((event == EVENT_SYSTEM_MOVESIZESTART) as usize), LPARAM(0));
+        }
+        EVENT_SYSTEM_MOVESIZESTART | EVENT_SYSTEM_MOVESIZEEND => {
+            let _ = PostMessageW(Some(w), WM_RIDE, WPARAM((event == EVENT_SYSTEM_MOVESIZESTART) as usize), LPARAM(0));
         }
         _ if phone || home => {
             // Many of these come while it is dragged; the newest place counts.
@@ -791,6 +913,7 @@ impl Dock {
     /// Waits for the window of this scrcpy and stays with it.
     pub fn follow(pid: u32, wish: Wish, tell: impl Fn(News) + Send + 'static) -> Dock {
         let d = Dock { win: Default::default(), phone: Default::default(), docked: Default::default(), wish: Arc::new(Mutex::new(wish)) };
+        *NOW.lock().unwrap() = Some((d.wish.clone(), d.win.clone()));
         let (win, phone, docked, wish) = (d.win.clone(), d.phone.clone(), d.docked.clone(), d.wish.clone());
         let run = move || unsafe {
             let start = Instant::now();
@@ -815,9 +938,9 @@ impl Dock {
             let aspect = inside(found).map_or(0.46, |p| p.w as f32 / p.h as f32);
             tell(News::Turned(aspect));
             tell(News::Window);
-            BAR.with(|b| *b.borrow_mut() = Some(Bar { phone: found, win: h, tip, wish, tell: Box::new(tell), docked, over: None, held: None, wheel: 0, size: (1.0, vec![], 0, 0), at: (0, 0), drawn: None, aspect, dragged: None, home: false, frame: 0 }));
+            BAR.with(|b| *b.borrow_mut() = Some(Bar { phone: found, win: h, tip, wish, tell: Box::new(tell), docked, over: None, held: None, wheel: 0, size: (1.0, vec![], 0, 0), at: (0, 0), drawn: None, aspect, dragged: None, home: 0, side: 0, frame: 0, ride: None }));
             let me = windows::Win32::System::Threading::GetCurrentProcessId();
-            let hooks = [(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, pid), (EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, pid), (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, pid), (EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, pid), (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, me)]
+            let hooks = [(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, pid), (EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, pid), (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND, pid), (EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, pid), (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, me), (EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, me)]
                 .map(|(a, z, who)| SetWinEventHook(a, z, None, Some(moved), who, 0, WINEVENT_OUTOFCONTEXT));
             win.store(h.0 as isize, Relaxed);
             let _ = PostMessageW(Some(h), WM_FOLLOW, WPARAM(0), LPARAM(0));
@@ -831,7 +954,10 @@ impl Dock {
             for k in hooks {
                 let _ = UnhookWinEvent(k);
             }
-            BAR.with(|b| b.borrow_mut().take());
+            // What Windows painted for it goes with it.
+            if let Some(t) = BAR.with(|b| b.borrow_mut().take()).and_then(|b| b.ride) {
+                let _ = DwmUnregisterThumbnail(t);
+            }
         };
         let _ = std::thread::Builder::new().name("touch bar".into()).spawn(run);
         d
@@ -853,6 +979,13 @@ impl Dock {
             unsafe {
                 let _ = PostMessageW(Some(HWND(h as *mut _)), m, WPARAM(0), LPARAM(0));
             }
+        }
+    }
+
+    #[cfg(test)]
+    fn post2(&self, m: u32, w: usize) {
+        unsafe {
+            let _ = PostMessageW(Some(HWND(self.win.load(Relaxed) as *mut _)), m, WPARAM(w), LPARAM(0));
         }
     }
 
@@ -915,6 +1048,10 @@ impl Drop for Dock {
             self.phone.store(-1, Relaxed);
         }
         self.post(WM_CLOSE);
+        let mut now = NOW.lock().unwrap();
+        if now.as_ref().is_some_and(|n| Arc::ptr_eq(&n.0, &self.wish)) {
+            *now = None;
+        }
     }
 }
 
@@ -1263,6 +1400,19 @@ mod tests {
             assert!(heard(|n| matches!(n, News::Turned(a) if *a > 1.5)));
             SetWindowPos(phone, None, 0, 0, 290, 610, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE).unwrap();
             pump(100);
+            // To the other side: the page makes a new place, and it flies there.
+            let left = [40, 40, 300, 600];
+            d.place_at(|w| w.side = 1);
+            pump(80);
+            assert_eq!(rect_of(phone), on_screen(home.0 as isize, slot).unwrap());
+            d.place_at(|w| w.slot = Some(left));
+            pump(90);
+            assert!(rect_of(phone) != on_screen(home.0 as isize, left).unwrap(), "no flight");
+            pump(450);
+            assert_eq!(rect_of(phone), on_screen(home.0 as isize, left).unwrap());
+            assert!(heard(|n| matches!(n, News::Landed(true))));
+            d.place_at(|w| (w.side, w.slot) = (3, Some(slot)));
+            pump(500);
             // Another page: it hides, and comes back.
             d.place_at(|w| w.slot = None);
             pump(120);
@@ -1287,6 +1437,123 @@ mod tests {
             DestroyWindow(phone).unwrap();
             pump(150);
         }
+    }
+
+    /// `cargo test --lib -- --ignored --nocapture sticks`: our window with a real page in it is moved, and how far the phone's picture
+    /// trails behind is measured on the screen, the plain way and painted by Windows. Shows itself for four seconds.
+    #[test]
+    #[ignore]
+    fn sticks() {
+        use tao::event_loop::{ControlFlow, EventLoopBuilder};
+        use tao::platform::run_return::EventLoopExtRunReturn;
+        use tao::platform::windows::{EventLoopBuilderExtWindows, WindowExtWindows};
+        unsafe extern "system" fn red(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+            if m == WM_PAINT {
+                let mut p = PAINTSTRUCT::default();
+                let dc = BeginPaint(h, &mut p);
+                let b = CreateSolidBrush(COLORREF(0x0000ff));
+                FillRect(dc, &RECT { left: 0, top: 0, right: 4000, bottom: 4000 }, b);
+                let _ = DeleteObject(b.into());
+                let _ = EndPaint(h, &p);
+                return LRESULT(0);
+            }
+            // As long as scrcpy takes when it has to wait for its picture.
+            if m == WM_WINDOWPOSCHANGED {
+                std::thread::sleep(Duration::from_millis(7));
+            }
+            DefWindowProcW(h, m, w, l)
+        }
+        /// On one picture of the screen: how far the phone is from its place in our window, whose page is blue.
+        unsafe fn off(home: isize, slot: [i32; 4]) -> i32 {
+            let r = on_screen(home, [0, slot[1], 1000, slot[3]]).unwrap();
+            let w = r.right - r.left + 200;
+            let mut c = Canvas::new(w, 1).unwrap();
+            let screen = GetDC(None);
+            let _ = BitBlt(c.dc, 0, 0, w, 1, Some(screen), r.left - 100, (r.top + r.bottom) / 2, SRCCOPY);
+            ReleaseDC(None, screen);
+            let first = |c: &mut Canvas, color: u32| c.pixels().iter().position(|p| p & 0xffffff == color).map(|x| x as i32);
+            let (Some(page), Some(phone)) = (first(&mut c, 0x0000ff), first(&mut c, 0xff0000)) else { return 999 };
+            (phone - page - slot[0]).abs()
+        }
+        crate::sys::real_pixels();
+        let phone = std::sync::mpsc::channel();
+        std::thread::spawn(move || unsafe {
+            let inst = class(w!("SDL_stand_in_3"), Some(red));
+            let h = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOPMOST, w!("SDL_stand_in_3"), w!("Stand-in"), WS_OVERLAPPEDWINDOW, 200, 250, 380, 760, None, None, Some(inst), None).unwrap();
+            let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+            phone.0.send(h.0 as isize).unwrap();
+            let mut m = MSG::default();
+            while GetMessageW(&mut m, None, 0, 0).as_bool() {
+                DispatchMessageW(&m);
+            }
+        });
+        let h = phone.1.recv().unwrap();
+        let mut ev = EventLoopBuilder::<()>::with_user_event().with_any_thread(true).build();
+        let win = tao::window::WindowBuilder::new().with_inner_size(tao::dpi::PhysicalSize::new(1000, 760)).with_position(tao::dpi::PhysicalPosition::new(700, 150)).with_always_on_top(true).with_focused(false).build(&ev).unwrap();
+        let page = wry::WebViewBuilder::new().with_html("<body style='background:#00f'>").build(&win).unwrap();
+        let home = win.hwnd() as isize;
+        let t = std::thread::spawn(move || unsafe {
+            let slot_at = [640, 40, 300, 600];
+            let d = Dock::follow(std::process::id(), Wish { inside: true, home, slot: Some(slot_at), calm: true, ..Wish::new(Look::of("#4a3596"), 1.0) }, |_| {});
+            std::thread::sleep(Duration::from_millis(1500));
+            assert!(d.docked());
+            let mut ways = vec![];
+            for painted in [false, true] {
+                if painted {
+                    d.post2(WM_RIDE, 1);
+                    std::thread::sleep(Duration::from_millis(150));
+                    assert!(rect_of(HWND(h as *mut _)) != on_screen(home, slot_at).unwrap(), "the real one is still there");
+                }
+                let mut far = vec![];
+                // Like a hand on the mouse: it never waits for anybody.
+                let go = Arc::new(AtomicBool::new(true));
+                let hand = {
+                    let go = go.clone();
+                    std::thread::spawn(move || {
+                        let t = Instant::now();
+                        while go.load(Relaxed) {
+                            let a = t.elapsed().as_secs_f32() * 7.0;
+                            let _ = SetWindowPos(HWND(home as *mut _), None, 850 + (a.sin() * 220.0) as i32, 180, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                    })
+                };
+                for _ in 0..60 {
+                    far.push(off(home, slot_at));
+                }
+                go.store(false, Relaxed);
+                hand.join().unwrap();
+                far.sort();
+                println!("{}: half of the time up to {} pixels behind, at worst {}", if painted { "painted by Windows" } else { "moved after it" }, far[30], far[59]);
+                ways.push(far[54]);
+                if painted {
+                    // Another size in the middle of it.
+                    slot(home, Some([500, 60, 400, 640]), [0; 2]);
+                    std::thread::sleep(Duration::from_millis(60));
+                    assert!(off(home, [500, 60, 400, 640]) <= 1);
+                    d.post2(WM_RIDE, 0);
+                }
+                std::thread::sleep(Duration::from_millis(450));
+            }
+            // Over: the real window is back in its place.
+            assert_eq!(rect_of(HWND(h as *mut _)), on_screen(home, [500, 60, 400, 640]).unwrap());
+            drop(d);
+            let _ = PostMessageW(Some(HWND(h as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0));
+            ways
+        });
+        let end = Instant::now() + Duration::from_secs(12);
+        ev.run_return(|_, _, flow| *flow = if t.is_finished() || Instant::now() > end { ControlFlow::Exit } else { ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(5)) });
+        drop(page);
+        let ways = t.join().unwrap();
+        assert!(ways[1] <= 2, "{ways:?}");
+    }
+
+    #[test]
+    fn three_sides() {
+        assert_eq!([230, 560, 561, 900, 901, 1279].map(|x| side_at(x, 1280, [561, 901])), [1, 1, 2, 2, 3, 3]);
+        // Not told yet, or nonsense: thirds of what is right of the menu.
+        assert_eq!([300, 700, 1200].map(|x| side_at(x, 1280, [0, 0])), [1, 2, 3]);
+        assert_eq!([300, 700, 1200].map(|x| side_at(x, 1280, [900, 100])), [1, 2, 3]);
     }
 
     #[test]

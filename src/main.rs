@@ -1176,7 +1176,7 @@ impl App {
                     if let Ok(mut t) = serde_json::from_value::<touch::TouchCfg>(m["v"].clone()) {
                         sh.aside(|c| {
                             // Where its window is, the page does not know.
-                            (t.x, t.y, t.h, t.inside) = (c.touch.x, c.touch.y, c.touch.h, c.touch.inside);
+                            (t.x, t.y, t.h, t.inside, t.side) = (c.touch.x, c.touch.y, c.touch.h, c.touch.inside, c.touch.side.clone());
                             t.tidy();
                             c.touch = t;
                         });
@@ -1193,9 +1193,12 @@ impl App {
                 }
                 // The place for the phone in this window, in real pixels. Nothing while another page is open.
                 "slot" => {
-                    let n: Vec<i32> = m["v"].as_array().map(|a| a.iter().filter_map(|x| x.as_i64().map(|x| x as i32)).collect()).unwrap_or_default();
+                    let numbers = |k: &str| m[k].as_array().map(|a| a.iter().filter_map(|x| x.as_i64().map(|x| x as i32)).collect::<Vec<_>>()).unwrap_or_default();
+                    let n = numbers("v");
                     let home = self.win.as_ref().map_or(0, |w| w.hwnd() as isize);
-                    self.touch.send(touch::Cmd::Slot(home, <[i32; 4]>::try_from(n).ok().filter(|s| s[2] > 40 && s[3] > 40)));
+                    let (slot, zones) = (<[i32; 4]>::try_from(n).ok().filter(|s| s[2] > 40 && s[3] > 40), <[i32; 2]>::try_from(numbers("zones")).unwrap_or_default());
+                    dock::slot(home, slot, zones);
+                    self.touch.send(touch::Cmd::Slot(home, slot, zones));
                 }
                 what => self.touch.page(what, &text("v"), &text("at")),
             },

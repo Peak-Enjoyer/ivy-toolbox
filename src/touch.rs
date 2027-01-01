@@ -48,8 +48,9 @@ pub struct TouchCfg {
     pub h: i32,
     /// the bar with the buttons
     pub bar: bool,
-    /// the phone sits inside the window of IVY Toolbox
+    /// the phone sits inside the window of IVY Toolbox, on this side: "left", "mid" or "right"
     pub inside: bool,
+    pub side: String,
     /// the phone's own screen stays dark
     pub dark: bool,
     pub awake: bool,
@@ -65,7 +66,7 @@ pub struct TouchCfg {
 
 impl Default for TouchCfg {
     fn default() -> Self {
-        TouchCfg { quality: "auto".into(), size: 0, fps: 0, top: false, full: false, keep: true, x: 0, y: 0, h: 0, bar: true, inside: false, dark: false, awake: true, sound: true, typing: "text".into(), hold: "rctrl".into(), key: "Alt+T".into() }
+        TouchCfg { quality: "auto".into(), size: 0, fps: 0, top: false, full: false, keep: true, x: 0, y: 0, h: 0, bar: true, inside: false, side: "right".into(), dark: false, awake: true, sound: true, typing: "text".into(), hold: "rctrl".into(), key: "Alt+T".into() }
     }
 }
 
@@ -87,6 +88,9 @@ impl TouchCfg {
         if !["rctrl", "lalt"].contains(&self.hold.as_str()) {
             self.hold = d.hold;
         }
+        if !SIDES.contains(&self.side.as_str()) {
+            self.side = d.side;
+        }
         if !self.key.is_empty() && crate::sys::parse_key(&self.key).is_none() {
             self.key = d.key;
         }
@@ -100,6 +104,13 @@ impl TouchCfg {
         let k = |c: &TouchCfg| (c.quality.clone(), c.size, c.fps, c.dark, c.awake, c.sound, c.typing.clone(), c.hold.clone());
         k(self) != k(was)
     }
+}
+
+/// Where the phone can sit in our window
+const SIDES: [&str; 3] = ["left", "mid", "right"];
+
+fn side_of(name: &str) -> u8 {
+    SIDES.iter().position(|s| *s == name).map_or(3, |i| i as u8 + 1)
 }
 
 /// Name, longest side (1 = the phone's own), megabits a second, pictures a second
@@ -212,8 +223,9 @@ pub struct State {
     pub made: (u32, String),
     /// the phone sits in the window of IVY Toolbox, or should
     pub inside: bool,
-    /// its window is held over ours right now
-    pub over: bool,
+    pub side: String,
+    /// its window is held over ours right now: 1 left, 2 middle, 3 right
+    pub over: u8,
     /// goes up when it arrives somewhere
     pub landed: u32,
     /// shape of its picture, width by height in thousandths
@@ -252,9 +264,11 @@ pub enum Cmd {
     View(bool),
     Bar(dock::News, u64),
     /// our window, and the place for the phone in it
-    Slot(isize, Option<[i32; 4]>),
-    /// put it inside or let it float; true when it is pulled out with the mouse
-    Inside(bool, bool),
+    Slot(isize, Option<[i32; 4]>, [i32; 2]),
+    /// put it inside on this side
+    Inside(String),
+    /// let it float; true when it is pulled out with the mouse
+    Float(bool),
     /// our window closes
     HomeGone,
     Wheel(i32),
@@ -309,8 +323,8 @@ impl Touch {
             "shot" => Cmd::Shot,
             "record" => Cmd::Record,
             "wheel" => Cmd::Wheel(arg.parse().unwrap_or(0)),
-            "in" => Cmd::Inside(true, false),
-            "out" => Cmd::Inside(false, arg == "pull"),
+            "in" => Cmd::Inside(arg.into()),
+            "out" => Cmd::Float(arg == "pull"),
             "forget" => Cmd::Forget,
             _ => return,
         });
@@ -375,7 +389,7 @@ struct Worker {
     last_place: Option<Place>,
     used: Instant,
     /// our window and the place in it
-    slot: (isize, Option<[i32; 4]>),
+    slot: (isize, Option<[i32; 4]>, [i32; 2]),
     /// this phone does not manage H.265
     plain: bool,
 }
@@ -384,11 +398,11 @@ impl Worker {
     fn new(sh: Arc<Shared>, state: Arc<Mutex<State>>, help: Arc<AtomicBool>, to: Sender<Cmd>, wake: impl Fn() + Send + 'static) -> Worker {
         let cfg = sh.cfg.lock().unwrap().touch.clone();
         let phone = Phone::load();
-        let w = Worker { sh, state, help, to, wake: Box::new(wake), adb: Adb::default(), phone, cfg, want: false, run: None, ids: 0, lost: None, checked: None, fails: 0, card: None, secret: None, view: false, recording: None, level: None, said: Default::default(), last_place: None, used: Instant::now(), slot: (0, None), plain: false };
+        let w = Worker { sh, state, help, to, wake: Box::new(wake), adb: Adb::default(), phone, cfg, want: false, run: None, ids: 0, lost: None, checked: None, fails: 0, card: None, secret: None, view: false, recording: None, level: None, said: Default::default(), last_place: None, used: Instant::now(), slot: (0, None, [0; 2]), plain: false };
         w.tell(|s| {
             s.engine = adb::ready();
             s.step = "closed".into();
-            (s.inside, s.shape) = (w.cfg.inside, 460);
+            (s.inside, s.side, s.shape) = (w.cfg.inside, w.cfg.side.clone(), 460);
         });
         w.tell_phone();
         w
@@ -488,7 +502,7 @@ impl Worker {
                 self.phone = None;
                 self.level = None;
                 let _ = std::fs::remove_file(Phone::file());
-                self.tell(|s| *s = State { engine: s.engine, step: "closed".into(), made: std::mem::take(&mut s.made), inside: s.inside, landed: s.landed, shape: s.shape, ..Default::default() });
+                self.tell(|s| *s = State { engine: s.engine, step: "closed".into(), made: std::mem::take(&mut s.made), inside: s.inside, side: s.side.clone(), landed: s.landed, shape: s.shape, ..Default::default() });
             }
             Cmd::Changed => self.changed(),
             Cmd::View(v) => {
@@ -507,19 +521,23 @@ impl Worker {
                 dock::News::Press(b) => self.press(b),
                 dock::News::Wheel(n) => self.volume(n),
                 dock::News::Over(v) => self.tell(|s| s.over = v),
-                dock::News::Drop => self.inside(true, false),
-                dock::News::Landed(_) => self.tell(|s| (s.over, s.landed) = (false, s.landed + 1)),
+                dock::News::Drop => {
+                    let over = self.state.lock().unwrap().over;
+                    self.inside(true, false, SIDES.get((over as usize).wrapping_sub(1)).copied())
+                }
+                dock::News::Landed(_) => self.tell(|s| (s.over, s.landed) = (0, s.landed + 1)),
                 dock::News::Turned(a) => self.tell(|s| s.shape = (a.clamp(0.2, 5.0) * 1000.0).round() as u32),
             },
-            Cmd::Slot(home, slot) => {
-                self.slot = (home, slot);
+            Cmd::Slot(home, slot, zones) => {
+                self.slot = (home, slot, zones);
                 if let Some(r) = &self.run {
-                    r.dock.place_at(|w| (w.home, w.slot) = (home, slot));
+                    r.dock.place_at(|w| (w.home, w.slot, w.zones) = (home, slot, zones));
                 }
             }
-            Cmd::Inside(v, pull) => self.inside(v, pull),
+            Cmd::Inside(side) => self.inside(true, false, SIDES.iter().find(|s| **s == side).copied()),
+            Cmd::Float(pull) => self.inside(false, pull, None),
             Cmd::HomeGone => {
-                self.slot = (0, None);
+                self.slot = (0, None, [0; 2]);
                 // It lives in there, so it goes along.
                 if self.run.as_ref().is_some_and(|r| r.dock.docked()) {
                     self.close();
@@ -768,7 +786,7 @@ impl Worker {
             Ok(pid) => {
                 let ui = self.sh.cfg.lock().unwrap().ui.clone();
                 let calm = ui.more.get("still").and_then(|v| v.as_bool()).unwrap_or(false);
-                let wish = Wish { bar: c.bar, recording: self.recording.is_some(), inside: c.inside, home: self.slot.0, slot: self.slot.1, free: place, top: c.top, calm, ..Wish::new(Look::of(&ui.bar), ui.zoom) };
+                let wish = Wish { bar: c.bar, recording: self.recording.is_some(), inside: c.inside, home: self.slot.0, slot: self.slot.1, side: side_of(&c.side), zones: self.slot.2, free: place, top: c.top, calm, ..Wish::new(Look::of(&ui.bar), ui.zoom) };
                 let dock = Dock::follow(pid, wish, move |n| {
                     let _ = to.send(Cmd::Bar(n, id));
                 });
@@ -944,13 +962,24 @@ impl Worker {
     }
 
     /// Into the window of IVY Toolbox or out of it. It stays like that the next time.
-    fn inside(&mut self, v: bool, pull: bool) {
+    fn inside(&mut self, v: bool, pull: bool, side: Option<&str>) {
         self.cfg.inside = v;
-        self.sh.aside(|c| c.touch.inside = v);
-        self.tell(|s| s.inside = v);
+        if let Some(s) = side {
+            self.cfg.side = s.into();
+        }
+        let side = self.cfg.side.clone();
+        self.sh.aside(|c| (c.touch.inside, c.touch.side) = (v, side.clone()));
+        // Held over our window until now: the page makes the place, and it flies in.
+        self.tell(|s| (s.inside, s.side, s.over) = (v, side.clone(), 0));
         let free = self.last_place.or((self.cfg.h > 0).then_some(Place { x: self.cfg.x, y: self.cfg.y, w: self.cfg.h * 46 / 100, h: self.cfg.h })).filter(dock::on_a_monitor);
         if let Some(r) = &self.run {
-            r.dock.place_at(|w| (w.inside, w.pull, w.free) = (v, pull, free));
+            r.dock.place_at(|w| {
+                (w.inside, w.side, w.pull, w.free) = (v, side_of(&side), pull, free);
+                // The old place is not the new one. The page tells it in a moment.
+                if !v {
+                    w.slot = None;
+                }
+            });
         }
     }
 
@@ -1260,7 +1289,7 @@ mod tests {
 
     #[test]
     fn nonsense_is_put_right() {
-        let mut c: TouchCfg = serde_json::from_str(r#"{"quality":"huge","size":77,"fps":9999,"typing":"x","hold":"q","key":"T","h":-4,"x":99999999}"#).unwrap();
+        let mut c: TouchCfg = serde_json::from_str(r#"{"quality":"huge","size":77,"fps":9999,"typing":"x","hold":"q","side":"up","key":"T","h":-4,"x":99999999}"#).unwrap();
         c.tidy();
         assert_eq!(c, TouchCfg::default());
         c.key.clear();
@@ -1273,6 +1302,12 @@ mod tests {
         let c = TouchCfg::default();
         assert!(!TouchCfg { top: true, bar: false, x: 5, h: 900, full: true, keep: false, ..c.clone() }.needs_restart(&c));
         assert!(TouchCfg { dark: true, ..c.clone() }.needs_restart(&c) && TouchCfg { fps: 30, ..c.clone() }.needs_restart(&c));
+    }
+
+    #[test]
+    fn sides_have_numbers() {
+        assert_eq!(SIDES.map(side_of), [1, 2, 3]);
+        assert_eq!(side_of("elsewhere"), 3);
     }
 
     #[test]

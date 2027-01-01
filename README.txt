@@ -1,13 +1,14 @@
 IVY TOOLBOX
 ===========
 
-Version 4.0.0
+Version 4.1.0
 
 
 WHAT IT IS
 ----------
 
-One program for the lights, screens and mouse of the PC, with eight apps in it:
+One program for the lights, screens and mouse of the PC and for your phone,
+with nine apps in it:
 
   IVY Light       light modes for the LED strip behind the main monitor
   Side Monitors   the other monitors glow in the colors of the main one
@@ -25,8 +26,28 @@ One program for the lights, screens and mouse of the PC, with eight apps in it:
                   light, in place of the program that came with it; and your
                   keyboard (IVY Keyboard): light for every key, changed keys,
                   layers and game mode
+  IVY Touch       your Android phone in a window on the PC, over Wi-Fi: tap
+                  with the mouse, type with the keyboard
 
 Sync Presets sets the strip, the PC and the cooler screen together.
+
+
+NEW IN 4.1
+----------
+
+  - IVY Touch: see and use your Android phone on the PC, without a cable.
+    Pair it once by scanning a code; after that it is found by itself, also
+    when its address changes, and comes back by itself when the Wi-Fi was
+    gone.
+  - The mouse is your finger, the PC's keyboard types on the phone, copy and
+    paste work both ways, and the phone's sound comes out of the PC.
+  - The phone's window floats, or snaps into IVY Toolbox: drag it over the
+    window and let go on the left, in the middle or on the right. Pull it out
+    again by its handle.
+  - A slim bar beside it has Back, Home, Recent apps, power, screenshot,
+    recording and full screen. The mouse wheel on the bar turns the phone's
+    volume.
+  - When something is wrong, the page says what it is and what to tap.
 
 
 NEW IN 4.0
@@ -207,6 +228,11 @@ WHAT YOU NEED FIRST
   - IVY Gear: the Inphic IN9 mouse with its wireless receiver plugged in
     (USB 248A:5B2F). Other mice are left alone.
 
+  - IVY Touch: an Android phone with wireless debugging (Android 11 or
+    newer) in the same Wi-Fi as the PC. Made and tested with a POCO X8 Pro
+    with Android 17. It needs the free program scrcpy, which IVY Touch gets
+    from its makers when you press "Get scrcpy" (12 MB, once).
+
 You can use one app without having the hardware of the others.
 
 
@@ -367,6 +393,43 @@ HOW TO USE IT
   IVY Toolbox only does so while a changed key or game mode needs it. Switch
   "Changed keys work" and game mode off for such games.
 
+  IVY Touch, the first time: press "Get scrcpy", then "Start pairing". On the
+  phone open Settings, Additional settings, Developer options, Wireless
+  debugging, and switch it on. Tap "Pair device with QR code" there and point
+  the phone at the code on the monitor. Or tap "Pair device with pairing
+  code" and type its six digits. Other phones than Xiaomi and POCO have
+  Developer options right under System. Nothing is installed on the phone.
+
+  Phones by Xiaomi and POCO: switch on "USB debugging (Security settings)"
+  in the developer options too, or the phone ignores mouse and keyboard.
+  IVY Touch sees when it is missing and shows the steps.
+
+  Using the phone: click is a tap, hold is a long-press, drag is a swipe, the
+  wheel scrolls, Ctrl and drag zooms with two fingers. Right-click is Back,
+  pressing the wheel is Home. Click a text field and type. Ctrl+C and Ctrl+V
+  copy and paste both ways. A file dropped on the phone's window goes into
+  its Downloads. Alt+T opens and closes the window from anywhere (you can
+  change the key).
+
+  In IVY Toolbox or outside: drag the phone's window over the window of IVY
+  Toolbox. Three places show up, left, middle and right; let go over the one
+  you want. It is remembered for the next time. The handle "Pull it out" above
+  the phone does the opposite. While it is inside, it shows on the page of IVY
+  Touch only, and it closes together with the window of IVY Toolbox.
+
+  After the phone was restarted, Android has switched wireless debugging off.
+  Switch it on again; pairing is not needed any more. Quicker: in Developer
+  options, "Quick settings developer tiles", switch on "Wireless debugging".
+  Then it is one tap in the menu you pull down from the top.
+
+  If the picture stutters: look which Wi-Fi the PC is in. 2.4 GHz is slow and
+  shared with Bluetooth; 5 GHz is much better. "Automatic" under Quality goes
+  down by itself when the Wi-Fi struggles. It cannot change a running picture,
+  so the window closes and opens again for a moment.
+
+  Screenshots are in Pictures\IVY Touch, recordings in Videos\IVY Touch. Apps
+  for banking and films may show a black picture: their own protection.
+
   Left out of the original program: the Windows sliders for pointer speed,
   double-click and scrolling (they are in Windows' own settings), the
   language switch, moving the pointer in macros, and "Switch effect" and
@@ -419,7 +482,13 @@ WHAT IS IN THIS PROJECT
       ivy_heat.exe    as  IVY Light Temperature.exe
       ivy_ram.exe     as  IVY Glow Memory.exe
 
-  NOT in here: the videos and frames of TRCC (app\media\trcc). They belong
+  NOT in here: scrcpy and adb, which IVY Touch uses. They are fetched from
+  github.com/Genymobile/scrcpy into data\touch. scrcpy is free software under
+  the Apache License 2.0; its license is in that folder. Which phone is paired
+  is kept in the same folder on this PC and is not part of the backup on
+  GitHub. The code to scan is made with qrcodegen by Project Nayuki (MIT).
+
+  NOT in here either: the videos and frames of TRCC (app\media\trcc). They belong
   to Thermalright. If you reinstall on this PC, copy that folder from your
   old installation. Without it, IVY Frost only lacks those videos and
   frames.
