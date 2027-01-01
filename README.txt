@@ -388,7 +388,9 @@ HOW TO USE IT
   and place" switches this off.
   A click opens a program, brings its window to the front or puts it away;
   with several windows it goes from one to the next. Rest on an icon for
-  live previews, right-click it for its windows, drag pinned ones to sort
+  live previews, right-click it for its windows and for "End task", which ends
+  a program at once, even a frozen one (what is not saved in it is lost; what
+  runs as administrator can only be ended in Task Manager), drag pinned ones to sort
   them, press the wheel on it for another window. The wheel over the bar
   turns the volume. The clock opens Windows' calendar and notifications,
   the two icons beside it Windows' quick settings.

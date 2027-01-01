@@ -53,6 +53,7 @@ body.slim #search, body.slim #tray, body.slim #quick, body.slim .clock span { di
 #menu button:hover { background: var(--hover); }
 #menu button:active { background: var(--press); }
 #menu button.sure::after { content: ""; width: 7px; height: 7px; border-radius: 4px; background: var(--mark); }
+#menu button.end:hover { background: color-mix(in srgb, #e5484d 78%, transparent); color: #fff; }
 #menu hr { border: 0; height: 1px; background: var(--line); margin: 5px 10px; }
 
 #peek { display: flex; gap: 8px; padding: 10px; }

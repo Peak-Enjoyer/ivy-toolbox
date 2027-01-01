@@ -70,6 +70,12 @@ fn model(h: HWND, pid: u32) -> Option<String> {
                 }
             }
         }
+        name_of_process(pid)
+    }
+}
+
+fn name_of_process(pid: u32) -> Option<String> {
+    unsafe {
         let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let (mut n, mut b) = (260u32, [0u16; 260]);
         let r = GetApplicationUserModelId(p, &mut n, Some(PWSTR(b.as_mut_ptr())));
@@ -441,6 +447,102 @@ pub fn close(h: isize) {
     let _ = unsafe { PostMessageW(Some(HWND(h as *mut _)), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0)) };
 }
 
+/// A process: its number, the one that started it, and its file.
+#[derive(Clone, Debug, PartialEq)]
+struct Proc {
+    id: u32,
+    by: u32,
+    exe: String,
+}
+
+fn processes() -> Vec<Proc> {
+    use windows::Win32::System::Diagnostics::ToolHelp::*;
+    let mut all = vec![];
+    unsafe {
+        let Ok(s) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return all };
+        let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = Process32FirstW(s, &mut e).is_ok();
+        while more {
+            let n = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(0);
+            all.push(Proc { id: e.th32ProcessID, by: e.th32ParentProcessID, exe: String::from_utf16_lossy(&e.szExeFile[..n]).to_lowercase() });
+            more = Process32NextW(s, &mut e).is_ok();
+        }
+        let _ = CloseHandle(s);
+    }
+    all
+}
+
+/// Which processes to end for these owners of windows. None for the ones that are part of Windows
+/// itself: without them there is no desktop.
+fn to_end(owners: &[u32], all: &[Proc]) -> Vec<u32> {
+    const WINDOWS: [&str; 9] = ["explorer.exe", "applicationframehost.exe", "dwm.exe", "csrss.exe", "winlogon.exe", "sihost.exe", "ctfmon.exe", "shellexperiencehost.exe", "ivy bar.exe"];
+    let mut out: Vec<u32> = vec![];
+    for o in owners {
+        let Some(p) = all.iter().find(|p| p.id == *o && p.id > 4) else { continue };
+        if WINDOWS.contains(&p.exe.as_str()) {
+            continue;
+        }
+        // Steam's windows belong to a helper that it would only start again.
+        let boss = (p.exe == "steamwebhelper.exe").then(|| all.iter().find(|q| q.id == p.by && q.exe == "steam.exe")).flatten();
+        for id in boss.map(|b| b.id).into_iter().chain([p.id]) {
+            if !out.contains(&id) {
+                out.push(id);
+            }
+        }
+    }
+    out
+}
+
+/// Whose window it is. Apps from the Store sit in a frame that belongs to Windows.
+fn owners(key: &str, h: isize) -> Vec<u32> {
+    unsafe {
+        let h = HWND(h as *mut _);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        if class_of(h) != "ApplicationFrameWindow" {
+            return vec![pid];
+        }
+        if let Ok(c) = FindWindowExW(Some(h), None, w!("Windows.UI.Core.CoreWindow"), PCWSTR::null()) {
+            let mut inner = 0u32;
+            GetWindowThreadProcessId(c, Some(&mut inner));
+            if inner != 0 && inner != pid {
+                return vec![inner];
+            }
+        }
+        // While it is minimized, the app is not in its frame: then by the name Windows knows it under.
+        processes().into_iter().filter(|p| name_of_process(p.id).is_some_and(|n| n == key)).map(|p| p.id).collect()
+    }
+}
+
+/// "End task": ends the program at once, also one that does not answer any more. What is not saved in
+/// it is lost. Windows of Explorer are only closed, as it is the desktop, too. False: Windows does not
+/// allow it, as with programs that run as administrator.
+pub fn end(key: &str, wins: &[isize]) -> bool {
+    let (all, mut mine) = (processes(), vec![]);
+    for h in wins {
+        mine.extend(owners(key, *h));
+    }
+    let ids = to_end(&mine, &all);
+    if ids.is_empty() {
+        wins.iter().for_each(|h| close(*h));
+        return true;
+    }
+    let mut ok = true;
+    for id in ids {
+        unsafe {
+            match OpenProcess(PROCESS_TERMINATE, false, id) {
+                Ok(p) => {
+                    ok &= TerminateProcess(p, 1).is_ok();
+                    let _ = CloseHandle(p);
+                }
+                // It may have gone with the one before.
+                Err(e) => ok &= e.code() == E_INVALIDARG,
+            }
+        }
+    }
+    ok
+}
+
 /// What a click on a program does to its windows.
 #[derive(Debug, PartialEq)]
 pub enum Click {
@@ -466,6 +568,45 @@ pub fn click(wins: &[(isize, bool)], front: isize, last: Option<isize>) -> Click
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn end_task_leaves_windows_itself_alone() {
+        let p = |id, by, exe: &str| Proc { id, by, exe: exe.into() };
+        let all = [p(4, 0, "system"), p(10, 4, "explorer.exe"), p(20, 10, "game.exe"), p(30, 10, "steam.exe"), p(31, 30, "steamwebhelper.exe"), p(32, 30, "portal2.exe"), p(40, 4, "applicationframehost.exe")];
+        assert_eq!(to_end(&[20, 20], &all), [20]);
+        // Steam goes as a whole, but a game started by it goes alone.
+        assert_eq!(to_end(&[31], &all), [30, 31]);
+        assert_eq!(to_end(&[32], &all), [32]);
+        assert_eq!(to_end(&[10, 4, 40, 99], &all), [0u32; 0]);
+    }
+
+    /// Opens a window of its own that does not answer any more, and ends it.
+    #[test]
+    #[ignore]
+    fn ends_a_frozen_window() {
+        let code = "Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = 'IVY frozen test'; $f.ShowInTaskbar = $true; $f.add_Shown({ [Threading.Thread]::Sleep(60000) }); [void]$f.ShowDialog()";
+        let mut child = std::process::Command::new("powershell").args(["-NoProfile", "-Command", code]).spawn().unwrap();
+        let mut win = None;
+        for _ in 0..60 {
+            std::thread::sleep(Duration::from_millis(200));
+            win = every().into_iter().find(|h| unsafe { let mut p = 0; GetWindowThreadProcessId(*h, Some(&mut p)); p == child.id() && text(|b| GetWindowTextW(*h, b)) == "IVY frozen test" });
+            if win.is_some() {
+                break;
+            }
+        }
+        let h = win.expect("the window").0 as isize;
+        std::thread::sleep(Duration::from_millis(600));
+        close(h);
+        std::thread::sleep(Duration::from_millis(1500));
+        assert!(child.try_wait().unwrap().is_none(), "closing is not enough, it is frozen");
+        let t = Instant::now();
+        assert!(end("test", &[h]));
+        child.wait().unwrap();
+        eprintln!("gone after {:?}", t.elapsed());
+        // One that runs with more rights than we have: said, not pretended.
+        let sys = processes().into_iter().find(|p| p.exe == "services.exe").unwrap().id;
+        assert!(unsafe { OpenProcess(PROCESS_TERMINATE, false, sys) }.is_err());
+    }
 
     #[test]
     fn a_click_does_what_one_expects() {

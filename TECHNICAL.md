@@ -103,6 +103,9 @@ One page, built into the program: `ui/index.html` (the frame), `ui/style.css`, `
 a ready-made preset or the ambience shortcut has taken over. What belongs to the PC (LED counts, color order, how
 the cooler is mounted, shortcuts) stays when a place is loaded.
 
+"End task" in the menu of an icon (`apps::end`): ends the processes that own its windows, never their children, and never what belongs to Windows (Explorer windows are only closed). Store apps are found inside
+their frame or by their name. Steam goes with its helper. Refused by Windows: the page says so (`cannot`).
+
 Looks (`src/outfit.rs`): every ready-made preset but Screen Ambience and PC Load & Heat brings a theme, glass for the floating taskbar and a layout for
 its Start menu (`SETS`); what the user chose instead is in `sync.looks`, for personal places in `Place::dress`. **The own look is never written over:** the
 preset's lies on top, `UiCfg::worn` for the theme and `BarCfg::worn` in `data/bar/bar.json`. So a crash cannot lose it. `ui.theme` is always one's own, `ui.shown()` what is seen;

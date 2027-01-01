@@ -337,6 +337,12 @@ impl App {
             "show" if real(win, self) => apps::show(win),
             "close" if real(win, self) => apps::close(win),
             "close_all" => self.wins.iter().filter(|w| w.key == key).for_each(|w| apps::close(w.h)),
+            "end" => {
+                let wins: Vec<isize> = self.wins.iter().filter(|w| w.key == key).map(|w| w.h).collect();
+                if !wins.is_empty() && !apps::end(&key, &wins) {
+                    self.bars.iter().for_each(|b| b.v.tell(&json!({ "cannot": key })));
+                }
+            }
             "pin" => {
                 if let Some(k) = self.cfg.pins.iter().position(|p| p.key == key) {
                     self.cfg.pins.remove(k);

@@ -429,6 +429,10 @@ pub fn at_start(sh: &Shared) {
         keep(sh, "preset");
     }
     take_in(sh);
+    let at = sh.cfg.lock().unwrap().mine.at;
+    if let Some(i) = at {
+        begin(sh, i);
+    }
     let o = wanted(&sh.cfg.lock().unwrap());
     sh.look(|u| (u.worn, u.tried) = (o.theme.clone().unwrap_or_default(), false));
     put_on(sh, &o);

@@ -261,7 +261,10 @@ impl BarCfg {
         let mut c = self.clone();
         let Some(w) = c.worn.take() else { return c };
         if let Some(b) = w.bar {
-            (c.glass, c.shape.round, c.shape.split, c.preset) = (b.glass, b.round, b.split, w.look);
+            // A copy of a ready-made look is still that look, so its card stays marked.
+            let named = |id: &str, p: &Preset| (id.is_empty() || p.id == id) && p.glass == b.glass && p.shape.round == b.round && p.shape.split == b.split;
+            let look = if w.look.is_empty() { presets().iter().find(|p| named(&c.preset, p)).or(presets().iter().find(|p| named("", p))).map(|p| p.id.to_string()).unwrap_or_default() } else { w.look };
+            (c.glass, c.shape.round, c.shape.split, c.preset) = (b.glass, b.round, b.split, look);
         }
         if let Some(s) = w.start {
             (c.start.style, c.start.fill) = (s.style, s.fill);

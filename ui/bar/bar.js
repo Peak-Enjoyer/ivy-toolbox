@@ -75,8 +75,11 @@ function appMenu(it) {
   k.push(line(a.wins.length ? "Open another one" : "Open", () => { start(it); say({ cmd: "new", key: a.key }); }));
   if (!a.key.startsWith("process ")) k.push(line(a.pinned ? "Unpin from the bar" : "Pin to the bar", () => say({ cmd: "pin", key: a.key, name: a.name })));
   if (a.wins.length) k.push(line(a.wins.length > 1 ? "Close all " + a.wins.length + " windows" : "Close the window", () => say({ cmd: "close_all", key: a.key })));
+  if (a.wins.length) { const e = line("End task", () => say({ cmd: "end", key: a.key })); e.classList.add("end"); e.title = "Ends it at once, also when it does not answer. What is not saved is lost."; k.push(el("hr"), e); }
   showMenu(middle(it.e), ...k);
 }
+// Windows keeps its hand over programs that run as administrator.
+function cannotEnd(key) { const it = [...items.values()].find(i => i.data.key === key); if (!it) return; tipFor(it.e, "Windows does not let this one be ended from here. Task Manager can.", middle(it.e)); const t = tip; setTimeout(() => { if (tip === t) close_(pops.tip); }, 4500); }
 const set = (at, v) => say({ cmd: "set", at, v });
 function barMenu(x) {
   const c = S.cfg;
@@ -235,6 +238,7 @@ window.chrome.webview.addEventListener("message", e => {
   if (m.apps) { for (const k of Object.keys(S.icons)) if (!S.apps.some(a => a.key === k)) delete S.icons[k]; drawApps(); }
   if (m.sense) drawSense(); wake();
   // For tests: what is to be open is said in words.
+  if (m.cannot) cannotEnd(m.cannot);
   if (m.test) { close_(pops.menu); close_(pops.looks); hidePeek(); }
   if (m.test === "where") say({ cmd: "wrong", what: JSON.stringify({ open: Object.entries(pops).filter(([, p]) => p.open).map(([k]) => k).join(), drag: !!drag, sel: ($("#begin .tile.sel") || {}).innerText || "", w: innerWidth, h: innerHeight, start: Math.round(middle($("#start"))), y: $("#bar").getBoundingClientRect().top + 24, apps: Object.fromEntries([...items.values()].map(i => [i.key, Math.round(middle(i.e))])) }) });
   if (m.test === "looks") openLooks(); if (m.test === "menu") appMenu([...items.values()].find(i => i.data.wins.length) || [...items.values()][0]); if (m.test === "peek") { const i = [...items.values()].find(i => i.data.wins.some(w => !w[2])); if (i) showPeek(i); } if (m.test === "mouse") { mouse = { x: middle($("#apps")), y: $("#bar").getBoundingClientRect().top + 20 }; wake(); }
