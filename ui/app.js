@@ -62,6 +62,7 @@ function drawTabs() {
 
 /* ---- the window: menu, head of the page, sizes */
 const PATHS = {
+  ai: AIICON,
   home: '<path d="M4 11l8-7 8 7v8.500a.5.500 0 0 1-.5.500H14.500v-5.500h-5V20H4.500a.5.500 0 0 1-.5-.500z"/>', light: '<rect x="4.500" y="7" width="15" height="9.500" rx="1.500"/><path d="M4.500 3.500h15M1.800 7v9M22.200 7v9M9 20.500h6"/>',
   side: '<rect x="6.700" y="5.500" width="10.600" height="10" rx="1.300"/><path d="M4 7L1.500 5.500v10L4 14M20 7l2.500-1.500v10L20 14M9 19.500h6"/>', glow: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="1.800"/><path d="M12 10.200C11 7 13 5 15.500 5.600M13.600 12.900c3.300-.700 5 1.600 3.900 3.900M10.400 12.900C8.200 15.400 5.400 14.700 4.800 12.200"/>',
   halo: '<path d="M3 5h18M3 5v11M21 5v11"/><path d="M6 8.500v6M18 8.500v6M9 8h6" opacity=".55"/><path d="M8 20h8"/>', frost: '<path d="M12 2.500v19M3.800 7.200l16.400 9.600M20.200 7.200L3.800 16.800M9.500 4.500L12 7l2.500-2.500M9.500 19.500L12 17l2.500 2.500"/>',
@@ -220,13 +221,14 @@ const APPS = {
   keyboard: { name: "IVY Keyboard", group: "Sound and devices", icon: "keyboard", about: "Your keyboard: light for every key, other keys, layers and game mode", find: "gear remap layer macro rgb key game mode wasd", words: () => keyboardWords(), on: () => K().on && KL().on, turn: v => { if (v) K().on = true; KL().on = v; saveKeys(); },
     level: () => KL().show === "own" ? ((K().own || {}).bright ?? 5) * 20 : KL().bright, dim: v => { if (KL().show === "own" && K().own) K().own.bright = Math.round(v / 20); else KL().bright = v; saveKeys(); } },
   touch: { name: "IVY Touch", group: "Sound and devices", icon: "touch", about: "Your phone in a window: tap with the mouse, type with the keyboard", find: "phone android mirror scrcpy poco xiaomi screen wireless debugging adb screenshot record", words: () => touchWords() },
+  ai: { name: "IVY AI", group: "Everything together", icon: "ai", about: "The Claude app in this window, with your chats and Claude Code", find: "claude code chat assistant anthropic artificial intelligence", words: () => aiWords() },
   sync: { name: "Sync Presets", group: "Everything together", icon: "sync", about: "One click sets the light strip, the PC's lights and the cooler together", find: "my presets personal scene" },
   themes: { name: "Themes", icon: "themes", about: "Colors and sizes of this window", find: "color look pony dark light day night zoom size" },
   settings: { name: "Settings", icon: "settings", about: "The program, your light strip and all shortcuts", find: "options start windows" },
 };
 function drawMenu() {
   const go1 = v => { const b = el("button", { className: "go", "data-go": v, title: APPS[v].name + (APPS[v].about ? ": " + APPS[v].about : ""), onclick: () => go(v) }); b.append(icon(APPS[v].icon), el("span", {}, APPS[v].name), el("i", { className: "none" })); return b; };
-  const kids = [go1("home"), go1("sync")];
+  const kids = [go1("home"), go1("sync"), go1("ai")];
   for (const g of ["Lights", "Screens", "Sound and devices"]) kids.push(el("h3", {}, g), ...appsOf(g).map(go1));
   $("#links").replaceChildren(...kids); $("#footlinks").replaceChildren(go1("themes"), go1("settings"));
   $("#find").replaceChildren(icon("search"), el("span", {}, "Search"), el("kbd", {}, "Ctrl K"));
@@ -264,6 +266,7 @@ function notice(say) {
 let view = "home", lightTab = null; const past = [];
 const LARGE = ["light", "side", "glow", "halo", "mouse", "keyboard", "touch", "frost"]; // pages with a panel on the right
 const PAGES = {
+  ai: () => drawAi(),
   home: () => drawHome(true), light: () => { drawTabs(); drawGrid(); drawSide(); place(); drawTop(); }, side: () => { drawGrid(); drawSide(); }, frost: () => { drawShelves(); drawItems(); drawKnobs(); }, glow: () => drawGlowPage(), halo: () => drawHalo(),
   screen: () => drawScreen(), volume: () => drawVolume(), taskbar: () => drawTaskbar(), mouse: () => { if (!mRec) drawMouse(); }, keyboard: () => { if (!mRec) drawKeyboard(); }, touch: () => drawTouch(), sync: () => drawSync(), themes: () => drawThemes(), settings: () => drawSettings(),
 };
@@ -2011,6 +2014,7 @@ window.ivy = {
   mouse(m) { if (!S) return; const was = S.mouse || {}; S.mouse = m; dots(); if (view === "mouse" && !mRec && (!GE().mouse && was.found !== m.found || mTab === "power" && was.battery !== m.battery)) drawMouse(); else { drawMouseState(); if (view === "mouse" && mTab === "light" && String(was.shows) !== String(m.shows)) drawTones(); } },
   keys(s) { kf = bytes(s); drawBoardGlow(); },
   touch(t) { if (S) touchNews(t); },
+  claude(c) { if (S) claudeNews(c); },
   go(v) { if (S) go(v); },
   board(b) { if (!S) return; const was = S.board || {}; S.board = b; dots(); if (view !== "keyboard" || mRec) return; if (was.found !== b.found) drawKeyboard(); else drawKeyboardState(); },
   picked([what, path]) { if (what === "wrong") return alert("This is not a profile or a macro file of IVY Mouse or IVY Keyboard, nor a profile of the original program."); const f = mPick; mPick = null; if (f) f(path); },

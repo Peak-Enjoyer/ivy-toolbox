@@ -8,11 +8,13 @@ const THEMES: &str = include_str!("../ui/themes.js");
 const ART: &str = include_str!("../ui/art.js");
 const KEYS: &str = include_str!("../ui/keyboard.js");
 const TOUCH: &str = include_str!("../ui/touch.js");
+const AI: &str = include_str!("../ui/ai.js");
+const AI_STYLE: &str = include_str!("../ui/ai.css");
 const SCRIPT: &str = include_str!("../ui/app.js");
 
 /// The page in one piece.
 pub fn html() -> String {
-    FRAME.replacen("/*STYLE*/", STYLE, 1).replacen("/*SCRIPT*/", &format!("\"use strict\";\n{THEMES}\n{ART}\n{KEYS}\n{TOUCH}\n{SCRIPT}"), 1)
+    FRAME.replacen("/*STYLE*/", &format!("{STYLE}{AI_STYLE}"), 1).replacen("/*SCRIPT*/", &format!("\"use strict\";\n{THEMES}\n{ART}\n{KEYS}\n{TOUCH}\n{AI}\n{SCRIPT}"), 1)
 }
 
 /// What the page has to know before it draws anything, so it opens in the right colors.
@@ -34,12 +36,12 @@ mod tests {
         assert!(!h.contains("/*STYLE*/") && !h.contains("/*SCRIPT*/"));
         assert!(h.contains("const THEMES") && h.contains("function drawHome") && h.contains("#menuback"));
         // One of these inside a script would end it in the middle.
-        for part in [THEMES, ART, KEYS, TOUCH, SCRIPT] {
+        for part in [THEMES, ART, KEYS, TOUCH, AI, SCRIPT] {
             assert!(!part.contains("</script"));
         }
         // What the page asks for by name has to be there.
-        for id in SCRIPT.split("$(\"#").skip(1).chain(KEYS.split("$(\"#").skip(1)).chain(TOUCH.split("$(\"#").skip(1)).filter_map(|s| s.split('"').next()).filter(|s| s.bytes().all(|b| b.is_ascii_alphanumeric())) {
-            assert!(FRAME.contains(&format!("id=\"{id}\"")) || SCRIPT.contains(&format!("id: \"{id}\"")) || KEYS.contains(&format!("id: \"{id}\"")) || TOUCH.contains(&format!("id: \"{id}\"")) || THEMES.contains(&format!("id: \"{id}\"")) || SCRIPT.contains(&format!("id = \"{id}\"")), "nothing is called {id}");
+        for id in SCRIPT.split("$(\"#").skip(1).chain(KEYS.split("$(\"#").skip(1)).chain(TOUCH.split("$(\"#").skip(1)).chain(AI.split("$(\"#").skip(1)).filter_map(|s| s.split('"').next()).filter(|s| s.bytes().all(|b| b.is_ascii_alphanumeric())) {
+            assert!(FRAME.contains(&format!("id=\"{id}\"")) || SCRIPT.contains(&format!("id: \"{id}\"")) || KEYS.contains(&format!("id: \"{id}\"")) || TOUCH.contains(&format!("id: \"{id}\"")) || THEMES.contains(&format!("id: \"{id}\"")) || AI.contains(&format!("id: \"{id}\"")) || SCRIPT.contains(&format!("id = \"{id}\"")), "nothing is called {id}");
         }
     }
 
