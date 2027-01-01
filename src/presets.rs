@@ -137,7 +137,7 @@ const LENT: [&str; 9] = [
 pub fn allowed(key: &str) -> bool {
     const KEYS: &[&str] = &[
         "/brightness", "/side_on", "/side/style", "/side/vivid", "/side/smooth", "/side/spread",
-        "/frost/on", "/frost/item", "/frost/brightness", "/frost/screen_look",
+        "/frost/on", "/frost/item", "/frost/brightness", "/frost/screen_look", "/frost/calm",
         "/glow/on", "/glow/bright", "/glow/flip", "/glow/ambience/look", "/glow/ambience/spread", "/glow/ambience/vivid", "/glow/ambience/smooth",
         "/glow/load/look", "/glow/load/all", "/glow/load/shows", "/glow/gauge/vals", "/glow/gauge/colors",
         "/screen/level", "/gear/mouse_light", "/keyboard/light",

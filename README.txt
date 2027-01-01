@@ -531,6 +531,11 @@ HOW TO USE IT
   treble makes the thin beams flicker. Both are in the library of IVY Frost,
   too, and take the colors of whatever the lights in the PC play.
 
+  If the cooler flickers with "Color" or cannot keep up with the beat: move
+  "Smoothing", under "Edit", "Settings for each app", IVY Frost. Further right
+  is calmer, further left is quicker. It is for "Color" only and leaves Disco
+  and the other lights alone. IVY Frost has it on its own page, too.
+
   If lights flicker: Settings, Light strip, Smoothness. If the strip still
   flashes white: "Save USB power" in the same place.
 

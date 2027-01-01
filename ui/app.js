@@ -456,6 +456,7 @@ function drawKnobs() {
       el("p", { className: "hint" }, "Softness, color boost and calm are the ones of IVY Glow's screen ambience."));
     if (f.item === "screen:glow") kids.push(el("p", { className: "hint" }, "Linked with IVY Glow: the cooler shows the same colors as the lights in your PC and moves with them."));
     if (f.item === "screen:disco") kids.push(el("p", { className: "hint" }, "Fog with laser beams behind it, in the colors of the lights in your PC. It listens to the sound your PC plays: the bass moves the wide beams and the fog, the treble the thin beams."));
+    if (f.item === "screen:glow") kids.push(slider("Smoothing", 0, 100, Math.round(f.calm ?? 50), pc, v => { f.calm = v; frostSave(); }), el("p", { className: "hint" }, CALM));
     if (f.item === "screen:spin") kids.push(el("p", { className: "hint" }, "One light turning in step with your fans. Its color, speed and tail are the ones of Spin."));
     const save = () => { frostSave(); };
     if (!e.still && !f.item.startsWith("screen:")) kids.push(el("h3", { style: "margin-top:4px" }, "Where the loop starts over"), chips([["auto", "Automatic", "Blends only if there would be a jump"], ["blend", "Blend", "The end melts into the beginning"], ["back", "There and back", "Forwards, then backwards"], ["plain", "Hard cut", "Exactly as in the file"]], l.ends, k => { l.ends = k; save(); drawKnobs(); }),
@@ -881,6 +882,7 @@ function quickPick(p) {
 }
 // And what the cooler screen makes of it: the numbers, or one color like the lights in the PC.
 // What a preset offers for the cooler besides its usual picture: short for its card, long for its settings.
+const CALM = "How softly the cooler follows the music. If it still flickers: further right. Too slow for the beat: further left.";
 const COOLERS = {
   load: [["screen:load", "Numbers", "Numbers and bars"], ["screen:heat", "Color", "Color, like the PC"]],
   sound: [["ivy:ridges", "Mountains", "Mountains"], ["screen:glow", "Color", "Color, like the PC"], ["screen:disco", "Disco", "Disco"]],
@@ -1093,6 +1095,7 @@ function drawPreset(p) {
     const shows = el("select", {}, ...groups.map(n => el("optgroup", { label: n }, ...S.library.filter(e => e.group === n).map(e => el("option", { value: e.id, selected: e.id === f.item }, e.name)))));
     shows.onchange = () => { set("/frost/item", shows.value); drawSync(); };
     frost.push(el("img", { className: "shot", src: url("thumb", f.item), alt: "" }), el("label", { className: "field" }, "Shows", shows), s("Brightness", "/frost/brightness", f.brightness, 5));
+    if (f.item === "screen:glow") frost.push(s("Smoothing", "/frost/calm", f.calm ?? 50), hint(CALM));
     if (f.item === "screen:ambience") frost.push(pick("Look", "/frost/screen_look", [["", "Same as IVY Glow"], ...SCREEN_LOOKS], f.screen_look));
   }
 

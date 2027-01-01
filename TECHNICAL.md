@@ -103,7 +103,9 @@ made the whole screen jump by up to 54 % from one picture to the next, which loo
 `disco::Swell`, which never jumps, and its colors glide.
 `screen:disco` (`src/disco.rs`) draws fog with laser beams behind it. `Ears` listens with the lights, sixty times a
 second, and hands over `Levels`; `Disco::draw` makes the picture from them and from `Glow::cooler`, the same colors at
-full strength. Only the thin beams flicker, the fog swells. Both get about forty pictures a second; one takes about 4 ms.
+full strength. Only the thin beams flicker, the fog swells. The user finds it perfect: do not change it. "Smoothing"
+(`frost.calm`, `FrostCfg::slow`) is for `screen:glow` alone and stretches its rise and fall times: as first built at 20,
+about twice as long at 50 (the default), seven times at 100. Both get about forty pictures a second; one takes about 4 ms.
 
 How the Equalizer moves (`feel`, `modes::FEELS`): `Audio::punch` is the range of the kick drum (35 to 130 Hz), not as loud
 as it is but measured between its own quietest and loudest of the last seconds, because pressed music is loud all the

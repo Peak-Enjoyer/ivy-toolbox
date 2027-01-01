@@ -59,15 +59,30 @@ pub struct FrostCfg {
     pub shuffle: f32,
     /// how the live screen is shown, as IVY Glow's looks; empty = the same as IVY Glow
     pub screen_look: String,
+    /// 0..100: how softly "Color, like the PC" follows the music
+    pub calm: f32,
 }
 impl Default for FrostCfg {
     fn default() -> Self {
-        FrostCfg { on: true, item: "ivy:ivy".into(), looks: HashMap::new(), mount: 0, brightness: 100.0, hue: 0.0, sat: 100.0, overlay: Default::default(), favs: vec![], shuffle: 0.0, screen_look: String::new() }
+        FrostCfg { on: true, item: "ivy:ivy".into(), looks: HashMap::new(), mount: 0, brightness: 100.0, hue: 0.0, sat: 100.0, overlay: Default::default(), favs: vec![], shuffle: 0.0, screen_look: String::new(), calm: 50.0 }
     }
 }
 
 impl FrostCfg {
+    /// How much longer the light of "Color, like the PC" takes to come up and to die away with
+    /// this smoothing. At 20 it is as it was before there was a setting. Coming up is slowed down
+    /// less, or a beat would be over before it is seen. Disco is not touched by this: the user
+    /// finds it perfect as it is.
+    pub fn slow(&self) -> (f32, f32) {
+        if self.item == DISCO_ITEM {
+            return (1.0, 1.0);
+        }
+        let slow = 2f32.powf((self.calm - 20.0) / 28.0);
+        (slow.powf(0.7), slow)
+    }
+
     pub fn tidy(&mut self) {
+        self.calm = if self.calm.is_finite() { self.calm.clamp(0.0, 100.0) } else { 50.0 };
         self.mount %= 4;
         self.brightness = self.brightness.clamp(5.0, 100.0);
         self.hue = self.hue.clamp(-180.0, 180.0);

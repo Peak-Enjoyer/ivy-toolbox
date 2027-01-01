@@ -631,7 +631,8 @@ impl Glow {
         };
         // Another cover or another scene glides in.
         let musical = def(id).is_some_and(|d| d.needs & modes::AUDIO != 0);
-        let pace = follow(dt, if musical || id == AMBIENCE { 0.35 } else { 0.05 });
+        let slow = c.frost.slow();
+        let pace = follow(dt, if musical || id == AMBIENCE { 0.35 * slow.0.max(1.0) } else { 0.05 * slow.1 });
         if self.cooler.len() != to.len() {
             self.cooler = to;
             self.swell = vec![Swell::default(); n * n];
@@ -639,7 +640,7 @@ impl Glow {
             self.cooler.iter_mut().zip(&to).for_each(|(a, b)| *a = mix(*a, *b, pace));
         }
         let (rise, fall) = if musical { (0.038, 0.11) } else { (0.02, 0.02) };
-        let lit: Vec<f32> = self.swell.iter_mut().zip(&light).map(|(s, b)| s.step(*b, rise, fall, dt)).collect();
+        let lit: Vec<f32> = self.swell.iter_mut().zip(&light).map(|(s, b)| s.step(*b, rise * slow.0, fall * slow.1, dt)).collect();
         if id == AMBIENCE {
             return (0..n * n).map(here).collect();
         }
@@ -1338,15 +1339,42 @@ mod tests {
         }
     }
 
+    /// Smoothing is for "Color, like the PC". Disco, which the user finds perfect, gets the same
+    /// colors at the same pace whatever the slider says.
+    #[test]
+    fn smoothing_leaves_disco_alone() {
+        let lay = Layout::new(15, 41, 15, 0, true, 2.39);
+        let run = |item: &str, calm: f32| {
+            let mut c = Config::default();
+            (c.mode, c.glow.together, c.frost.item, c.frost.calm) = ("eq".into(), true, item.into(), calm);
+            c.modes.insert("eq".into(), ModeCfg { vals: HashMap::from([("screen".to_string(), 1.0)]), colors: vec![] });
+            let mut g = Glow::default();
+            g.tune(&c);
+            g.beat = vec![1.0; lay.n];
+            let strip = vec![BLACK; lay.n];
+            let mut out = vec![];
+            for f in 0..30 {
+                let col = if f < 10 { C(1.0, 0.1, 0.1) } else { C(0.1, 0.1, 1.0) };
+                out = g.on_cooler(&c, &lay, 1.0 / 60.0, true, &strip, &[col; 144], col);
+            }
+            (g.cooler.clone(), out)
+        };
+        assert_eq!(run(crate::frost::DISCO_ITEM, 0.0), run(crate::frost::DISCO_ITEM, 100.0));
+        assert_ne!(run(crate::frost::GLOW_ITEM, 0.0), run(crate::frost::GLOW_ITEM, 100.0));
+    }
+
     /// The cooler with loud techno in the wilder styles: it goes along clearly, but never jumps.
-    /// It jumped by half its brightness from one picture to the next before.
+    /// It jumped by half its brightness from one picture to the next before. More smoothing
+    /// means smaller steps, up to a screen that hardly moves.
     #[test]
     fn the_cooler_swells_and_never_jumps() {
         use crate::audio::{tests::techno, Analyser};
         let lay = Layout::new(15, 41, 15, 0, true, 2.39);
         let col = C(0.3, 0.1, 1.0);
-        for feel in [2.0, 3.0, 4.0] {
+        let mut last = 1.0;
+        for (feel, calm, most, least) in [(2.0, 20.0, 0.09, 0.2), (3.0, 20.0, 0.09, 0.3), (4.0, 20.0, 0.10, 0.33), (4.0, 50.0, 0.045, 0.12), (4.0, 75.0, 0.025, 0.04), (4.0, 100.0, 0.015, 0.0)] {
             let mut c = Config::default();
+            c.frost.calm = calm;
             (c.mode, c.glow.together) = ("eq".into(), true);
             let set = ModeCfg { vals: HashMap::from([("screen".to_string(), 1.0), ("feel".to_string(), feel)]), colors: vec![] };
             c.modes.insert("eq".into(), set.clone());
@@ -1371,7 +1399,11 @@ mod tests {
             let jump = all.windows(2).map(|w| (w[0] - w[1]).abs()).fold(0.0, f32::max);
             all.sort_by(f32::total_cmp);
             let swing = all[all.len() * 9 / 10] - all[all.len() / 10];
-            assert!(jump < 0.09 && swing > 0.2, "style {feel}: jump {jump}, swing {swing}");
+            assert!(jump < most && swing > least, "style {feel}, smoothing {calm}: jump {jump}, swing {swing}");
+            if feel == 4.0 {
+                assert!(jump < last);
+                last = jump;
+            }
         }
     }
 
