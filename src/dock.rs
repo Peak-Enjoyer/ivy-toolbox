@@ -69,6 +69,7 @@ const BUTTONS: &[(&str, &str, bool)] = &[
     ("shot", "Screenshot", false),
     ("record", "Record the screen; again to stop", false),
     ("full", "Full screen (F11)", false),
+    ("pin", "Keep in front of other windows; again to let go", false),
 ];
 
 // ---- drawing
@@ -171,6 +172,7 @@ fn drawing(name: &str, on: bool) -> Vec<Vec<(f32, f32)>> {
         "shot" => vec![vec![(4.0, 8.2), (7.6, 8.2), (9.2, 5.8), (14.8, 5.8), (16.4, 8.2), (20.0, 8.2), (20.0, 18.2), (4.0, 18.2), (4.0, 8.2)], arc((12.0, 13.0), 2.9, 0.0, 360.0)],
         "record" if on => vec![vec![(8.6, 8.6), (15.4, 8.6), (15.4, 15.4), (8.6, 15.4), (8.6, 8.6)], vec![(9.6, 10.5), (14.4, 10.5)], vec![(9.6, 12.0), (14.4, 12.0)], vec![(9.6, 13.5), (14.4, 13.5)]],
         "record" => vec![arc((12.0, 12.0), 7.4, 0.0, 360.0), arc((12.0, 12.0), 2.6, 0.0, 360.0), arc((12.0, 12.0), 1.0, 0.0, 360.0)],
+        "pin" => vec![vec![(9.0, 4.2), (15.0, 4.2), (14.0, 10.0), (17.2, 13.2), (6.8, 13.2), (10.0, 10.0), (9.0, 4.2)], vec![(12.0, 13.2), (12.0, 20.0)]],
         "done" => vec![vec![(5.5, 12.5), (10.0, 17.0), (18.5, 7.5)]],
         _ => vec![vec![(9.0, 4.8), (4.8, 4.8), (4.8, 9.0)], vec![(15.0, 4.8), (19.2, 4.8), (19.2, 9.0)], vec![(19.2, 15.0), (19.2, 19.2), (15.0, 19.2)], vec![(9.0, 19.2), (4.8, 19.2), (4.8, 15.0)]],
     }
@@ -704,8 +706,10 @@ impl Bar {
             if *gap {
                 c.block(12.0 * s, y - 6.0 * s, *w as f32 - 24.0 * s, 1.0f32.max(*s), 0.0, ink, 0.22);
             }
-            let k = if *name == "volume" { 0.0 } else if self.held == Some(i) { 0.3 } else if self.over == Some(i) { 0.16 } else { 0.0 };
-            c.block(5.0 * s, y + 1.0, 38.0 * s, 38.0 * s - 2.0, 9.0 * s, ink, k);
+            // Pinned: the button stays pressed.
+            let held = if *name == "pin" && wish.top { 0.34 } else { 0.0 };
+            let k: f32 = if *name == "volume" { 0.0 } else if self.held == Some(i) { 0.3 } else if self.over == Some(i) { 0.16 } else { 0.0 };
+            c.block(5.0 * s, y + 1.0, 38.0 * s, 38.0 * s - 2.0, 9.0 * s, ink, k.max(held));
             let on = *name == "record" && wish.recording;
             let done = wish.done.is_some_and(|d| d.0 == *name && d.1.elapsed() < DONE);
             let color = if on { [255, 84, 84] } else { ink };

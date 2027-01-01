@@ -38,7 +38,9 @@ pub struct TouchCfg {
     pub size: u32,
     /// pictures per second at most, 0 = by quality
     pub fps: u32,
+    /// in front of other windows: the phone's window while it floats, and ours while the phone sits in it
     pub top: bool,
+    pub front: bool,
     pub full: bool,
     /// remember size and position
     pub keep: bool,
@@ -68,7 +70,7 @@ pub struct TouchCfg {
 
 impl Default for TouchCfg {
     fn default() -> Self {
-        TouchCfg { quality: "auto".into(), size: 0, fps: 0, top: false, full: false, keep: true, x: 0, y: 0, h: 0, bar: true, inside: false, side: "right".into(), dark: false, awake: true, sound: true, flow: "steady".into(), typing: "text".into(), hold: "rctrl".into(), key: "Alt+T".into() }
+        TouchCfg { quality: "auto".into(), size: 0, fps: 0, top: false, front: false, full: false, keep: true, x: 0, y: 0, h: 0, bar: true, inside: false, side: "right".into(), dark: false, awake: true, sound: true, flow: "steady".into(), typing: "text".into(), hold: "rctrl".into(), key: "Alt+T".into() }
     }
 }
 
@@ -243,6 +245,8 @@ pub struct State {
     /// the phone sits in the window of IVY Toolbox, or should
     pub inside: bool,
     pub side: String,
+    pub top: bool,
+    pub front: bool,
     /// its window is held over ours right now: 1 left, 2 middle, 3 right
     pub over: u8,
     /// goes up when it arrives somewhere
@@ -429,7 +433,7 @@ impl Worker {
         w.tell(|s| {
             s.engine = adb::ready();
             s.step = "closed".into();
-            (s.inside, s.side, s.shape) = (w.cfg.inside, w.cfg.side.clone(), 460);
+            (s.inside, s.side, s.shape, s.top, s.front) = (w.cfg.inside, w.cfg.side.clone(), 460, w.cfg.top, w.cfg.front);
         });
         w.tell_phone();
         w
@@ -529,7 +533,7 @@ impl Worker {
                 self.phone = None;
                 self.level = None;
                 let _ = std::fs::remove_file(Phone::file());
-                self.tell(|s| *s = State { engine: s.engine, step: "closed".into(), made: std::mem::take(&mut s.made), inside: s.inside, side: s.side.clone(), landed: s.landed, shape: s.shape, ..Default::default() });
+                self.tell(|s| *s = State { engine: s.engine, step: "closed".into(), made: std::mem::take(&mut s.made), inside: s.inside, side: s.side.clone(), top: s.top, front: s.front, landed: s.landed, shape: s.shape, ..Default::default() });
             }
             Cmd::Changed => self.changed(),
             Cmd::View(v) => {
@@ -1068,6 +1072,22 @@ impl Worker {
         }
     }
 
+    /// In front of other windows, or not any more: what the phone is in right now, its own window or ours.
+    fn pin(&mut self) {
+        if self.run.as_ref().map_or(self.cfg.inside, |r| r.dock.docked()) {
+            self.cfg.front = !self.cfg.front;
+        } else {
+            self.cfg.top = !self.cfg.top;
+        }
+        let (top, front) = (self.cfg.top, self.cfg.front);
+        self.sh.aside(|c| (c.touch.top, c.touch.front) = (top, front));
+        if let Some(r) = &self.run {
+            r.dock.on_top(top);
+            r.dock.change(|w| w.top = top);
+        }
+        self.tell(|s| (s.top, s.front) = (top, front));
+    }
+
     // ---- buttons, pictures and films
 
     /// The phone's own volume, one step for every notch.
@@ -1082,6 +1102,7 @@ impl Worker {
         match b {
             "shot" => return self.shot(),
             "record" => return self.record(),
+            "pin" => return self.pin(),
             "full" => {
                 if let Some(r) = &self.run {
                     r.dock.full();

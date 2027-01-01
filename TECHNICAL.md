@@ -282,6 +282,7 @@ explains. The connection is Android's wireless debugging only; `--one-device` wi
   `logcat | grep MI_DISP_EVENT_51_BRIGHTNESS`. Switching the display holds the picture for 0.2 to 0.3 seconds; that is the phone's hardware. When a window is opened anew, the old one puts the screen on a moment after the new one put it out, so dark is said once more after 1.8 seconds.
 - Keeping the phone's Wi-Fi from napping (`cmd wifi force-hi-perf-mode`) is refused without root.
 - The page draws the settings anew only when something in them changed, and nothing while a mouse button is down: otherwise clicks land on a switch that is just being replaced.
+- The pin: `top` keeps the phone's floating window in front, `front` keeps ours in front while the phone sits in it (`App::pinned`). Windows takes owned windows along. Both are the program's to change, like the side, because the bar has the button too.
 - To measure: run scrcpy by hand with `-Vverbose --print-fps` while the notification shade goes up and down. Single runs differ a lot; compare several in turn, and read what the phone answers to every command.
 - Recording is a second scrcpy without a window, ended with Ctrl+C on its hidden console, or the film would have no end and not play.
 - The settings are saved with `Shared::aside`: no light is told, and presets do not carry them.

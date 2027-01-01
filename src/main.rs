@@ -56,6 +56,8 @@ struct App {
     keys_at: Instant,
     touch: touch::Touch,
     touch_said: Value,
+    /// this window stays in front, because the phone in it is pinned
+    front: bool,
     cap_error: Arc<Mutex<Option<String>>>,
     grids: side::Grids,
     side_at: Instant,
@@ -210,7 +212,7 @@ fn main() {
         _ => {}
     }));
 
-    let mut app = App { sh, strip, pc, halo: room, gear, gear_said: Value::Null, board, board_news, board_said: Value::Null, keys_said: String::new(), keys_at: Instant::now(), touch, touch_said: Value::Null, cap_error, grids, side_at: Instant::now(), pc_at: Instant::now(), dots_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), room_said: Value::Null, cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ticks: vec![], ready: false, said: String::new(), started: Instant::now() };
+    let mut app = App { sh, strip, pc, halo: room, gear, gear_said: Value::Null, board, board_news, board_said: Value::Null, keys_said: String::new(), keys_at: Instant::now(), touch, touch_said: Value::Null, front: false, cap_error, grids, side_at: Instant::now(), pc_at: Instant::now(), dots_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), room_said: Value::Null, cool_seen: 0, proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ticks: vec![], ready: false, said: String::new(), started: Instant::now() };
     ev.run(move |e, target, flow| {
         match e {
             Event::NewEvents(StartCause::Init) => {
@@ -618,6 +620,8 @@ impl App {
         }
         sys::frame_color(win.hwnd() as isize, &ui.bar, ui.day);
         self.win = Some(win);
+        self.front = false;
+        self.pinned();
         self.sh.window_open.store(true, Relaxed);
     }
 
@@ -722,8 +726,18 @@ impl App {
         v
     }
 
+    /// Keeps this window in front of others while a pinned phone sits in it.
+    fn pinned(&mut self) {
+        let want = { let s = self.touch.state.lock().unwrap(); s.front && s.inside && s.step == "open" };
+        if let Some(w) = self.win.as_ref().filter(|_| want != self.front) {
+            w.set_always_on_top(want);
+            self.front = want;
+        }
+    }
+
     /// Tells the page how the phone is doing, if that is news.
     fn touched(&mut self) {
+        self.pinned();
         if self.ready {
             let t = self.touch_state();
             if t != self.touch_said {
@@ -1177,6 +1191,8 @@ impl App {
                         sh.aside(|c| {
                             // Where its window is, the page does not know.
                             (t.x, t.y, t.h, t.inside, t.side) = (c.touch.x, c.touch.y, c.touch.h, c.touch.inside, c.touch.side.clone());
+                            // The pin is pressed on the bar, too.
+                            (t.top, t.front) = (c.touch.top, c.touch.front);
                             t.tidy();
                             c.touch = t;
                         });

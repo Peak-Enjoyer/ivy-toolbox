@@ -45,7 +45,7 @@ NEW IN 4.1
     window and let go on the left, in the middle or on the right. Pull it out
     again by its handle.
   - A slim bar beside it has Back, Home, Recent apps, power, screenshot,
-    recording and full screen. The mouse wheel on the bar turns the phone's
+    recording, full screen and a pin that keeps it in front of other windows. The mouse wheel on the bar turns the phone's
     volume.
   - When something is wrong, the page says what it is and what to tap.
 
