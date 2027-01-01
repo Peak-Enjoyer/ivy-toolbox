@@ -34,6 +34,8 @@ pub struct Look {
     pub mouse_light: Option<crate::gear::Light>,
     /// the light of the keyboard; places from before IVY Keyboard have none
     pub keyboard_light: Option<crate::keyboard::Light>,
+    /// it listens to the microphone
+    pub mic: bool,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -71,7 +73,7 @@ impl MineCfg {
 fn snapshot(c: &Config) -> Look {
     let mut glow = c.glow.clone();
     (glow.before, glow.their_start) = (None, None);
-    Look { mode: c.mode.clone(), on: c.on, brightness: c.brightness, modes: c.modes.clone(), paint: c.paint.clone(), side: c.side.clone(), frost: c.frost.clone(), glow, level: c.mine.level.then_some(c.screen.level), mouse_light: Some(c.gear.mouse_light.clone()), keyboard_light: Some(c.keyboard.light.clone()) }
+    Look { mode: c.mode.clone(), on: c.on, brightness: c.brightness, modes: c.modes.clone(), paint: c.paint.clone(), side: c.side.clone(), frost: c.frost.clone(), glow, level: c.mine.level.then_some(c.screen.level), mouse_light: Some(c.gear.mouse_light.clone()), keyboard_light: Some(c.keyboard.light.clone()), mic: c.sound.mic }
 }
 
 fn put(c: &mut Config, l: &Look) {
@@ -101,6 +103,7 @@ fn put(c: &mut Config, l: &Look) {
     if let Some(m) = &l.mouse_light {
         c.gear.mouse_light = m.clone();
     }
+    c.sound.mic = l.mic;
     if let Some(k) = &l.keyboard_light {
         c.keyboard.light = k.clone();
     }

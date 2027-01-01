@@ -546,6 +546,17 @@ HOW TO USE IT
   treble makes the thin beams flicker. Both are in the library of IVY Frost,
   too, and take the colors of whatever the lights in the PC play.
 
+  Sound Mountains Mic is the same preset for your microphone: your voice, an
+  instrument, a record player, music from a speaker. The first time you use
+  it, it takes over your settings of Sound Mountains; from then on each has
+  its own. Press "Edit" on its card to choose the microphone. The bar below
+  shows what it hears. "Microphone sensitivity" decides how quiet a sound may
+  be: further left if the lights move in a silent room, further right if they
+  hardly answer. Steady noise such as fans is left out by itself. The
+  microphone is open only while this preset is on, and nothing is recorded
+  or sent anywhere. If Windows keeps it from programs: Windows' settings,
+  Privacy & security, Microphone, "Let desktop apps access your microphone".
+
   If the cooler flickers with "Color" or cannot keep up with the beat: move
   "Smoothing", under "Edit", "Settings for each app", IVY Frost. Further right
   is calmer, further left is quicker. It is for "Color" only and leaves Disco

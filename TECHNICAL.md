@@ -107,6 +107,13 @@ full strength. Only the thin beams flicker, the fog swells. The user finds it pe
 (`frost.calm`, `FrostCfg::slow`) is for `screen:glow` alone and stretches its rise and fall times: as first built at 20,
 about twice as long at 50 (the default), seven times at 100. Both get about forty pictures a second; one takes about 4 ms.
 
+`mic` is the twin of `sound`: same effect, same page, settings copied at its first use (`SyncCfg::copy_for`). It alone
+sets `/sound/mic` (`presets::MIC`); that key is not `allowed`, so no other preset or setting can, and
+`Config::tidy` must keep it in `before.extra`, or the microphone would stay on afterwards. `presets::hears_mic` decides, and the engine
+opens the microphone (`audio::Listener::microphone`) only then. IVY Halo always gets the PC's sound. A room is never silent, so
+`Analyser::boost` raises all floors (ten times those of the PC at 50, the same at 100) and takes away steady noise.
+Only Windows' id of the microphone is saved, not its name, because `config.json` is public.
+
 How the Equalizer moves (`feel`, `modes::FEELS`): `Audio::punch` is the range of the kick drum (35 to 130 Hz), not as loud
 as it is but measured between its own quietest and loudest of the last seconds, because pressed music is loud all the
 time. Every band is stretched the same way (`contrast`). A hit reaches all lamps, wherever they are (`hit`), and the rest

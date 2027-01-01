@@ -19,6 +19,8 @@ pub struct Shared {
     pub cfg: Mutex<Config>,
     /// goes up with every change to `cfg`
     pub rev: AtomicU64,
+    /// how loud the microphone is to the lights, in thousandths
+    pub mic_level: AtomicU32,
     /// goes up when only the look of the window changed
     pub look_rev: AtomicU64,
     /// locked, asleep: lights out until it is over
@@ -176,7 +178,7 @@ fn player(c: &Config, id: &str, seed: u64) -> Player {
     p
 }
 
-pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: Listener) {
+pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: Listener, mic: Listener) {
     let (mut rev, mut screens) = (u64::MAX, 0u64);
     let mut cfg = sh.cfg.lock().unwrap().clone();
     let (mut lay, mut disp) = layout(&cfg);
@@ -214,6 +216,8 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
     let mut cooler_dyed = false;
     // what the cooler takes over from the lights in the PC is made of the screen
     let mut glow_looks = false;
+    // the lights listen to the microphone instead of the PC
+    let mut hears_mic = false;
     let mut disco = crate::disco::Ears::default();
     // the main color of the screen, and the light of music that is mixed with the screen
     let mut main: Option<C> = None;
@@ -260,6 +264,10 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
             }
             cooler_dyed = presets::dyes_cooler(&new);
             glow_looks = glow::cooler_looks(&new);
+            hears_mic = presets::hears_mic(&new);
+            if let Some(m) = &mic.mic {
+                m.lock().unwrap().clone_from(&new.sound);
+            }
             *cap.display.lock().unwrap() = new.display.clone();
             cfg = new;
             glow.tune(&cfg);
@@ -306,11 +314,19 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
         }
         // The strip in the room listens and looks along.
         let room = sh.halo_needs.load(Relaxed);
-        needs |= room & (SCREEN | AUDIO);
+        let music = needs & AUDIO != 0;
+        needs |= room & SCREEN;
         cap.want.store(needs & SCREEN != 0 || sh.side_want.load(Relaxed), Relaxed);
-        ears.want.store(needs & AUDIO != 0, Relaxed);
-        if needs & AUDIO != 0 {
-            inp.audio = ears.latest.lock().unwrap().clone();
+        // The room's strip keeps to the PC's sound, whatever the lights listen to.
+        ears.want.store(room & AUDIO != 0 || music && !hears_mic, Relaxed);
+        mic.want.store(music && hears_mic, Relaxed);
+        if music {
+            inp.audio = if hears_mic { &mic } else { &ears }.latest.lock().unwrap().clone();
+        }
+        let played = if room & AUDIO != 0 { ears.latest.lock().unwrap().clone() } else { Default::default() };
+        if music && hears_mic {
+            let loud = inp.audio.bands.iter().cloned().fold(0.0, f32::max);
+            sh.mic_level.store((loud * 1000.0) as u32, Relaxed);
         }
         if needs & SCREEN != 0 {
             inp.screen = cap.latest.lock().unwrap().clone();
@@ -491,7 +507,7 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
         }
 
         if room != 0 {
-            *sh.halo_live.lock().unwrap() = halo::Live { audio: inp.audio.clone(), screen: inp.screen.clone() };
+            *sh.halo_live.lock().unwrap() = halo::Live { audio: played, screen: inp.screen.clone() };
         }
 
         // ---- to the cooler: lightning and bursts of a sync preset light up its screen too
@@ -598,6 +614,7 @@ pub fn run(sh: Arc<Shared>, strip: Strip, pc: glow::Output, cap: Capture, ears: 
     }
     cap.want.store(false, Relaxed);
     ears.want.store(false, Relaxed);
+    mic.want.store(false, Relaxed);
 }
 
 /// Looks for the mouse which color shines.
@@ -657,9 +674,9 @@ mod tests {
         }
         mine::done(&sh);
         *sh.temp.lock().unwrap() = Some(40.0);
-        let (cap, ears) = (Capture { want: Default::default(), display: Default::default(), latest: Default::default(), error: Default::default() }, Listener { want: Default::default(), latest: Default::default() });
+        let (cap, ears) = (Capture { want: Default::default(), display: Default::default(), latest: Default::default(), error: Default::default() }, Listener::default());
         *cap.latest.lock().unwrap() = demo_inputs(3.0, &[]).screen;
-        let engine = { let sh = sh.clone(); std::thread::spawn(move || run(sh, Strip::none(), glow::Output::none(), cap, ears)) };
+        let engine = { let sh = sh.clone(); std::thread::spawn(move || run(sh, Strip::none(), glow::Output::none(), cap, ears, Listener::default())) };
         let sender = Gear::sender(sh.clone());
         std::thread::sleep(Duration::from_millis(1500));
 
@@ -699,7 +716,8 @@ mod tests {
             });
         }
         mine::done(&sh);
-        for p in presets::PRESETS {
+        // The twin for the microphone has the colors of the one before it: nothing new to send.
+        for p in presets::PRESETS.iter().filter(|p| p.id != "mic") {
             let before = mouse::STAND_IN.lock().unwrap().as_ref().unwrap().len();
             check(p.id.into(), &|| presets::apply(&sh, p.id), &|m, _| m != 0 && {
                 mouse::STAND_IN.lock().unwrap().as_ref().unwrap().len() > before
@@ -727,11 +745,11 @@ mod tests {
                 }
                 c.glow.load.all = "cpu_temp".into();
             });
-            let (cap, ears) = (Capture { want: Default::default(), display: Default::default(), latest: Default::default(), error: Default::default() }, Listener { want: Default::default(), latest: Default::default() });
+            let (cap, ears) = (Capture { want: Default::default(), display: Default::default(), latest: Default::default(), error: Default::default() }, Listener::default());
             *cap.latest.lock().unwrap() = demo_inputs(3.0, &[]).screen;
             *sh.temp.lock().unwrap() = Some(40.0);
             sh.gear_ask.store(ask, Relaxed);
-            let t = { let sh = sh.clone(); std::thread::spawn(move || run(sh, Strip::none(), glow::Output::none(), cap, ears)) };
+            let t = { let sh = sh.clone(); std::thread::spawn(move || run(sh, Strip::none(), glow::Output::none(), cap, ears, Listener::default())) };
             let until = |what: &str, ok: &dyn Fn(C) -> bool| {
                 let start = Instant::now();
                 while !sh.gear_live.lock().unwrap().is_some_and(|l| ok(l.1)) {
