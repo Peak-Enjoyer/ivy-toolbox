@@ -367,8 +367,10 @@ Lamp 1 is at the bottom right, lamp 71 at the bottom left. All 71 zones at 60 pi
   the main monitor 1 opens and 0 closes, and it stays open. For the others (`Shell_SecondaryTrayWnd`) 1 takes the taskbar
   away and 0 brings it back, so both are sent; Windows closes it itself half a second after the pointer left it. If a
   taskbar does not listen, the module leaves it alone for 5 seconds.
-- `EnumWindows` does not list `Shell_TrayWnd`, and going from one taskbar to the next with `FindWindowEx` can run in
-  circles, because opening one changes their order.
+- `EnumWindows` never lists `Shell_TrayWnd`, and leaves the other taskbars out for up to ten seconds after they were
+  opened. Going from one to the next with `FindWindowEx` can run in circles, because opening one changes their order.
+  `Bar::all` uses both and keeps the ones it knows for as long as they exist.
+- While a taskbar slides down, or just after, Windows may ignore the message to open. The module asks again (`TRIES`).
 - Gliding (`Picture`, `glide`): the taskbar cannot be moved, so a live picture of it (a DWM thumbnail, which shows it also
   at alpha 0) moves up in a window that ends with the monitor. Then the real one comes in behind it in 90 ms and the
   picture goes in 80 ms, because the blur behind the icons is missing in the picture. Clicks are for the real taskbar

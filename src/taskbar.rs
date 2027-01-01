@@ -84,8 +84,15 @@ const PATIENCE: u64 = 800;
 const WISH: u64 = 250;
 /// Opened and not used: it goes again after this
 const LINGER: u64 = 400;
-/// Windows closes a used taskbar by itself. If not, this does.
-const FORGOTTEN: u64 = 1500;
+/// Left alone after use. Short, because Windows waits half a second of its own after being
+/// told, as it does on the other monitors
+const FORGOTTEN: u64 = 60;
+/// Windows needs up to so long to do what it is told
+const SLOW: u64 = 200;
+/// It does not always listen right after it closed: ask so often, then give up
+const TRIES: u8 = 4;
+/// Just closed, it may not listen yet
+const DEAF: u64 = 40;
 /// Windows did not open it when asked: leave it alone for a while
 const SULK: u64 = 5000;
 
@@ -126,8 +133,12 @@ enum State {
     /// Windows does as it likes
     Rest,
     /// open, but not to be seen
-    Ready { since: u64, wish: Option<u64>, forced: bool, near: u64, settle: u64 },
-    Shown { used: bool, needed: u64 },
+    Ready { since: u64, wish: Option<u64>, forced: bool, near: u64, settle: u64, tries: u8 },
+    /// `since`: when it was last told to open, `tries`: how often in vain
+    Shown { since: u64, used: bool, needed: u64, tries: u8 },
+    /// told to close, or closing by itself, and still to be seen. `back`: the pointer came
+    /// back meanwhile. `down`: since when it is gone.
+    Leaving { since: u64, back: bool, down: Option<u64> },
     /// on its way down, not to be seen
     Closing { since: u64 },
     Sulk { since: u64 },
@@ -146,9 +157,11 @@ enum Do {
 /// `armed`: the pointer was away from the bottom since the taskbar was last shown.
 fn step(s: State, v: &Seen, armed: bool) -> (State, &'static [Do]) {
     use Do::*;
-    let ready = |wish, forced| State::Ready { since: v.now, wish, forced, near: v.now, settle: if v.jumpy { SETTLE } else { 0 } };
+    let ready = |wish, forced| State::Ready { since: v.now, wish, forced, near: v.now, settle: if v.jumpy { SETTLE } else { 0 }, tries: 0 };
     let veil = v.jumpy || v.glides;
     let early = v.jumpy && v.early;
+    let leaving = State::Leaving { since: v.now, back: false, down: None };
+    let shown = |used| State::Shown { since: v.now, used, needed: v.now, tries: 0 };
     match s {
         // Windows opens it by itself, for the Start menu or a program that calls. That goes over a game too.
         State::Rest if v.rising && veil => (ready(None, true), &[Veil, Open]),
@@ -158,39 +171,62 @@ fn step(s: State, v: &Seen, armed: bool) -> (State, &'static [Do]) {
             if veil {
                 (ready(Some(v.now), false), &[Veil, Open])
             } else {
-                (State::Shown { used: false, needed: v.now }, &[Open])
+                (shown(false), &[Open])
             }
         }
         State::Rest if v.place == Place::Hidden && v.near && !v.held && early => (ready(None, false), &[Veil, Open]),
         State::Rest => (s, &[]),
 
-        State::Ready { since, .. } if v.place != Place::Open && v.now - since > 200 => (State::Sulk { since: v.now }, &[Unveil]),
+        State::Ready { since, .. } if v.place == Place::Moving && v.now - since > SLOW => (s, &[]),
+        State::Ready { since, wish, forced, near, settle, tries } if v.place == Place::Hidden && v.now - since > SLOW => {
+            if !(v.near || v.key) || v.barred {
+                (State::Rest, &[Unveil])
+            } else if tries < TRIES {
+                (State::Ready { since: v.now, wish, forced, near, settle, tries: tries + 1 }, &[Open])
+            } else {
+                (State::Sulk { since: v.now }, &[Unveil])
+            }
+        }
         // The Start menu needs a moment to come to the front after its key.
         State::Ready { forced: false, near, .. } if v.barred && !v.key && v.now - near >= WISH => (State::Closing { since: v.now }, &[Close]),
-        State::Ready { since, wish, forced, near, settle } => {
+        State::Ready { since, wish, forced, near, settle, tries } => {
             let fresh = wish.is_some_and(|w| v.now - w < WISH);
             let wish = if v.shell || !v.barred && (v.reached && armed || fresh && v.on_bar) { Some(v.now) } else { wish };
             let wanted = forced || wish.is_some_and(|w| v.now - w < WISH);
             let near = if v.near && !v.barred || v.key || wanted { v.now } else { near };
             if wanted && v.place == Place::Open && v.now - since >= settle {
-                (State::Shown { used: false, needed: v.now }, &[Show])
+                (shown(false), &[Show])
             } else if v.now - near >= PATIENCE {
                 (State::Closing { since: v.now }, &[Close])
             } else {
-                (State::Ready { since, wish, forced, near, settle }, &[])
+                (State::Ready { since, wish, forced, near, settle, tries }, &[])
             }
         }
 
-        State::Shown { .. } if v.place == Place::Hidden => (State::Rest, &[]),
-        State::Shown { used, needed } => {
+        // Asked and nothing came, with the pointer still on its place.
+        State::Shown { since, used, needed, tries } if v.place == Place::Hidden && v.now - since > SLOW && v.now - since < 2 * SLOW && v.on_bar && !v.barred && tries < TRIES => (State::Shown { since: v.now, used, needed, tries: tries + 1 }, &[Open]),
+        State::Shown { since, .. } if v.place != Place::Open && v.now - since > SLOW => (leaving, &[]),
+        State::Shown { since, used, needed, tries } => {
             let used = used || v.on_bar;
             let needed = if v.on_bar || v.reached || v.shell || v.held || v.place != Place::Open { v.now } else { needed };
             if v.now - needed >= if used { FORGOTTEN } else { LINGER } {
-                (State::Rest, &[Close])
+                (leaving, &[Close])
             } else {
-                (State::Shown { used, needed }, &[])
+                (State::Shown { since, used, needed, tries }, &[])
             }
         }
+
+        // Told to close, Windows waits a little, and does not if the pointer is back.
+        State::Leaving { .. } if v.place == Place::Open && v.on_bar => (shown(true), &[]),
+        State::Leaving { since, .. } if v.place == Place::Open && v.now - since > 2500 => (State::Rest, &[]),
+        State::Leaving { .. } if v.place == Place::Open => (s, &[]),
+        // While it slides down it does not listen. Back on it in that time, it comes up again after.
+        State::Leaving { since, .. } if v.place == Place::Moving => (State::Leaving { since, back: v.on_bar && !v.barred, down: None }, &[]),
+        State::Leaving { back: false, .. } => (State::Rest, &[]),
+        State::Leaving { .. } if !v.on_bar => (State::Rest, &[]),
+        State::Leaving { since, back, down } if v.now - down.unwrap_or(v.now) < DEAF => (State::Leaving { since, back, down: down.or(Some(v.now)) }, &[]),
+        State::Leaving { .. } if veil => (ready(Some(v.now), false), &[Veil, Open]),
+        State::Leaving { .. } => (shown(true), &[Open]),
 
         // Below the edge nobody sees it, so the veil can go.
         State::Closing { since } if v.place == Place::Hidden && v.now - since > 50 => (State::Rest, &[Unveil]),
@@ -261,11 +297,31 @@ fn home(r: &RECT, screens: impl Iterator<Item = RECT>) -> Option<usize> {
 }
 
 impl Bar {
-    fn all() -> Vec<Bar> {
+    /// Windows leaves a taskbar out of its list of windows for some seconds after it was opened,
+    /// so they are looked for in two ways, and the `known` ones stay as long as they exist.
+    fn all(known: &[HWND]) -> Vec<Bar> {
         let Some(chief) = (unsafe { FindWindowW(w!("Shell_TrayWnd"), None).ok().filter(|h| !h.is_invalid()) }) else { return vec![] };
-        let mut found = vec![chief];
+        const OTHER: windows::core::PCWSTR = w!("Shell_SecondaryTrayWnd");
+        let mut seen = vec![chief];
+        seen.extend(known.iter().filter(|h| unsafe { IsWindow(Some(**h)).as_bool() } && class_of(**h) == "Shell_SecondaryTrayWnd"));
         unsafe {
-            let _ = EnumWindows(Some(collect_bars), LPARAM(&mut found as *mut _ as isize));
+            let _ = EnumWindows(Some(collect_bars), LPARAM(&mut seen as *mut _ as isize));
+            // Their order changes when one opens, so this could go in circles without an end.
+            let mut last = None;
+            for _ in 0..16 {
+                let Ok(h) = FindWindowExW(None, last, OTHER, None) else { break };
+                if h.is_invalid() {
+                    break;
+                }
+                seen.push(h);
+                last = Some(h);
+            }
+        }
+        let mut found: Vec<HWND> = vec![];
+        for h in seen {
+            if !found.contains(&h) {
+                found.push(h);
+            }
         }
         let screens = monitors();
         found
@@ -487,6 +543,11 @@ fn class_of(h: HWND) -> String {
 /// Is a part of this taskbar in use, in front or under the pointer?
 fn shell_busy(p: POINT, bar: &Bar) -> bool {
     unsafe {
+        // The menu of an icon next to the clock belongs to its program, not to the taskbar.
+        let mut g = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        if GetGUIThreadInfo(0, &mut g).is_ok() && (g.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE)).0 != 0 && MonitorFromWindow(g.hwndMenuOwner, MONITOR_DEFAULTTONEAREST) == bar.monitor {
+            return true;
+        }
         [GetForegroundWindow(), GetAncestor(WindowFromPoint(p), GA_ROOT)].into_iter().any(|h| {
             let class = class_of(h);
             // A taskbar itself is no menu, whichever it is.
@@ -637,7 +698,7 @@ impl Watch {
 fn run() {
     let begin = Instant::now();
     // Left unseen by a program that was ended in the middle of it.
-    Bar::all().iter().for_each(Bar::free);
+    Bar::all(&[]).iter().for_each(Bar::free);
     let mut watches: Vec<Watch> = vec![];
     let (mut asked, mut hiding) = (None::<Instant>, false);
     while !QUIT.load(Relaxed) {
@@ -645,7 +706,7 @@ fn run() {
         let idle = watches.iter().all(|w| w.state == State::Rest && w.picture.is_none());
         if asked.is_none_or(|t| t.elapsed() > Duration::from_secs(if idle { 1 } else { 10 })) {
             (hiding, asked) = (hides(), Some(Instant::now()));
-            let now = Bar::all();
+            let now = Bar::all(&watches.iter().map(|w| w.bar.h).collect::<Vec<_>>());
             watches.retain_mut(|w| {
                 let there = now.iter().any(|b| b.h == w.bar.h);
                 if !there {
@@ -703,7 +764,7 @@ pub fn start() {
 pub fn stop() {
     QUIT.store(true, Relaxed);
     std::thread::sleep(Duration::from_millis(25));
-    Bar::all().iter().for_each(Bar::free);
+    Bar::all(&[]).iter().for_each(Bar::free);
 }
 
 #[cfg(test)]
@@ -815,19 +876,63 @@ mod tests {
 
     #[test]
     fn goes_again_when_nobody_uses_it() {
-        let shown = State::Shown { used: false, needed: 1000 };
+        let shown = State::Shown { since: 500, used: false, needed: 1000, tries: 0 };
         assert!(step(shown, &seen(1000 + LINGER - 1, Place::Open), true).1.is_empty());
         assert_eq!(step(shown, &seen(1000 + LINGER, Place::Open), true).1, [Do::Close]);
+        let used = State::Shown { since: 500, used: true, needed: 1000, tries: 0 };
+        assert!(step(used, &seen(1000 + FORGOTTEN - 1, Place::Open), true).1.is_empty());
+        assert_eq!(step(used, &seen(1000 + FORGOTTEN, Place::Open), true).1, [Do::Close]);
         // Not while its menu is open.
         assert!(step(shown, &Seen { shell: true, ..seen(9000, Place::Open) }, true).1.is_empty());
     }
 
     #[test]
+    fn coming_back_in_time_keeps_it() {
+        let shown = State::Shown { since: 500, used: true, needed: 1000, tries: 0 };
+        // Windows closes it, and the pointer comes back while it slides down.
+        let (s, d) = step(shown, &Seen { jumpy: false, ..seen(1100, Place::Moving) }, true);
+        assert!(d.is_empty());
+        let back = |now, place| Seen { on_bar: true, ..seen(now, place) };
+        let (s, d) = step(s, &back(1150, Place::Moving), true);
+        assert!(d.is_empty());
+        let (s, d) = step(s, &back(1200, Place::Hidden), true);
+        assert!(d.is_empty());
+        // Down and listening again: up it comes, unseen first where it would jump.
+        assert_eq!(step(s, &back(1200 + DEAF, Place::Hidden), true).1, [Do::Veil, Do::Open]);
+        assert_eq!(step(s, &Seen { jumpy: false, ..back(1200 + DEAF, Place::Hidden) }, true).1, [Do::Open]);
+        // Gone once more: then it stays down.
+        assert_eq!(step(s, &seen(1210, Place::Hidden), true), (State::Rest, &[][..]));
+        // Told to close and not begun yet: nothing to do but go on.
+        let (s, d) = step(shown, &seen(1000 + FORGOTTEN, Place::Open), true);
+        assert_eq!(d, [Do::Close]);
+        let (s, d) = step(s, &Seen { on_bar: true, ..seen(1300, Place::Open) }, true);
+        assert!(d.is_empty() && matches!(s, State::Shown { used: true, .. }));
+    }
+
+    #[test]
+    fn waits_for_windows_to_open_it() {
+        let v = Seen { jumpy: false, reached: true, near: true, ..seen(1000, Place::Hidden) };
+        let (s, _) = step(State::Rest, &v, true);
+        // Still hidden a moment later: that does not mean it closed again.
+        let (s, _) = step(s, &Seen { now: 1006, ..v }, false);
+        assert!(matches!(s, State::Shown { .. }));
+    }
+
+    #[test]
     fn gives_up_when_windows_does_not_listen() {
-        let (s, _) = step(State::Rest, &Seen { near: true, ..seen(1000, Place::Hidden) }, true);
-        let (s, d) = step(s, &Seen { near: true, ..seen(1201, Place::Hidden) }, true);
-        assert_eq!(d, [Do::Unveil]);
-        assert!(step(s, &Seen { near: true, reached: true, ..seen(3000, Place::Hidden) }, true).1.is_empty());
+        let at = |now| Seen { near: true, reached: true, on_bar: true, ..seen(now, Place::Hidden) };
+        let (mut s, _) = step(State::Rest, &at(1000), true);
+        let (mut asked, mut now) = (1, 1000);
+        while !matches!(s, State::Sulk { .. }) {
+            now += 5;
+            let (n, d) = step(s, &at(now), true);
+            asked += d.contains(&Do::Open) as u8;
+            // Nobody is left with a taskbar that cannot be seen.
+            assert_eq!(matches!(n, State::Sulk { .. }), d == [Do::Unveil]);
+            s = n;
+        }
+        assert_eq!((asked, now < 2100), (TRIES + 1, true));
+        assert!(step(s, &at(now + 1000), true).1.is_empty());
     }
 
     #[test]
@@ -934,7 +1039,7 @@ mod tests {
         assert!(hides(), "Windows is not set to hide the taskbar");
         let long: u32 = std::env::var("GLIDE_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
         let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
-        let (old, all) = (sys::pointer(), Bar::all());
+        let (old, all) = (sys::pointer(), Bar::all(&[]));
         let mut bad = vec![];
         let begin = Instant::now();
         apply(&TaskbarCfg { glide: long, ..Default::default() });
@@ -971,6 +1076,11 @@ mod tests {
             check("in the size of its monitor", unsafe { GetDpiForWindow(b.h) } == b.dpi, String::new());
             wait(900);
             check("stays while the pointer is on it", seen(), String::new());
+            go(x, m.bottom - 200);
+            wait(250);
+            go(x, m.bottom - 30);
+            wait(1100);
+            check("stays when the pointer comes right back", seen(), String::new());
             go(x, m.top + 200);
             let t = until(5000, gone);
             check("goes when the pointer leaves", t.is_some(), format!("after {t:?} ms"));
@@ -989,13 +1099,55 @@ mod tests {
         assert!(bad.is_empty(), "{bad:?}");
     }
 
+    /// Slipping off a taskbar and coming right back must not close it, however long it was away.
+    #[test]
+    #[ignore]
+    fn real_return() {
+        sys::real_pixels();
+        let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
+        let (old, all) = (sys::pointer(), Bar::all(&[]));
+        let long: u32 = std::env::var("GLIDE_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+        apply(&TaskbarCfg { glide: long, ..Default::default() });
+        own_window(all[0].screen);
+        start();
+        let mut bad = 0;
+        for b in &all {
+            let m = b.screen;
+            let x = (m.left + m.right) / 2;
+            for away in [200, 300, 400, 550] {
+                go(x, m.top + 200);
+                until(4000, || b.place() == Some(Place::Hidden));
+                wait(400);
+                go(x, m.bottom - 9);
+                wait(600);
+                go(x, m.bottom - 200);
+                wait(away);
+                go(x, m.bottom - 30);
+                let t = Instant::now();
+                let mut off = 0;
+                while t.elapsed() < Duration::from_millis(1100) {
+                    off += (b.place() != Some(Place::Open)) as u32;
+                    wait(2);
+                }
+                let left = b.place() != Some(Place::Open);
+                let p = sys::pointer();
+                let moved = p != (x, m.bottom - 30);
+                println!("{} dpi at {}: away {away} ms, {}, not fully open for about {} ms{}", b.dpi, m.left, if left { "CLOSED" } else { "open" }, off * 2, if moved { format!(", but somebody moved the pointer to {p:?} by {} ms", t.elapsed().as_millis()) } else { String::new() });
+                bad += (left && !moved) as u32;
+            }
+        }
+        stop();
+        go(old.0, old.1);
+        assert_eq!(bad, 0);
+    }
+
     /// The Start key opens it too: never to be seen in the wrong size. Presses the key twice.
     #[test]
     #[ignore]
     fn real_start_key() {
         use windows::Win32::UI::Input::KeyboardAndMouse::*;
         sys::real_pixels();
-        let b = Bar::all()[0];
+        let b = Bar::all(&[])[0];
         let press = || unsafe {
             let n = std::mem::size_of::<INPUT>() as i32;
             let one = |flags| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VK_LWIN, dwFlags: flags, ..Default::default() } } };
@@ -1049,7 +1201,7 @@ mod tests {
         std::thread::sleep(Duration::from_secs(6));
         let share = (used() - was) / t.elapsed().as_secs_f64() * 100.0;
         stop();
-        println!("{} taskbars, pointer at {:?}: {share:.2} % of one core", Bar::all().len(), sys::pointer());
+        println!("{} taskbars, pointer at {:?}: {share:.2} % of one core", Bar::all(&[]).len(), sys::pointer());
         assert!(share < 4.0);
     }
 }
