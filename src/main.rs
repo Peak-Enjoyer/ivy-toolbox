@@ -92,6 +92,7 @@ struct App {
     bundle: std::cell::RefCell<Option<String>>,
     /// other windows cover this one completely
     covered: bool,
+    resting: bool,
     covered_at: Instant,
     proxy: EventLoopProxy<Ev>,
     web: WebContext,
@@ -250,7 +251,7 @@ fn main() {
         _ => {}
     }));
 
-    let mut app = App { sh, strip, pc, halo: room, gear, gear_said: Value::Null, board, board_news, board_said: Value::Null, keys_said: String::new(), keys_at: Instant::now(), touch, touch_said: Value::Null, claude: Default::default(), front: false, cap_error, mic_state, mic_said: Value::Null, mic_at: Instant::now(), grids, side_at: Instant::now(), pc_at: Instant::now(), dots_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), room_said: Value::Null, bar_said: Value::Null, bar_at: Instant::now(), cool_seen: 0, frame_said: String::new(), side_said: Value::Null, bundle: Default::default(), covered: false, covered_at: Instant::now(), proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ticks: vec![], ready: false, said: String::new(), started: Instant::now() };
+    let mut app = App { sh, strip, pc, halo: room, gear, gear_said: Value::Null, board, board_news, board_said: Value::Null, keys_said: String::new(), keys_at: Instant::now(), touch, touch_said: Value::Null, claude: Default::default(), front: false, cap_error, mic_state, mic_said: Value::Null, mic_at: Instant::now(), grids, side_at: Instant::now(), pc_at: Instant::now(), dots_at: Instant::now(), pc_said: String::new(), view: "home".into(), busy: Default::default(), wrong: vec![], cool_said: String::new(), room_said: Value::Null, bar_said: Value::Null, bar_at: Instant::now(), cool_seen: 0, frame_said: String::new(), side_said: Value::Null, bundle: Default::default(), covered: false, resting: false, covered_at: Instant::now(), proxy, web: WebContext::new(Some(config::dir().join("web"))), page_view: None, win: None, tray: None, power: None, ticks: vec![], ready: false, said: String::new(), started: Instant::now() };
     ev.run(move |e, target, flow| {
         match e {
             Event::NewEvents(StartCause::Init) => {
@@ -281,7 +282,6 @@ fn main() {
             }
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => app.close(),
             Event::WindowEvent { event: WindowEvent::Resized(_), .. } => app.sized(),
-            Event::WindowEvent { event: WindowEvent::Focused(v), .. } => app.thrift(!v),
             Event::UserEvent(Ev::Bright(v)) => app.lit(v),
             Event::UserEvent(Ev::Page(s)) => app.page(&s),
             Event::UserEvent(Ev::Act(a)) => app.act(&a),
@@ -721,7 +721,7 @@ impl App {
         self.sh.window_open.store(true, Relaxed);
     }
 
-    /// While another program is in front, the page gives back what memory it can, also on the graphics card.
+    /// While nobody can see the window, the page gives back what memory it can, also on the graphics card.
     fn thrift(&self, v: bool) {
         if let Some(p) = &self.page_view {
             let _ = p.set_memory_usage_level(if v { MemoryUsageLevel::Low } else { MemoryUsageLevel::Normal });
@@ -780,6 +780,7 @@ impl App {
     fn seen_nothing(&mut self) {
         self.cool_seen = 0;
         self.covered = false;
+        self.resting = false;
         self.side_said = Value::Null;
         for s in [&mut self.frame_said, &mut self.pc_said, &mut self.keys_said] {
             s.clear();
@@ -962,6 +963,11 @@ impl App {
         if self.halo.news.swap(false, Relaxed) {
             self.make_tray();
             self.push();
+        }
+        let rest = self.covered || self.win.as_ref().is_some_and(|w| w.is_minimized());
+        if rest != self.resting {
+            self.resting = rest;
+            self.thrift(rest);
         }
         if !self.ready || self.win.as_ref().is_none_or(|w| w.is_minimized()) {
             return;

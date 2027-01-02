@@ -64,8 +64,9 @@ NEW SINCE 4.2 (not in a download yet)
     shines), Frost (how milky it is) and Liquid (how lively the water is).
     Or pick a ready-made look: Water, Liquid glass, Frosted, Crystal, Calm.
     What is written on the glass stays readable however clear you set it.
-  - The glass rests when you use another program. If a PC cannot keep up, it
-    gets simpler by itself.
+  - The glass moves just as smoothly while you use another program, and rests
+    when the window is covered. If a PC cannot keep up, it gets simpler by
+    itself.
   - 18 new themes, 52 in all. Nine belong to Claude: Clay, Claude Ivory,
     Claude Code, Claude Thinking, Opus, Sonnet, Haiku, Fable and Claude at
     Night. Ten are places: Northern Lights, Galaxy, Synthwave, Coral Reef,
@@ -106,7 +107,7 @@ NEW IN 4.2
     the picture of the phone darker.
   - A logo of your own: pictures named logo-<size>.png in data\logo are used
     for the window, the taskbar, the icon next to the clock and the menu.
-  - Less memory while another program is in front.
+  - Less memory while the window is minimized or covered.
   - Fixed: side monitors you had switched off for a sync preset came back on
     after a restart of the program.
 
@@ -141,7 +142,7 @@ NEW IN 4.0
     preset, Ivy & Butterflies after the loop on the cooler, and Clay. Or
     pick the colors yourself.
   - Drawings move in the background: stars, balloons, butterflies, ivy,
-    rainbows. They stand still when you use another program, and you can
+    rainbows. They rest when other windows cover this one, and you can
     switch them off.
   - Zoom: Ctrl and + or -, Ctrl and the mouse wheel, or the buttons at the
     bottom of the menu. From 50 to 250 percent; Ctrl+0 goes back to 100.
@@ -392,8 +393,7 @@ HOW TO USE IT
   of any monitor and a bar of glass comes up, with the programs pinned to
   your Windows taskbar and everything that is open.
   While it runs the Windows taskbar stays away on every monitor, also at the
-  very last pixel. The arrow next to the volume shows it for a moment, with
-  the icons next to its clock. It comes back when the bar is closed, and by
+  very last pixel. It comes back when the bar is closed, and by
   itself should the bar ever crash. "Hide the Windows taskbar" under "Hide
   and place" switches this off.
   A click opens a program, brings its window to the front or puts it away;
@@ -402,8 +402,25 @@ HOW TO USE IT
   a program at once, even a frozen one (what is not saved in it is lost; what
   runs as administrator can only be ended in Task Manager), drag pinned ones to sort
   them, press the wheel on it for another window. The wheel over the bar
-  turns the volume. The clock opens Windows' calendar and notifications,
-  the two icons beside it Windows' quick settings.
+  turns the volume.
+
+  Three panels of the same glass open at the right end of the bar:
+    Wi-Fi and volume   Wi-Fi, Bluetooth, airplane mode, do not disturb, the
+                       power plan, live captions, volume, brightness (IVY
+                       Bright has to be on) and what is playing. The small
+                       arrows lead to the networks, the devices, and the
+                       speakers with the volume of each program.
+    The clock          your notifications, the calendar, and a focus timer
+                       that keeps it quiet for as long as you set. Windows
+                       asks once whether IVY Bar may read notifications.
+    The small arrow    the icons of running programs, for a click or a
+                       right-click as usual
+  Not possible there, because Windows offers no safe way: night light,
+  casting and the mobile hotspot; pictures and reply buttons inside a
+  notification; icons that belong to Windows itself, such as "safely remove
+  hardware". For those, for pairing a new Bluetooth device and for company
+  Wi-Fi the Windows settings open. Banners that slide in are still Windows'
+  own.
 
   To keep the bar on the screen, click the pin next to the arrow; click it
   again and it hides as before. Ctrl+Alt+B does the same from anywhere, and

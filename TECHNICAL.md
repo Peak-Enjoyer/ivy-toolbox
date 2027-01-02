@@ -66,7 +66,7 @@ One page, built into the program: `ui/index.html` (the frame), `ui/style.css`, `
 - Liquid glass (`ui/glass.js`, `ui/glass.css`, settings `ui.more.glass`: `on`, `clear`, `thick`, `frost`, `flow`) goes over every theme:
   `applyGlass` switches the class `glass` of the body and puts see-through colors in place of those of the theme (`glassColors`).
   - Water: WebGL2. A wave equation on a grid of 288 cells (`WAVES`), then the landscape bent by it with lights and glints (`LOOK`).
-    Without WebGL2 the plain background stays. Sixty pictures a second while the pointer moves, thirty otherwise, twelve behind another program.
+    Without WebGL2 the plain background stays. Sixty pictures a second while the pointer moves, thirty otherwise, also behind another program (twelve looked like stuttering there); none when covered. The wandering light (`shine`) is an animation of the graphics card at the full rate of the monitor. What costs is the bent edge of the glass, not the water: tiles split the light into two colors, big panes into three.
   - **One clock** (`tick` in `ui/app.js`): a picture of the window costs the same whatever is new in it, because all glass is bent again. So everything that moves goes along with it:
     the water, the drawings, the two animations of the style sheet (`streak`, `bob`: paused, `sway` sets their time) and the small pictures the program sends (`later`). Never start an
     endless CSS animation: it alone makes the window draw as often as the monitor turns. `sys::covered` tells the page when other windows hide it completely; then all of it rests.
@@ -367,7 +367,7 @@ explains. The connection is Android's wireless debugging only; `--one-device` wi
   The test `rehearsal` plays all cases on the real phone with stand-ins for every command that does something. **Never test with the user's code.**
 - The slider with the sun: a black window over scrcpy's (`veil` in `dock.rs`), see-through and invisible to the mouse. scrcpy has no brightness of its own, so it only gets darker. While our window is moved, the painted picture
   (`ride_to`) gets darker instead.
-- The page's browser part goes into economy mode (`App::thrift`) while another program is in front.
+- The page's browser part goes into economy mode (`App::thrift`) while the window is minimized or covered. Not merely behind another program: it throws away what the glass needs for the next picture.
 - On this PC the phone picture over 2.4 GHz Wi-Fi made the wireless mouse stutter (2027-01-01: 20 stops of 13 to 42 ms in 53 seconds of movement, processor and drivers idle). In the 5 GHz Wi-Fi it was gone, seen by the user.
 - Measuring the mouse: Windows 11 hands raw input to programs in the background only every 8 ms, so a recorder there always sees 125 Hz. A low-level hook sees every report.
 - The pin: `top` keeps the phone's floating window in front, `front` keeps ours in front while the phone sits in it (`App::pinned`). Windows takes owned windows along. Both are the program's to change, like the side, because the bar has the button too.
@@ -417,7 +417,13 @@ A program of its own, `IVY Bar.exe` (`src/bin/ivy_bar.rs`, `src/bar`, page in `u
 - `data/bar/used.json` holds which apps are opened how often. Like `bar.json` it is never uploaded.
 - A message posted while the bars are being made is lost (WebView2 waits with a loop of its own), so what the thread found is also fetched with the timer.
 - Hidden, a bar comes up when the pointer is `reach` pixels from the bottom of its monitor; `pace` stretches the springs, `linger` is how long it stays.
-- Not done yet: icons of the programs next to the clock in the bar itself (the arrow shows the Windows taskbar for a moment).
+- The panels (`ui\/bar\/panels.js`, `panels.css`) are more pieces of the same glass. `quick.rs` (radios, power, media, sound), `wifi.rs`, `sound.rs`, `notes.rs` (notifications, do not disturb, focus) each have a thread that sleeps while its panel is closed.
+  Undocumented but long stable: `IPolicyConfig` chooses the speakers, `IQuietHoursSettings` switches do not disturb, `IRadioManager` airplane mode. A network that could not be joined is forgotten again, unless Windows knew it before.
+- `data\/bar\/focus.json` holds a running focus timer, so do not disturb is switched back off also after a crash. What notifications say is never written anywhere.
+- Icons next to the clock (`tray.rs`): programs send them to the first window called `Shell_TrayWnd`. While the Windows taskbar is hidden, one of ours lies above Explorer's, reads along and **hands everything on**, so Explorer's own list stays whole.
+  It starts once Explorer has run for 25 s, and ends itself when Explorer's taskbar is gone. Whoever looks for the real taskbar has to use `tray::of_explorer`. Never with `IVY_BAR_TEST`. The order `tray_report` writes what it has to `data\/bar\/tray.json`; delete that afterwards.
+- Brightness: the bar asks IVY Toolbox (`WM_LIGHT`), which alone talks to the monitors.
+- Tests against the real PC, all ignored: `real_profiles`, `real_sound`, `real_quick`, `real_notes`. None switches Wi-Fi or airplane mode.
 
 ## IVY AI (the Claude app in the window)
 
