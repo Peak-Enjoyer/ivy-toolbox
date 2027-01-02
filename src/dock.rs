@@ -451,8 +451,14 @@ unsafe fn over_home(phone: HWND, home: isize, zones: [i32; 2]) -> u8 {
 }
 
 unsafe fn above_home(phone: HWND, home: isize) -> bool {
-    let (target, mut p) = (HWND(home as *mut _), POINT::default());
+    let mut p = POINT::default();
     let _ = GetCursorPos(&mut p);
+    above_at(phone, home, p)
+}
+
+/// The same for any window that is carried, and any place of the pointer.
+pub(crate) unsafe fn above_at(phone: HWND, home: isize, p: POINT) -> bool {
+    let target = HWND(home as *mut _);
     if home == 0 || !IsWindowVisible(target).as_bool() || IsIconic(target).as_bool() || !holds(&frame_of(target), p) {
         return false;
     }
@@ -477,16 +483,16 @@ unsafe fn above_home(phone: HWND, home: isize) -> bool {
 }
 
 /// Comes in fast, goes a little too far and settles, as if a magnet caught it.
-fn snap(k: f32) -> f32 {
+pub(crate) fn snap(k: f32) -> f32 {
     let (k, c) = (k.clamp(0.0, 1.0) - 1.0, 1.35);
     1.0 + (c + 1.0) * k * k * k + c * k * k
 }
 
-fn glide(k: f32) -> f32 {
+pub(crate) fn glide(k: f32) -> f32 {
     1.0 - (1.0 - k.clamp(0.0, 1.0)).powi(3)
 }
 
-fn between(a: &RECT, b: &RECT, place: f32, size: f32) -> RECT {
+pub(crate) fn between(a: &RECT, b: &RECT, place: f32, size: f32) -> RECT {
     let m = |a: i32, b: i32, k: f32| (a as f32 + (b - a) as f32 * k).round() as i32;
     let (w, h) = (m(a.right - a.left, b.right - b.left, size).max(40), m(a.bottom - a.top, b.bottom - b.top, size).max(40));
     // The middle flies, so growing and shrinking looks even on all sides.

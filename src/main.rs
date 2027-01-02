@@ -301,6 +301,7 @@ fn main() {
                     app.js("claude", &app.claude_state());
                 }
                 claude::News::Left => app.claude_in(false),
+                claude::News::Came => app.claude_in(true),
                 claude::News::Called => {
                     app.view = "ai".into();
                     app.open(target);
@@ -851,7 +852,7 @@ impl App {
         let dress = outfit::state(&c);
         // The window needs the names and little pictures, not all that each place keeps.
         let c = Config { mine: Default::default(), ..c };
-        let v = json!({ "presets_sync": presets::PRESETS, "halo": halo::about(), "room": self.room_state(), "gear": gear::about(), "macros": self.gear.macros.lock().unwrap().list(), "mouse": *self.gear.state.lock().unwrap(), "keyboard": keyboard::about(), "board": self.board_state(), "screens": bright::monitors(), "taskbar": taskbar::about(), "bar": bar::about(), "dress": dress, "outfits": outfit::about(), "touch": self.touch_state(), "claude": self.claude, "touch_about": touch::about(), "mine": mine, "cfg": c, "modes": modes::about(), "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
+        let v = json!({ "presets_sync": presets::PRESETS, "halo": halo::about(), "room": self.room_state(), "gear": gear::about(), "macros": self.gear.macros.lock().unwrap().list(), "mouse": *self.gear.state.lock().unwrap(), "keyboard": keyboard::about(), "board": self.board_state(), "screens": bright::monitors(), "taskbar": taskbar::about(), "bar": bar::about(), "dress": dress, "outfits": outfit::about(), "touch": self.touch_state(), "claude": self.claude, "claude_mod": wear::installed(), "touch_about": touch::about(), "mine": mine, "cfg": c, "modes": modes::about(), "displays": shows, "aspect": lay.aspect, "auto": sys::run_entry(sys::MINE).is_some(),
             "theirs": sys::run_entry(sys::THEIRS).is_some(), "strip": self.strip_state(), "view": self.view, "library": frost::library(), "frames": frost::frames(),
             "presets": overlay::PRESETS.iter().map(|p| json!({ "id": p.0, "name": p.1, "items": overlay::preset(p.0) })).collect::<Vec<_>>(),
             "fonts": overlay::FONTS.iter().map(|f| json!([f.0, f.1])).collect::<Vec<_>>(), "cool": self.cool_state(),
@@ -868,7 +869,7 @@ impl App {
     }
 
     fn claude_state(&self) -> Value {
-        json!({ "state": self.claude, "cfg": self.sh.cfg.lock().unwrap().ai })
+        json!({ "state": self.claude, "cfg": self.sh.cfg.lock().unwrap().ai, "mod": wear::installed() })
     }
 
     /// Claude belongs into this window, or floats.
@@ -1412,7 +1413,7 @@ impl App {
             "claude" => match text("do").as_str() {
                 "slot" => {
                     let n: Vec<i32> = m["v"].as_array().map(|a| a.iter().filter_map(|x| x.as_i64().map(|x| x as i32)).collect()).unwrap_or_default();
-                    claude::slot(self.win.as_ref().map_or(0, |w| w.hwnd() as isize), <[i32; 4]>::try_from(n).ok().filter(|s| s[2] > 40 && s[3] > 40));
+                    claude::slot(self.win.as_ref().map_or(0, |w| w.hwnd() as isize), <[i32; 4]>::try_from(n).ok().filter(|s| s[2] > 40 && s[3] > 40), m["calm"].as_bool().unwrap_or(false));
                 }
                 "in" => {
                     self.claude_in(true);
@@ -1427,6 +1428,11 @@ impl App {
                     let v = m["v"].as_bool().unwrap_or(false);
                     let done = wear::switch(v).is_ok();
                     sh.aside(|c| c.ai.dress = v && done);
+                    self.js("claude", &self.claude_state());
+                }
+                "undress" => {
+                    let _ = wear::remove();
+                    sh.aside(|c| c.ai.dress = false);
                     self.js("claude", &self.claude_state());
                 }
                 "get" => {

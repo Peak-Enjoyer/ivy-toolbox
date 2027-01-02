@@ -2,9 +2,12 @@
 /* ---- IVY AI: Claude gets all the room there is */
 #pai.open { animation: none; grid-template: minmax(0, 1fr) / minmax(0, 1fr); padding: 4px 20px 20px; overflow: auto; }
 #pai:not(.inside) > :is(#aibar, #aiplace), #pai.inside > #aicard { display: none; }
-#pai.open.inside { grid-template-rows: auto minmax(0, 1fr); gap: 8px; padding: 8px 12px 12px; overflow: hidden; }
+#pai.open.inside { grid-template-rows: auto minmax(0, 1fr); gap: 8px; padding: 8px 12px 12px; overflow: visible; }
 body[data-view=ai].aiin #head { display: none; }
 #aibar { display: flex; align-items: center; gap: 10px; min-width: 0; padding-left: 6px; } #aibar .i { width: 20px; height: 20px; flex: none; } #aibar b { font: 600 15px/1.3 var(--display); white-space: nowrap; } #aibar .state { flex: 1; margin-left: 4px; white-space: nowrap; } #aibar .btn { padding: 5px 12px; }
 #aiplace { min-width: 0; min-height: 0; overflow: auto; border-radius: 10px; border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 70%, transparent); display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 10px; padding: 20px; text-align: center; }
 #aiplace > .i { width: 44px; height: 44px; color: var(--accent); } #aiplace h2 { font: 600 18px/1.3 var(--display); } #aiplace p { max-width: 420px; color: var(--soft); text-wrap: balance; }
 #aicard { width: 100%; align-content: start; } #aicard p { text-wrap: pretty; } #aicard .tools { margin: 14px 0; }
+/* Claude is carried over this window: its place glows and waits. */
+#pai.target #aiplace { border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 17%, var(--panel)); animation: magnet 1.1s ease-in-out infinite; } #pai.target #aiplace > .i { width: 72px; height: 72px; }
+#aiplace.snap { animation: snap .8s var(--ease); } .still #pai #aiplace { animation: none !important; } #aicard .box > .btn { margin-top: 10px; }

@@ -6,7 +6,7 @@
 //! Unlike the phone in `dock.rs`, Claude's window does not belong to ours. Windows destroys a window that does together with its
 //! owner, so a crash here would take running chats along. Both are kept together by hand instead: when one
 //! comes to the front, the other one comes right along.
-use crate::dock::{aside, fills, frame_of, on_screen, rect_of};
+use crate::dock::{above_at, aside, between, fills, glide, snap, frame_of, on_screen, rect_of};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -48,12 +48,18 @@ pub struct State {
     pub step: &'static str,
     /// the place is too small: Claude needs this many pixels
     pub need: Option<[i32; 2]>,
+    /// its user holds it over our window: let go, and it snaps in
+    pub over: bool,
+    /// how often it snapped in
+    pub landed: u32,
 }
 
 pub enum News {
     State(State),
     /// the user pulled it out of our window, or made it big
     Left,
+    /// and dropped it over ours: it belongs in here
+    Came,
     /// the user asked for Claude elsewhere, such as at its icon beside the clock, while its page here is not open
     Called,
 }
@@ -65,9 +71,11 @@ struct Wish {
     inside: bool,
     /// the page is open
     look: bool,
+    /// no flying, for people who like it still
+    calm: bool,
 }
 
-static WISH: Mutex<Wish> = Mutex::new(Wish { home: 0, slot: None, inside: false, look: false });
+static WISH: Mutex<Wish> = Mutex::new(Wish { home: 0, slot: None, inside: false, look: false, calm: false });
 /// The worker's own window, which takes its orders.
 static WORKER: AtomicIsize = AtomicIsize::new(0);
 /// Claude's window while it is to be seen in ours.
@@ -81,16 +89,21 @@ const WM_RIDE: u32 = WM_APP + 3;
 const WM_FRONT: u32 = WM_APP + 4;
 const WM_CALLED: u32 = WM_APP + 5;
 const WM_HELD: u32 = WM_APP + 6;
+const WM_GRAB: u32 = WM_APP + 7;
 
 /// How long opening Claude may take before the page stops waiting.
 const PATIENCE: Duration = Duration::from_secs(40);
 const PACKAGE: &str = "Claude_pzs8sxrjxfjjc";
 
 fn post(m: u32, w: usize) {
+    post_about(m, w, 0);
+}
+
+fn post_about(m: u32, w: usize, l: isize) {
     let h = WORKER.load(Relaxed);
     if h != 0 {
         unsafe {
-            let _ = PostMessageW(Some(HWND(h as *mut _)), m, WPARAM(w), LPARAM(0));
+            let _ = PostMessageW(Some(HWND(h as *mut _)), m, WPARAM(w), LPARAM(l));
         }
     }
 }
@@ -98,10 +111,10 @@ fn post(m: u32, w: usize) {
 // ---- what the rest of the program says
 
 /// The place for Claude in this window, in real pixels. Nothing while something else is to be seen there.
-pub fn slot(home: isize, slot: Option<[i32; 4]>) {
+pub fn slot(home: isize, slot: Option<[i32; 4]>, calm: bool) {
     {
         let mut w = WISH.lock().unwrap();
-        (w.home, w.slot) = (home, slot);
+        (w.home, w.slot, w.calm) = (home, slot, calm);
     }
     post(WM_TEND, 0);
 }
@@ -145,8 +158,9 @@ pub fn let_go() {
 }
 
 /// Our window comes to the front with Claude before it, in the same step, so it never covers Claude for a moment.
-/// To be called by the thread the window belongs to.
+/// To be called by the thread the window belongs to. From now on Claude can be dropped on it, too.
 pub fn mind(home: isize) {
+    WISH.lock().unwrap().home = home;
     unsafe {
         let _ = SetWindowSubclass(HWND(home as *mut _), Some(together), 1, 0);
     }
@@ -212,20 +226,25 @@ fn right_one(pid: u32) -> bool {
     }
 }
 
-unsafe extern "system" fn seek(h: HWND, out: LPARAM) -> BOOL {
+/// Is this Claude's main window?
+unsafe fn is_main(h: HWND) -> bool {
     let (style, ex) = (GetWindowLongW(h, GWL_STYLE) as u32, GetWindowLongW(h, GWL_EXSTYLE) as u32);
     // Its main window has edges to pull at and no owner. Little helpers and hints do not.
     if !IsWindowVisible(h).as_bool() || style & WS_THICKFRAME.0 == 0 || ex & WS_EX_TOOLWINDOW.0 != 0 || GetWindow(h, GW_OWNER).is_ok_and(|o| !o.is_invalid()) {
-        return TRUE;
+        return false;
     }
     let (mut name, mut pid) = ([0u16; 32], 0);
     let n = GetClassNameW(h, &mut name) as usize;
     GetWindowThreadProcessId(h, Some(&mut pid));
-    if String::from_utf16_lossy(&name[..n]) == "Chrome_WidgetWin_1" && right_one(pid) {
-        *(out.0 as *mut HWND) = h;
-        return FALSE;
+    String::from_utf16_lossy(&name[..n]) == "Chrome_WidgetWin_1" && right_one(pid)
+}
+
+unsafe extern "system" fn seek(h: HWND, out: LPARAM) -> BOOL {
+    if !is_main(h) {
+        return TRUE;
     }
-    TRUE
+    *(out.0 as *mut HWND) = h;
+    FALSE
 }
 
 fn find() -> Option<HWND> {
@@ -256,10 +275,23 @@ struct Guest {
     sent: (RECT, u32, Instant),
 }
 
+/// Claude's window in its user's hand.
+struct Drag {
+    h: HWND,
+    /// where it was when it was taken
+    start: RECT,
+    /// where it shall go when it is pulled out again one day
+    from: RECT,
+}
+
 struct Work {
     win: HWND,
     guest: Option<Guest>,
     tell: Box<dyn Fn(News)>,
+    now: State,
+    drag: Option<Drag>,
+    /// it was let go over our window, and flies to its place as soon as that is known
+    came: Option<RECT>,
     said: Option<State>,
     starting: Option<Instant>,
     /// shown by its user while the page is not open yet
@@ -358,6 +390,24 @@ impl Guest {
         }
     }
 
+    /// Flies to where its visible part shall lie. That place may move meanwhile.
+    unsafe fn fly(&mut self, to: impl Fn() -> Option<RECT>, calm: bool) {
+        let (from, start) = (rect_of(self.h), Instant::now());
+        while !calm {
+            let k = start.elapsed().as_secs_f32() / 0.34;
+            let Some(r) = to().filter(|_| k < 1.0) else { break };
+            let r = between(&from, &around(self.h, &r), snap(k), glide(k));
+            let _ = SetWindowPos(self.h, None, r.left, r.top, size(&r).0, size(&r).1, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+            // One step for a picture of the monitor, but not more than a browser can draw.
+            let step = Instant::now();
+            while step.elapsed() < Duration::from_millis(8) {
+                if DwmFlush().is_err() {
+                    std::thread::sleep(Duration::from_millis(8));
+                }
+            }
+        }
+    }
+
     unsafe fn hide(&mut self) {
         SHOWN.store(0, Relaxed);
         if !self.hidden {
@@ -379,7 +429,12 @@ impl Drop for Guest {
 
 impl Work {
     fn say(&mut self, step: &'static str, need: Option<[i32; 2]>) {
-        let s = State { step, need };
+        (self.now.step, self.now.need) = (step, need);
+        self.news();
+    }
+
+    fn news(&mut self) {
+        let s = self.now.clone();
         if self.said.as_ref() != Some(&s) {
             self.said = Some(s.clone());
             (self.tell)(News::State(s));
@@ -456,13 +511,18 @@ impl Work {
         if g.hand.is_some() || !g.hidden && fills(g.h) {
             return;
         }
+        // Still in its user's hand: it comes when they let go.
+        if !docked && self.drag.is_some() {
+            return self.say("out", None);
+        }
         if !docked {
             let Some(_) = place else { return self.say("out", None) };
             g.big = IsZoomed(g.h).as_bool();
             if g.big || IsIconic(g.h).as_bool() {
                 let _ = ShowWindow(g.h, SW_SHOWNOACTIVATE);
             }
-            g.back = rect_of(g.h);
+            // Dropped in by hand: where it was before that.
+            g.back = self.came.unwrap_or_else(|| rect_of(g.h));
             g.docked = true;
             HELD.store(true, Relaxed);
             self.dress(true);
@@ -511,6 +571,12 @@ impl Work {
             g.hide();
             return self.say("in", Some([need.0, need.1]));
         }
+        if self.came.take().is_some() {
+            // In front first, or it would fly behind our window.
+            above(g.h, home);
+            g.fly(|| wish_place(), wish.calm);
+            self.now.landed += 1;
+        }
         g.put(&r);
         if g.hidden || !IsWindowVisible(g.h).as_bool() {
             let _ = ShowWindow(g.h, SW_SHOWNOACTIVATE);
@@ -521,6 +587,33 @@ impl Work {
             above(g.h, home);
         }
         self.say("in", None);
+    }
+
+    /// Held over our window or not? Only when it is carried: pulling at an edge is no dropping.
+    unsafe fn hovers(&self) -> bool {
+        let home = WISH.lock().unwrap().home;
+        self.drag.as_ref().is_some_and(|d| home != 0 && carried(&d.start, &rect_of(d.h)) && above_at(d.h, home, pointer()))
+    }
+
+    unsafe fn hover(&mut self) {
+        let over = self.hovers();
+        if over != self.now.over {
+            self.now.over = over;
+            self.news();
+        }
+    }
+
+    unsafe fn take(&mut self, d: Drag) {
+        self.drag = Some(d);
+        SetTimer(Some(self.win), 6, 30, None);
+    }
+
+    /// Let go. Was that over our window?
+    unsafe fn drop_it(&mut self) -> Option<Drag> {
+        let _ = KillTimer(Some(self.win), 6);
+        let over = self.hovers();
+        self.now.over = false;
+        self.drag.take().filter(|_| over)
     }
 
     /// Out of our window again: where it is right now, or back to where it was before.
@@ -541,6 +634,13 @@ impl Work {
                 if MonitorFromRect(&RECT { bottom: r.top + 40, ..r }, MONITOR_DEFAULTTONULL).is_invalid() {
                     let (w, h) = size(&r);
                     r = RECT { left: 80, top: 80, right: 80 + w, bottom: 80 + h };
+                }
+                // By its button it flies back. When our window closes there is no time for that.
+                let (calm, home) = { let w = WISH.lock().unwrap(); (w.calm, w.home) };
+                if !calm && home != 0 && !g.hidden {
+                    let (w, f) = (rect_of(g.h), frame_of(g.h));
+                    let seen = RECT { left: r.left + f.left - w.left, top: r.top + f.top - w.top, right: r.right + f.right - w.right, bottom: r.bottom + f.bottom - w.bottom };
+                    g.fly(|| Some(seen), false);
                 }
                 let _ = SetWindowPos(g.h, None, r.left, r.top, size(&r).0, size(&r).1, SWP_NOZORDER | SWP_NOACTIVATE);
                 // Out of sight until now: it does not jump at its user, it waits in the taskbar.
@@ -658,15 +758,47 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
         WM_HELD => with(|b| {
             let Some(g) = b.guest.as_mut().filter(|g| g.docked) else { return };
             if wp.0 == 1 {
-                g.hand = Some(rect_of(g.h));
+                let start = rect_of(g.h);
+                g.hand = Some(start);
+                let d = Drag { h: g.h, start, from: g.back };
+                b.take(d);
             } else if let Some(was) = g.hand.take() {
-                if carried(&was, &rect_of(g.h)) || IsZoomed(g.h).as_bool() {
+                let back = b.drop_it();
+                let g = b.guest.as_ref().unwrap();
+                if let Some(d) = back.filter(|_| !IsZoomed(g.h).as_bool()) {
+                    // Let go over our window: the magnet has it again.
+                    b.came = Some(d.from);
+                    b.tend();
+                } else if carried(&was, &rect_of(g.h)) || IsZoomed(g.h).as_bool() {
                     b.leave(true);
                     (b.tell)(News::Left);
                     b.say("out", None);
                 } else {
                     b.tend();
                 }
+            }
+        }),
+        // Claude's window is taken in hand somewhere, or let go.
+        WM_GRAB => with(|b| {
+            let g = HWND(lp.0 as *mut _);
+            if b.guest.as_ref().is_some_and(|g| g.docked) || WISH.lock().unwrap().home == 0 {
+                return;
+            }
+            if wp.0 == 1 {
+                if is_main(g) {
+                    let start = rect_of(g);
+                    b.take(Drag { h: g, start, from: start });
+                }
+            } else if b.drag.as_ref().is_some_and(|d| d.h == g) {
+                let Some(d) = b.drop_it() else { return b.news() };
+                if b.guest.as_ref().is_none_or(|x| x.h != g) {
+                    b.guest = Some(Guest::new(g));
+                }
+                b.came = Some(d.from);
+                WISH.lock().unwrap().inside = true;
+                (b.tell)(News::Came);
+                b.tend();
+                b.news();
             }
         }),
         WM_RIDE if wp.0 == 1 => {
@@ -678,6 +810,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
             SetTimer(Some(h), 2, 140, None);
         }
         WM_TIMER if wp.0 == 4 => crate::wear::inside(true),
+        WM_TIMER if wp.0 == 6 => with(|b| b.hover()),
         WM_TIMER => {
             if wp.0 != 1 {
                 let _ = KillTimer(Some(h), wp.0);
@@ -716,7 +849,34 @@ unsafe extern "system" fn happened(_: HWINEVENTHOOK, event: u32, h: HWND, object
     }
 }
 
-/// Starts the worker. It sleeps until the page is opened.
+/// Some window is taken in hand, or let go. That is rare, so this may listen all the time.
+unsafe extern "system" fn grabbed(_: HWINEVENTHOOK, event: u32, h: HWND, object: i32, _: i32, _: u32, _: u32) {
+    if object == OBJID_WINDOW.0 {
+        post_about(WM_GRAB, (event == EVENT_SYSTEM_MOVESIZESTART) as usize, h.0 as isize);
+    }
+}
+
+#[cfg(test)]
+static POINTER: Mutex<Option<(i32, i32)>> = Mutex::new(None);
+
+fn pointer() -> POINT {
+    #[cfg(test)]
+    if let Some((x, y)) = *POINTER.lock().unwrap() {
+        return POINT { x, y };
+    }
+    let mut p = POINT::default();
+    unsafe {
+        let _ = GetCursorPos(&mut p);
+    }
+    p
+}
+
+fn wish_place() -> Option<RECT> {
+    let w = WISH.lock().unwrap();
+    on_screen(w.home, w.slot?)
+}
+
+/// Starts the worker. It sleeps until the page is opened, or Claude's window is carried somewhere.
 pub fn start(cfg: &AiCfg, tell: impl Fn(News) + Send + 'static) {
     WISH.lock().unwrap().inside = cfg.inside;
     let run = move || unsafe {
@@ -725,8 +885,9 @@ pub fn start(cfg: &AiCfg, tell: impl Fn(News) + Send + 'static) {
         let class = w!("IvyAiWorker");
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: class, ..Default::default() });
         let Ok(win) = CreateWindowExW(Default::default(), class, w!("IVY AI"), WS_POPUP, 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(inst), None) else { return };
-        WORK.with(|b| *b.borrow_mut() = Some(Work { win, guest: None, tell: Box::new(tell), said: None, starting: None, called: None, ride: None, taken: None, dressed: false }));
+        WORK.with(|b| *b.borrow_mut() = Some(Work { win, guest: None, tell: Box::new(tell), now: Default::default(), drag: None, came: None, said: None, starting: None, called: None, ride: None, taken: None, dressed: false }));
         WORKER.store(win.0 as isize, Relaxed);
+        SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, None, Some(grabbed), 0, 0, WINEVENT_OUTOFCONTEXT);
         post(WM_TEND, 0);
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
@@ -769,6 +930,9 @@ mod tests {
         let c: crate::config::Config = serde_json::from_str("{}").unwrap();
         assert_eq!(c.ai, AiCfg { inside: false, start: true, dress: false });
     }
+
+    /// The rehearsal measures places at once, so nothing flies there but where that is the point.
+    const CALM: bool = true;
 
     unsafe extern "system" fn plain(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         DefWindowProcW(h, m, wp, lp)
@@ -853,17 +1017,17 @@ mod tests {
             let fits = || on_screen(home.0 as isize, place).is_some_and(|r| frame_of(g) == r);
             look(true, false);
             inside(true);
-            slot(home.0 as isize, Some(place));
+            slot(home.0 as isize, Some(place), CALM);
             until("in its place", 2000, fits);
             until("in front of ours", 500, || before(g, home));
             pump(1500);
             assert!(fits(), "it stays there");
             let _ = SetWindowPos(home, None, 360, 190, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
             until("follows", 800, fits);
-            slot(home.0 as isize, None);
+            slot(home.0 as isize, None, CALM);
             until("hides", 800, || !IsWindowVisible(g).as_bool());
             pump(300);
-            slot(home.0 as isize, Some(place));
+            slot(home.0 as isize, Some(place), CALM);
             until("shows", 800, || IsWindowVisible(g).as_bool() && fits());
             pump(1200);
             let t = Instant::now();
@@ -889,8 +1053,9 @@ mod tests {
         let (said2, send) = (said.clone(), Mutex::new(send));
         start(&AiCfg::default(), move |n| match n {
             News::State(s) => *said2.lock().unwrap() = Some(s),
-            News::Left => send.lock().unwrap().send("left").unwrap(),
-            News::Called => send.lock().unwrap().send("called").unwrap(),
+            News::Left => drop(send.lock().unwrap().send("left")),
+            News::Called => drop(send.lock().unwrap().send("called")),
+            News::Came => drop(send.lock().unwrap().send("came")),
         });
         let step = |s: &str| said.lock().unwrap().as_ref().is_some_and(|x| x.step == s);
         let home = window(w!("Stand-in for IVY Toolbox"), 300, 150, 1100, 800);
@@ -903,7 +1068,7 @@ mod tests {
         until("it is seen, and left alone", 1500, || step("out"));
         assert_eq!(rect_of(g), back);
         inside(true);
-        slot(home.0 as isize, Some(place));
+        slot(home.0 as isize, Some(place), CALM);
         until("it lies exactly in its place", 1500, || step("in") && fits(place));
         until("right in front of ours", 500, || before(g, home));
         println!("          edges {:?} around {:?}, smallest {:?}", rect_of(g), frame_of(g), smallest(g));
@@ -928,9 +1093,9 @@ mod tests {
         let _ = SetWindowPos(home, None, 420, 210, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
         until("ours moved by itself: it follows", 500, || fits(place));
         let bigger = [60, 50, 1000, 640];
-        slot(home.0 as isize, Some(bigger));
+        slot(home.0 as isize, Some(bigger), CALM);
         until("another size", 500, || fits(bigger));
-        slot(home.0 as isize, Some(place));
+        slot(home.0 as isize, Some(place), CALM);
         until("and back", 500, || fits(place));
 
         // Moved by hand.
@@ -946,7 +1111,7 @@ mod tests {
             pump(8);
         }
         println!("          drawn meanwhile: {}", title(g));
-        slot(home.0 as isize, Some(bigger));
+        slot(home.0 as isize, Some(bigger), CALM);
         pump(200);
         assert_eq!(size(&frame_of(g)), (bigger[2], bigger[3]), "gets its new size meanwhile");
         post(WM_RIDE, 0);
@@ -960,27 +1125,27 @@ mod tests {
         pump(30);
         for i in 1..50 {
             let _ = SetWindowPos(home, None, 0, 0, 1100 + i * 2, 800 + i, SWP_NOMOVE | SWP_NOZORDER);
-            slot(home.0 as isize, Some([60, 50, 1000 + i * 2, 640 + i]));
+            slot(home.0 as isize, Some([60, 50, 1000 + i * 2, 640 + i]), CALM);
             pump(10);
             assert!(!MonitorFromRect(&frame_of(g), MONITOR_DEFAULTTONULL).is_invalid(), "resized: stays in sight");
         }
         post(WM_RIDE, 0);
         until("resized by hand", 800, || fits([60, 50, 1098, 689]));
         println!("          drawn: {}", title(g));
-        slot(home.0 as isize, Some(place));
+        slot(home.0 as isize, Some(place), CALM);
         until("its usual place", 500, || fits(place));
         assert!(before(g, home));
 
         // Another page, and back.
-        slot(home.0 as isize, None);
+        slot(home.0 as isize, None, CALM);
         until("another page: hidden", 500, || !IsWindowVisible(g).as_bool());
         pump(300);
-        slot(home.0 as isize, Some(place));
+        slot(home.0 as isize, Some(place), CALM);
         until("its page again: there", 500, || IsWindowVisible(g).as_bool() && fits(place) && before(g, home));
 
-        slot(home.0 as isize, Some([60, 50, 120, 200]));
+        slot(home.0 as isize, Some([60, 50, 120, 200]), CALM);
         until("too small: hidden, and the page knows", 500, || !IsWindowVisible(g).as_bool() && said.lock().unwrap().as_ref().unwrap().need.is_some());
-        slot(home.0 as isize, Some(place));
+        slot(home.0 as isize, Some(place), CALM);
         until("big enough again", 500, || IsWindowVisible(g).as_bool() && fits(place) && said.lock().unwrap().as_ref().unwrap().need.is_none());
 
         // Ours into the taskbar and back, then the same with Claude's own button.
@@ -1008,12 +1173,12 @@ mod tests {
         println!("          Claude's own button: both minimized and both back, 14 times");
 
         // Its user calls it while another page is open.
-        slot(home.0 as isize, None);
+        slot(home.0 as isize, None, CALM);
         until("another page", 500, || !IsWindowVisible(g).as_bool());
         pump(200);
         let _ = ShowWindow(g, SW_SHOWNOACTIVATE);
         until("called from elsewhere: the program hears of it", 800, || news.try_recv().is_ok_and(|n| n == "called"));
-        slot(home.0 as isize, Some(place));
+        slot(home.0 as isize, Some(place), CALM);
         until("and its page has it", 800, || IsWindowVisible(g).as_bool() && fits(place));
 
         // Made big.
@@ -1030,6 +1195,100 @@ mod tests {
         let _ = SetWindowPos(g, None, back.left, back.top, size(&back).0, size(&back).1, SWP_NOZORDER);
         pump(300);
 
+        // The magnet. Another page is open, Claude floats, and its user carries it over ours.
+        let over = || said.lock().unwrap().as_ref().is_some_and(|s| s.over);
+        let landed = || said.lock().unwrap().as_ref().map_or(0, |s| s.landed);
+        let point = |x: i32, y: i32| *POINTER.lock().unwrap() = Some((x, y));
+        let carry = |x: i32, y: i32| { let _ = SetWindowPos(g, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); };
+        let middle = { let r = rect_of(home); ((r.left + r.right) / 2, (r.top + r.bottom) / 2) };
+        let outside = { let r = rect_of(home); (r.right + 300, r.top + 40) };
+        let _ = SetWindowPos(g, Some(HWND_TOP), 0, 0, 0, 0, STAY);
+        above(g, home);
+        for (calm, page) in [(true, false), (false, false), (false, true)] {
+            slot(home.0 as isize, None, calm);
+            look(page, false);
+            pump(120);
+            while news.try_recv().is_ok() {}
+            let before_it = rect_of(g);
+            let n = landed();
+            // Only pulled at its edge, with the pointer over ours: that is no dropping.
+            point(middle.0, middle.1);
+            post_about(WM_GRAB, 1, g.0 as isize);
+            pump(40);
+            let _ = SetWindowPos(g, None, 0, 0, size(&before_it).0 + 90, size(&before_it).1, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            pump(120);
+            assert!(!over());
+            post_about(WM_GRAB, 0, g.0 as isize);
+            pump(60);
+            let _ = SetWindowPos(g, None, 0, 0, size(&before_it).0, size(&before_it).1, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            // Carried past it, and let go somewhere else.
+            post_about(WM_GRAB, 1, g.0 as isize);
+            pump(40);
+            carry(before_it.left + 60, before_it.top + 40);
+            until("over ours: the page hears of it", 400, over);
+            point(outside.0, outside.1);
+            until("and not any more", 400, || !over());
+            post_about(WM_GRAB, 0, g.0 as isize);
+            pump(150);
+            assert!(news.try_recv().is_err() && rect_of(g).left == before_it.left + 60, "nothing happens");
+            carry(before_it.left, before_it.top);
+            // Dropped on it. The page opens meanwhile and says where the place is.
+            post_about(WM_GRAB, 1, g.0 as isize);
+            pump(40);
+            carry(before_it.left + 120, before_it.top + 90);
+            point(middle.0, middle.1);
+            until("over ours again", 400, over);
+            look(true, false);
+            slot(home.0 as isize, Some(place), calm);
+            pump(150);
+            assert!(!fits(place), "as long as it is held, it stays in the hand");
+            let t = Instant::now();
+            post_about(WM_GRAB, 0, g.0 as isize);
+            until("let go: it snaps in", 1200, || fits(place) && landed() == n + 1 && step("in") && !over());
+            assert!(calm && t.elapsed() < Duration::from_millis(200) || !calm && t.elapsed() > Duration::from_millis(250), "flies, unless it shall be calm");
+            assert!(news.try_recv().is_ok_and(|n| n == "came") && before(g, home));
+            // Carried around inside: back into the place. Carried out: it floats there.
+            post(WM_HELD, 1);
+            pump(40);
+            carry(rect_of(g).left + 80, rect_of(g).top + 70);
+            until("lifted out of its place", 400, over);
+            post(WM_HELD, 0);
+            until("let go over ours: snaps back", 1200, || fits(place) && landed() == n + 2);
+            inside(false);
+            until("by the button: back to where it was before all that", 1200, || rect_of(g) == before_it && step("out"));
+            inside(true);
+            until("in", 1200, || fits(place));
+            post(WM_HELD, 1);
+            pump(40);
+            let r = rect_of(g);
+            carry(r.left + 400, r.top + 60);
+            point(outside.0, outside.1);
+            pump(80);
+            post(WM_HELD, 0);
+            until("carried out: it stays where it was let go", 800, || news.try_recv().is_ok_and(|n| n == "left") && rect_of(g).left == r.left + 400);
+            inside(false);
+            pump(100);
+            carry(before_it.left, before_it.top);
+        }
+        // Windows itself says when a window is taken in hand.
+        point(middle.0, middle.1);
+        look(false, false);
+        slot(home.0 as isize, None, CALM);
+        pump(100);
+        let _ = PostMessageW(Some(g), WM_SYSCOMMAND, WPARAM(SC_MOVE as usize), LPARAM(0));
+        pump(300);
+        carry(back.left + 50, back.top + 50);
+        until("taken in hand for real", 800, over);
+        let _ = PostMessageW(Some(g), WM_KEYDOWN, WPARAM(0x1B), LPARAM(1));
+        until("and let go for real", 1500, || !over());
+        *POINTER.lock().unwrap() = None;
+        inside(false);
+        look(true, false);
+        slot(home.0 as isize, Some(place), CALM);
+        pump(200);
+        let _ = SetWindowPos(g, None, back.left, back.top, size(&back).0, size(&back).1, SWP_NOZORDER | SWP_NOACTIVATE);
+        pump(100);
+
         inside(true);
         until("in", 1500, || fits(place));
         let t = Instant::now();
@@ -1040,7 +1299,7 @@ mod tests {
 
         // Ours crashes while Claude is in it: nobody lets go.
         look(true, false);
-        slot(home.0 as isize, Some(place));
+        slot(home.0 as isize, Some(place), CALM);
         until("in once more", 1500, || fits(place));
         let _ = DestroyWindow(home);
         pump(500);
@@ -1048,7 +1307,7 @@ mod tests {
         println!("          ours destroyed: Claude lives on");
 
         let home = window(w!("Stand-in for IVY Toolbox"), 300, 150, 1100, 800);
-        slot(home.0 as isize, Some(place));
+        slot(home.0 as isize, Some(place), CALM);
         pump(400);
         // Closed by its user: Claude only hides then.
         let _ = ShowWindow(g, SW_HIDE);

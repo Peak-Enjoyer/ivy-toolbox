@@ -139,7 +139,7 @@ let deco, heroDeco, fresh = 0, covered = false;
 function applyTheme() {
   const t = THEME(UI.theme), p = applyColors(t, UI.day);
   UI.back = p.bg1; UI.bar = p.menu1; UI.ink = p.ink;
-  pcBackKey = ""; applyGlass(); sizeDeco();
+  pcBackKey = ""; applyGlass(); sizeDeco(); dressClaude();
 }
 const edgeOf = () => $("#menuback").offsetWidth, decoEdge = () => glaze.on ? 0 : edgeOf();
 function sizeDeco() {
