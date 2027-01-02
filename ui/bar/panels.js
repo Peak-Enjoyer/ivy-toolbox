@@ -87,7 +87,7 @@ function drawQuick() {
   if (part === "main") { drawSong(q); drawTiles(q); drawLevels(q); } else drawSub(q);
 }
 function drawSong(q) {
-  const B = buildQuick, n = q.music.length; B.song.hidden = !n; if (!n) { B.song.replaceChildren(); return; } songAt = Math.min(songAt, n - 1); const s = q.music[songAt], [key, name] = appName(s.app), cover = S.covers[s.cover], sig = JSON.stringify([s, n, songAt, !!cover, name, !!S.pics[key]]);
+  const B = buildQuick, n = q.music.length; B.song.hidden = !n; if (!n) { B.song.replaceChildren(); B.song.sig = ""; return; } songAt = Math.min(songAt, n - 1); const s = q.music[songAt], [key, name] = appName(s.app), cover = S.covers[s.cover], sig = JSON.stringify([s, n, songAt, !!cover, name, !!S.pics[key]]);
   if (B.song.sig === sig) return; B.song.sig = sig; const play = what => () => do_("music", { id: s.app, what }), b = (n, what, can, label) => el("button", { className: "round", "aria-label": label, disabled: !can, onclick: play(what) }, icon(n));
   want(key); B.song.replaceChildren(el("div", { className: "cover" }, cover ? el("img", { src: cover, alt: "" }) : icon("music")), el("div", { className: "what" }, el("small", {}, S.pics[key] ? el("img", { src: S.pics[key], alt: "" }) : "", name), el("b", {}, s.title), el("span", {}, s.artist)),
     el("div", { className: "keys" }, b("prev", "prev", s.prev, "Previous"), b(s.playing ? "pause" : "play", "toggle", true, s.playing ? "Pause" : "Play"), b("next", "next", s.next, "Next")),
@@ -164,7 +164,7 @@ function buildNotes() {
   const box = $("#notesp .in"); if (box.firstChild) return; const B = buildNotes;
   B.quiet = el("button", { className: "round", onclick: () => { const on = !truth("nquiet", S.notes && S.notes.quiet); hope("nquiet", on); say({ cmd: "notes", do: "quiet", v: on }); drawPanel(); } }, icon("quiet"));
   B.clear = el("button", { className: "chip", onclick: () => { const ids = S.notes.list.flatMap(g => g.notes.map(n => n.id)); S.notes.list = []; say({ cmd: "notes", do: "away_all", ids }); drawPanel(); } }, "Clear all"); B.list = el("div", { className: "notes" });
-  B.day = el("b"); B.fold = el("button", { className: "day", onclick: () => { calendar = !calendar; keepWord("calendar", calendar ? "open" : "shut"); month = null; drawPanel(); } }, B.day, icon("down")); B.month = el("div", { className: "month" }); B.focus = el("div", { className: "focus" });
+  B.day = el("b"); B.fold = el("button", { className: "foldday", onclick: () => { calendar = !calendar; keepWord("calendar", calendar ? "open" : "shut"); month = null; drawPanel(); } }, B.day, icon("down")); B.month = el("div", { className: "month" }); B.focus = el("div", { className: "focusrow" });
   box.append(el("header", {}, el("b", {}, "Notifications"), B.quiet, B.clear), B.list, el("hr"), B.fold, B.month, B.focus);
 }
 // Notifications name their app in their own way: it is looked up in the list of all apps.

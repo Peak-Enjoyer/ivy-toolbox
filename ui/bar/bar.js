@@ -249,6 +249,6 @@ window.chrome.webview.addEventListener("message", e => {
   if ("stays" in m) stays(m.stays);
   if (m.test && !/^(press|demo) /.test(m.test)) { shutPanel(); close_(pops.menu); close_(pops.looks); hidePeek(); }
   if (m.test === "where") say({ cmd: "wrong", what: JSON.stringify({ open: Object.entries(pops).filter(([, p]) => p.open).map(([k]) => k).join(), drag: !!drag, sel: ($("#begin .tile.sel") || {}).innerText || "", w: innerWidth, h: innerHeight, start: Math.round(middle($("#start"))), y: $("#bar").getBoundingClientRect().top + 24, apps: Object.fromEntries([...items.values()].map(i => [i.key, Math.round(middle(i.e))])) }) });
-  if (m.test === "looks") openLooks(); if (m.test === "menu") appMenu([...items.values()].find(i => i.data.wins.length) || [...items.values()][0]); if (m.test === "peek") { const i = [...items.values()].find(i => i.data.wins.some(w => !w[2])); if (i) showPeek(i); } if (m.test === "mouse") { mouse = { x: middle($("#apps")), y: $("#bar").getBoundingClientRect().top + 20 }; wake(); }
+  if (m.test === "looks") openLooks(); if (m.test && m.test.startsWith("looks ")) openLooks(m.test.slice(6)); if (m.test === "menu") appMenu([...items.values()].find(i => i.data.wins.length) || [...items.values()][0]); if (m.test === "peek") { const i = [...items.values()].find(i => i.data.wins.some(w => !w[2])); if (i) showPeek(i); } if (m.test === "mouse") { mouse = { x: middle($("#apps")), y: $("#bar").getBoundingClientRect().top + 20 }; wake(); }
 });
 tick();
