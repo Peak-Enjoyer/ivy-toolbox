@@ -153,12 +153,20 @@ function sizeDeco() {
 const moving = () => !more().still && !document.hidden && !covered && (glaze.on || !more().plain && deco && deco.motif !== "none");
 let decoAt = 0, decoTime = 20;
 // Everything that moves goes along with the same picture: each picture of the window costs the same, whatever is new in it.
-// The wandering light and the floating round picture are animations of the style sheet, standing still, and are set here.
+// The floating round picture is an animation of the style sheet, standing still, and is set here.
 let drift = [], driftAt = -1e9;
 function sway(now) {
-  if (now - driftAt > 1000) { driftAt = now; drift = document.getAnimations().filter(a => a.animationName === "streak" || a.animationName === "bob"); }
+  if (now - driftAt > 1000) { driftAt = now; drift = document.getAnimations().filter(a => a.animationName === "bob"); }
   for (const a of drift) a.currentTime = decoTime * 1000;
 }
+// The wandering light does not follow that clock: it slides on the graphics card, at the full rate of the monitor also
+// while you work elsewhere, and between two of them it costs nothing at all.
+for (const e of ["#menu", "#hero"]) $(e).append(el("span", { className: "streak" }, el("i")));
+function shine() {
+  if (!glaze.on || !moving()) return;
+  [...document.querySelectorAll(".streak i")].filter(i => i.offsetWidth).forEach((i, n) => i.animate([{ transform: "translateX(-112%)" }, { transform: "translateX(112%)" }], { duration: 2800, delay: n * 420, easing: "cubic-bezier(.42,.02,.38,1)" }));
+}
+setInterval(shine, 11000);
 // What the program shows in small (strip, monitors, PC, cooler, keyboard) waits for the next picture.
 const later = new Map(), showLater = () => { for (const [f, v] of later) { later.delete(f); f(v); } };
 function tick() {

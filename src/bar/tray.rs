@@ -349,6 +349,10 @@ fn click(what: &str, version: u32, id: u32, x: i32, y: i32) -> Vec<(usize, isize
 pub fn press(no: u32, what: &str) {
     let Some((win, id, call, version)) = SHELF.lock().unwrap().icons.iter().find(|i| i.no == no).map(|i| (i.win, i.id, i.call, i.version)) else { return };
     if call == 0 {
+        // Windows Security does not say what it wants to hear; it has a page of its own.
+        if super::apps::file_of(pid(HWND(win as *mut _))).to_lowercase().ends_with("\\securityhealthsystray.exe") && what != "over" {
+            super::start::open("windowsdefender:".into());
+        }
         return;
     }
     let (x, y) = crate::sys::pointer();

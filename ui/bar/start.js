@@ -12,7 +12,7 @@ const ICO = {
 const ico = n => `<svg viewBox="0 0 48 48" aria-hidden="true">${ICO[n]}</svg>`;
 const begin = () => S.cfg.start;
 // What is switched on gets the liveliest color of the look, and writing that can be read on it.
-function accent(g) { const rgb = h => { const n = parseInt(h.slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; }, life = h => Math.max(...rgb(h)) - Math.min(...rgb(h)), hex = g.neon > 10 ? g.neon_color : life(g.tint2) > life(g.tint) ? g.tint2 : g.tint, [r, v, b] = rgb(hex); return life(hex) > 40 && Math.max(r, v, b) > 110 ? [hex, r * .3 + v * .59 + b * .11 > 150 ? "#12141b" : "#fff"] : ["var(--mark)", "var(--inv)"]; }
+function accent(g) { const rgb = h => { const n = parseInt(h.slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; }, life = h => Math.max(...rgb(h)) - Math.min(...rgb(h)), hex = [g.tint, g.tint2, ...(g.neon > 10 ? [g.neon_color] : [])].reduce((a, b) => life(b) > life(a) * 1.15 ? b : a), [r, v, b] = rgb(hex); return life(hex) > 40 && Math.max(r, v, b) > 110 ? [hex, r * .3 + v * .59 + b * .11 > 150 ? "#12141b" : "#fff"] : ["var(--mark)", "var(--inv)"]; }
 
 // Small portions, and only what can be seen.
 function want(key) { if (asked.has(key) || S.pics[key] !== undefined) return; asked.add(key); if (!wanted.length) setTimeout(() => { for (let i = 0; i < wanted.length; i += 12) say({ cmd: "pics", keys: wanted.slice(i, i + 12) }); wanted = []; }, 0); wanted.push(key); }
