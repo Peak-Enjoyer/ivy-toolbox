@@ -4,9 +4,9 @@
    by a pen that writes down what it does instead of coloring dots. */
 class Pen {
   // x, y, w, h: the part that is needed, all else is left out. `thin`: of tiny things only every so-many-th is kept.
-  constructor(x, y, w, h, thin = 1) { Object.assign(this, { view: [x, y, w, h], thin, count: 0, strips: 0, m: [1, 0, 0, 1, 0, 0], stack: [], out: [], defs: [], known: new Map(), clipped: "", tiny: null, fillStyle: "#000000", strokeStyle: "#000000", lineWidth: 1, globalAlpha: 1, lineCap: "butt", lineJoin: "miter" }); this.beginPath(); }
-  save() { const { m, clipped, fillStyle, strokeStyle, lineWidth, globalAlpha, lineCap, lineJoin } = this; this.stack.push({ m, clipped, fillStyle, strokeStyle, lineWidth, globalAlpha, lineCap, lineJoin }); }
-  restore() { const s = this.stack.pop(); if (s) Object.assign(this, s); }
+  constructor(x, y, w, h, thin = 1) { Object.assign(this, { view: [x, y, w, h], thin, count: 0, strips: 0, m: [1, 0, 0, 1, 0, 0], stack: [], out: [], defs: [], known: new Map(), clipped: "", tiny: null, fillStyle: "#000000", strokeStyle: "#000000", lineWidth: 1, globalAlpha: 1, lineCap: "butt", lineJoin: "miter", shadowColor: "#000000", shadowBlur: 0, font: "10px sans-serif", textAlign: "start", textBaseline: "alphabetic" }); this.beginPath(); }
+  static get kept() { return ["m", "clipped", "fillStyle", "strokeStyle", "lineWidth", "globalAlpha", "lineCap", "lineJoin", "shadowColor", "shadowBlur", "font", "textAlign", "textBaseline"]; }
+  save() { this.stack.push(Pen.kept.map(k => this[k])); } restore() { const s = this.stack.pop(); if (s) Pen.kept.forEach((k, i) => this[k] = s[i]); }
   static times(a, b) { return [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]]; }
   setTransform(...m) { this.m = m; } turnBy(b) { this.m = Pen.times(this.m, b); } translate(x, y) { this.turnBy([1, 0, 0, 1, x, y]); } scale(x, y) { this.turnBy([x, 0, 0, y, 0, 0]); } rotate(a) { const c = Math.cos(a), s = Math.sin(a); this.turnBy([c, s, -s, c, 0, 0]); }
   get size() { const m = this.m; return Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])); } get even() { const m = this.m; return Math.abs(m[0] - m[3]) + Math.abs(m[1] + m[2]) < 1e-6; }
@@ -50,6 +50,8 @@ class Pen {
   }
   // Is any of it to be seen?
   seen(more = 0) { const [x, y, w, h] = this.view, b = this.box; return !!b && b[2] + more >= x && b[0] - more <= x + w && b[3] + more >= y && b[1] - more <= y + h; }
+  // A glow: the same line twice, wide and faint, below it.
+  glow(d, w) { if (this.shadowBlur) for (const [k, a] of [[1.5, .16], [.7, .26]]) { const [h, o] = Pen.color(this.shadowColor); this.flush(); this.out.push({ d, rest: `fill="none" stroke="${h}" stroke-opacity="${+(o * a * this.globalAlpha).toFixed(2)}" stroke-width="${Pen.n(w + this.shadowBlur * k)}" stroke-linejoin="round" stroke-linecap="round"${this.clipped}` }); } }
   add(d, paint) {
     this.flush(); const rest = paint + this.clipped, last = this.out[this.out.length - 1];
     // The same color once more, and nothing shines through: one shape in several pieces.
@@ -69,23 +71,37 @@ class Pen {
     if (flat && what && what.rect && b[2] - b[0] < 6 && b[3] - b[1] < 8) { const h = Math.round(b[3] - b[1]) || 1; if (this.little(`fill="none" stroke-width="${Pen.n(b[2] - b[0])}" ${this.paint("stroke", this.fillStyle)}`, (b[0] + b[2]) / 2, b[1], "v" + h, 0, h)) return; }
     // A curtain of light is made of hundreds of thin strips. A third of them, three times as wide, looks the same.
     if (!flat && what && what.rect && what.rect[2] < 4) { if (this.strips++ % 3) return; const [x, y, w, h] = what.rect; this.beginPath(); this.rect(x, y, w * 3, h); return this.add(this.d, this.paint("fill", this.fillStyle, [x, y, w * 3, h])); }
-    this.add(this.d, this.paint("fill", this.fillStyle, what && what.rect));
+    this.glow(this.d, 0); this.add(this.d, this.paint("fill", this.fillStyle, what && what.rect));
   }
   stroke() {
     const w = this.lineWidth * this.size; if (!this.d || !this.seen(w)) return; const { what, box: b } = this, rest = () => `fill="none" ${this.paint("stroke", this.strokeStyle)} stroke-width="${Pen.n(w)}"` + (this.lineCap === "butt" ? "" : ` stroke-linecap="${this.lineCap}"`) + (this.lineJoin === "miter" ? "" : ` stroke-linejoin="${this.lineJoin}"`);
     if (what && what.line && b[2] - b[0] < 30 && b[3] - b[1] < 30 && !this.strokeStyle.stops) { const l = what.line, m = this.m, X = Math.round((l[2] - l[0]) * m[0] + (l[3] - l[1]) * m[2]), Y = Math.round((l[2] - l[0]) * m[1] + (l[3] - l[1]) * m[3]); if (this.rough(() => this.little(rest(), l[0] * m[0] + l[1] * m[2] + m[4], l[0] * m[1] + l[1] * m[3] + m[5], "l" + Pen.two(X, Y), X, Y))) return; }
-    this.add(this.d, rest());
+    // A line that fades from one end to the other, as a shooting star does: three pieces, each a little more solid. Hundreds of gradients would be too long.
+    if (what && what.line && this.strokeStyle.stops && this.strokeStyle.stops.length === 2 && !this.clipped) {
+      const l = what.line, m = this.m, [a, b] = this.strokeStyle.stops.map(s => Pen.color(s[1])), on = (k, i) => [l[0], l[1]].reduce((s, _, j) => s + (l[j] + (l[j + 2] - l[j]) * k) * m[j * 2 + i], m[4 + i]), was = this.globalAlpha, W = Math.max(.6, Math.round(w * 2) / 2);
+      for (let i = 0; i < 3; i++) { const k = (i + .5) / 3, x = on(i / 3, 0), y = on(i / 3, 1), X = Math.round(on((i + 1) / 3, 0) - x), Y = Math.round(on((i + 1) / 3, 1) - y); this.globalAlpha = Math.max(.05, Math.round(was * (a[1] + (b[1] - a[1]) * k) * 8) / 8); if (X || Y) this.little(`fill="none" ${this.paint("stroke", k < .5 ? a[0] : b[0])} stroke-width="${W}"`, x, y, "l" + Pen.two(X, Y), X, Y); } this.globalAlpha = was; return;
+    }
+    this.glow(this.d, w); this.add(this.d, rest());
   }
-  fillRect(x, y, w, h) { const { d, box, what } = this; this.beginPath(); this.rect(x, y, w, h); this.fill(); Object.assign(this, { d, box, what }); } fillText() {}
+  fillRect(x, y, w, h) { const { d, box, what } = this; this.beginPath(); this.rect(x, y, w, h); this.fill(); Object.assign(this, { d, box, what }); }
+  fillText(text, x, y) {
+    const f = /(?:(\d{3}|bold) )?([\d.]+)px (.+)/.exec(this.font); if (!f || this.fillStyle.stops) return; const size = +f[2], box = this.box; this.box = null; this.spot(x - size, y - size); this.spot(x + size * text.length, y + size); const seen = this.seen(); this.box = box; if (!seen || this.count++ % this.thin) return; this.flush();
+    const m = this.m, plain = this.even && !m[1], X = plain ? x * m[0] + m[4] : x, Y = plain ? y * m[3] + m[5] : y, k = plain ? this.size : 1, group = `font-family="${f[3].replace(/["<>&]/g, "")}" font-size="${Pen.n(size * k)}"${f[1] ? ` font-weight="${f[1]}"` : ""}${this.textAlign === "center" ? " text-anchor=\"middle\"" : ""}${this.textBaseline === "middle" ? " dominant-baseline=\"central\"" : ""}${this.clipped}`;
+    this.out.push({ group, use: `<text x="${Pen.n(X)}" y="${Pen.n(Y)}"${plain ? "" : ` transform="matrix(${m.map(v => +v.toFixed(3)).join(" ")})"`} ${this.paint("fill", this.fillStyle)}>${text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</text>` });
+  }
   clip() { const on = this.clipped, d = this.d, id = this.def("clip" + on + d, id => `<clipPath id="${id}"${on}><path d="${d}"/></clipPath>`); this.clipped = ` clip-path="url(#${id})"`; }
-  get text() { this.flush(); return this.out.map(o => o.use || `<path d="${o.d}" ${o.rest}/>`).join(""); }
+  get text() { this.flush(); let open = "", s = ""; for (const o of this.out) { const g = o.group || ""; if (g !== open) { s += (open ? "</g>" : "") + (g ? `<g ${g}>` : ""); open = g; } s += o.use || `<path d="${o.d}" ${o.rest}/>`; } return s + (open ? "</g>" : ""); }
 }
 // Ready-made shapes, as the line around them.
 const SHAPES = new Map([[LEAF, (() => { let d = ""; const put = (x, y) => d += (d ? "L" : "M") + x.toFixed(3) + " " + y.toFixed(3); leafLine({ lineTo: put, closePath() { d += "Z"; } }); return d; })()]]);
 /* The landscape of this window, cut to the place x, y, w, h. `W` and `H` are the whole window. At its very foot lie three
    stripes with the colors of the lights: the water in Claude reads them there, and never shows them. */
 const STRIPE = .012, MOST = 88000;
+let sceneWas = ["", ""];
 function claudeScene(W, H, place, theme, day, art) {
+  const key = JSON.stringify([W, H, place, theme.id, theme.n, theme.d, day, art]); if (sceneWas[0] !== key) sceneWas = [key, drawClaudeScene(W, H, place, theme, day, art)]; return sceneWas[1];
+}
+function drawClaudeScene(W, H, place, theme, day, art) {
   const p = palette(theme, day), [x, y, w, h] = place.map(v => Math.round(v * 10) / 10), a = .25 / W, b = .75 / H, l = a * a + b * b, all = `x="${x}" y="${y}" width="${w}" height="${h}"`;
   let land = ""; for (const thin of art ? [1, 2, 3, 5, 9, 40] : []) { const pen = new Pen(x, y, w, h, thin); paintScene(pen, W, H, theme, day); const t = pen.text; land = `<defs>${pen.defs.join("")}</defs>${t}`; if (land.length < MOST) break; land = ""; }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${x} ${y} ${w} ${h}" preserveAspectRatio="none"><defs><linearGradient id="ground" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="${(a / l).toFixed(1)}" y2="${(b / l).toFixed(1)}"><stop offset="0" stop-color="${p.bg1}"/><stop offset="1" stop-color="${p.bg2}"/></linearGradient></defs>${land}`

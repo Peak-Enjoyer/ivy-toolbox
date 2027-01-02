@@ -36,6 +36,8 @@ export const themeOf = (look: Look): ThemeSetArgs => {
 
 let folder = ''
 let worn = ''
+// A look that could not be put on is not tried again and again.
+let refused = ''
 let look: Look | undefined
 let busy = false
 
@@ -55,18 +57,20 @@ const check = async ($: EngineInterface) => {
     if (!there) {
       if (worn !== '') {
         worn = ''
+        refused = ''
         look = undefined
         await $.theme.clear()
       }
       return
     }
-    if (worn === now.rev) {
+    if (worn === now.rev || refused === now.rev) {
       return
     }
+    refused = now.rev
     const next: Look = JSON.parse(await $.fs.read(`${folder}/look.json`))
     const plain = themeOf(next)
+    // The water asks for the new landscape as soon as the theme stands.
     look = next
-    worn = now.rev
     const { bubble } = next
     try {
       await $.theme.set({
@@ -76,6 +80,8 @@ const check = async ($: EngineInterface) => {
     } catch {
       await $.theme.set(plain)
     }
+    worn = now.rev
+    refused = ''
     $.ui.invalidate('ui.render')
   } catch (error) {
     $.ui.log(`${NAME}: ${String(error)}`)
@@ -92,7 +98,7 @@ export const register: Register = on => {
       return next(e)
     }
     await check($)
-    $.clock.every(600, () => check($))
+    $.clock.every(300, () => check($))
     return next(e)
   })
 

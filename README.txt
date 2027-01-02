@@ -48,6 +48,8 @@ NEW SINCE 4.2 (not in a download yet)
   - Claude can wear your theme and your glass while it lies in there: the
     same colors, the same landscape right behind it, the same water. Switch on
     "My theme" at the top of IVY AI.
+  - Claude snaps in like a magnet: take its window at the top and drop it on
+    IVY Toolbox, as with the phone.
   - Liquid glass: the whole window out of glass, over every theme. Switch it
     on under Themes. The landscape of the theme lies under moving water that
     ripples where you point and click; the panels bend what is behind them
@@ -624,8 +626,12 @@ HOW TO USE IT
   closed (there is a switch for that). On other pages it is hidden and keeps
   working. Click into it before you type.
 
-  To get it out: "Pull it out" puts it back where it was before. Dragging it
-  out at its top or making it big works, too. When you close the window of IVY
+  Or take Claude's window at its top and carry it over IVY Toolbox: the page
+  IVY AI opens and glows. Let go, and Claude snaps in like a magnet.
+
+  To get it out: "Pull it out" puts it back where it was before. Or carry it
+  out of the window at its top; let go inside, and it snaps back. Making it big
+  works, too. When you close the window of IVY
   Toolbox, Claude gets its own window back as well. If Claude was hidden just
   then, it waits in the taskbar.
 
@@ -633,10 +639,11 @@ HOW TO USE IT
   and your liquid glass, only while it lies in IVY Toolbox. It follows when you
   change the theme, day and night or the sliders of the glass. This is for
   the chats with Claude Code; the other pages of the Claude app may keep their
-  own look. Chats that are already open take it on after Claude was restarted.
-  The switch puts a small add-on (a "mod") into the folder
-  .claude\skills\ivy-look of your Windows user; switching it off deletes that
-  again. The add-on reads two files of IVY Toolbox, nothing of your chats, and
+  own look. The first time, a small add-on (a "mod") is put into the folder
+  .claude\skills\ivy-look of your Windows user. Chats that are open at that
+  moment join in after Claude was restarted once; from then on the switch works
+  at once. "Remove the mod from Claude Code", on the page while Claude is pulled
+  out and the switch is off, deletes it again. The add-on reads two files of IVY Toolbox, nothing of your chats, and
   sends nothing anywhere.
 
   If the page says that Claude needs more room, make the window bigger, or the

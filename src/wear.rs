@@ -69,10 +69,11 @@ pub fn look(v: &Value) {
     }
 }
 
-/// The switch. On: our add-on is laid into its folder, or brought up to date. Off: the folder goes, and Claude undresses.
+/// The switch. On: our add-on is laid into its folder, or brought up to date. Off: Claude undresses, but the add-on stays, so
+/// that on again works at once in every open chat; a chat only takes on an add-on when it starts.
 pub fn switch(v: bool) -> std::io::Result<()> {
     let to = home().ok_or(std::io::ErrorKind::NotFound)?;
-    let done = if v { lay(&to, &folder()) } else { clear(&to) };
+    let done = if v { lay(&to, &folder()) } else { Ok(()) };
     let mut n = NOW.lock().unwrap();
     n.1 = v && done.is_ok();
     tell(&folder(), n.0 && n.1 && n.2 != 0, n.2);
@@ -83,9 +84,25 @@ pub fn switch(v: bool) -> std::io::Result<()> {
 pub fn begin(on: bool) {
     if on {
         let _ = switch(true);
-    } else if folder().join("now.json").is_file() {
-        tell(&folder(), false, 0);
+    } else {
+        if installed() {
+            let _ = lay(&home().unwrap_or_default(), &folder());
+        }
+        if folder().join("now.json").is_file() {
+            tell(&folder(), false, 0);
+        }
     }
+}
+
+/// Is our add-on in its folder?
+pub fn installed() -> bool {
+    home().is_some_and(|h| h.join("hooks/register.tsx").is_file())
+}
+
+/// Takes our add-on out again.
+pub fn remove() -> std::io::Result<()> {
+    switch(false)?;
+    clear(&home().ok_or(std::io::ErrorKind::NotFound)?)
 }
 
 fn lay(to: &Path, look: &Path) -> std::io::Result<()> {
