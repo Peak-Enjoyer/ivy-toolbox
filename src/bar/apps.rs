@@ -84,7 +84,7 @@ fn name_of_process(pid: u32) -> Option<String> {
     }
 }
 
-fn file_of(pid: u32) -> String {
+pub(super) fn file_of(pid: u32) -> String {
     unsafe {
         let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return String::new() };
         let (mut n, mut b) = (1024u32, [0u16; 1024]);
@@ -319,7 +319,7 @@ pub(super) fn path_item(path: &str) -> Option<IShellItem> {
     unsafe { SHCreateItemFromParsingName(&HSTRING::from(path), None).ok() }
 }
 
-fn described(exe: &str) -> Option<String> {
+pub(super) fn described(exe: &str) -> Option<String> {
     unsafe { taken(path_item(exe)?.cast::<IShellItem2>().ok()?.GetString(&PKEY_FileDescription).ok()?).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) }
 }
 
@@ -387,7 +387,7 @@ fn framed(px: &[u8], w: usize, h: usize) -> bool {
     k >= 4 && (0..3).any(|d| ring(d) > (w + h) * 3 / 2) && ring(k) == 0
 }
 
-fn base64(b: &[u8]) -> String {
+pub(super) fn base64(b: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut s = String::with_capacity(b.len() * 4 / 3 + 4);
     for c in b.chunks(3) {
@@ -503,6 +503,11 @@ fn processes() -> Vec<Proc> {
         let _ = CloseHandle(s);
     }
     all
+}
+
+/// Is a program with this file name running?
+pub(super) fn runs(exe: &str) -> bool {
+    processes().iter().any(|p| p.exe.eq_ignore_ascii_case(exe))
 }
 
 /// Which processes to end for these owners of windows. None for the ones that are part of Windows

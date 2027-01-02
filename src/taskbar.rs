@@ -335,7 +335,8 @@ impl Bar {
     /// Every taskbar there is. Windows leaves one out of its list of windows for some seconds after
     /// it was opened, so they are looked for in two ways, and the `known` ones stay as long as they exist.
     fn handles(known: &[HWND]) -> Vec<HWND> {
-        let Some(chief) = (unsafe { FindWindowW(w!("Shell_TrayWnd"), None).ok().filter(|h| !h.is_invalid()) }) else { return vec![] };
+        // Not simply the first of that name: the floating taskbar has a window called the same.
+        let Some(chief) = crate::bar::tray::of_explorer() else { return vec![] };
         const OTHER: windows::core::PCWSTR = w!("Shell_SecondaryTrayWnd");
         let mut seen = vec![chief];
         seen.extend(known.iter().filter(|h| unsafe { IsWindow(Some(**h)).as_bool() } && class_of(**h) == "Shell_SecondaryTrayWnd"));

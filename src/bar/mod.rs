@@ -12,8 +12,13 @@ pub mod apps;
 pub mod find;
 pub mod glass;
 pub mod key;
+pub mod notes;
+pub mod quick;
+pub mod sound;
 pub mod start;
+pub mod tray;
 pub mod view;
+pub mod wifi;
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;

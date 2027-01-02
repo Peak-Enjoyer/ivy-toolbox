@@ -307,6 +307,7 @@ const WM_HALO: u32 = WM_APP + 6;
 const WM_CARRIERS: u32 = WM_APP + 7;
 const WM_TOUCH: u32 = WM_APP + 8;
 const WM_BAR: u32 = WM_APP + 9;
+const WM_LIGHT: u32 = WM_APP + 10;
 const CARRIER: usize = 20;
 /// False while another program holds one of the media keys the mouse buttons use.
 pub static CARRIERS_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -436,6 +437,25 @@ pub fn bar_calls() {
     }
 }
 
+fn light(what: usize, v: u32) -> Option<u32> {
+    unsafe {
+        let h = FindWindowW(CLASS, PCWSTR::null()).ok()?;
+        let mut r = 0usize;
+        SendMessageTimeoutW(h, WM_LIGHT, WPARAM(what), LPARAM(v as isize), SMTO_ABORTIFHUNG, 300, Some(&mut r));
+        // An older IVY Toolbox answers nothing.
+        (1..=101).contains(&r).then(|| r as u32 - 1)
+    }
+}
+
+/// How bright the monitors are, asked by the floating taskbar. None if IVY Toolbox does not run.
+pub fn ask_light() -> Option<u32> {
+    light(0, 0)
+}
+
+pub fn set_light(v: u32) -> bool {
+    light(1, v).is_some()
+}
+
 pub fn listen(h: Handler) {
     let _ = HANDLER.set(h);
     std::thread::Builder::new()
@@ -503,6 +523,13 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
         WM_DISPLAYCHANGE => tell(News::ScreensChanged),
         WM_SHOW => tell(News::Show),
         WM_BAR => tell(News::Bar),
+        // The floating taskbar asks how bright the monitors are (0), or sets it (1).
+        WM_LIGHT => {
+            if wp.0 == 1 {
+                crate::bright::set(lp.0.clamp(0, 100) as u32);
+            }
+            return LRESULT(crate::bright::level() as isize + 1);
+        }
         WM_HOTKEY if wp.0 >= CARRIER => tell(News::Mouse(wp.0 - CARRIER)),
         WM_HOTKEY => tell(News::Key(wp.0)),
         WM_CARRIERS => {
