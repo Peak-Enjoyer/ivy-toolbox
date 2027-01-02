@@ -206,7 +206,7 @@ impl Notes {
             if let Some((app, name, note)) = &it {
                 if !app.is_empty() && self.pics.insert(app.clone()) {
                     let logo = n.AppInfo().and_then(|i| i.DisplayInfo()).and_then(|d| d.GetLogo(Size { Width: 64.0, Height: 64.0 }));
-                    if let Some(pic) = logo.ok().and_then(|r| r.cast::<IRandomAccessStreamReference>().ok()).and_then(|r| picture(&r)) {
+                    if let Some(pic) = logo.ok().and_then(|r| r.cast::<IRandomAccessStreamReference>().ok()).and_then(|r| picture(&r, true)) {
                         (self.tell)(json!({ "note_pic": [app, pic] }));
                     }
                 }

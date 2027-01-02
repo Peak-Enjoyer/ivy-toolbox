@@ -314,6 +314,9 @@ pub fn power(what: &str) {
     }
 }
 
+/// Pages of the settings that the glass panels lead to, for what only Windows can do.
+const PANEL_PAGES: [&str; 8] = ["ms-settings:", "ms-settings:network-wifi", "ms-settings:bluetooth", "ms-settings:sound", "ms-settings:powersleep", "ms-settings:notifications", "ms-settings:privacy-location", "ms-settings:dateandtime"];
+
 /// Opens what the page names: an app, a pin, a page of the settings or a folder.
 pub fn address(key: &str, pins: &[Pin], clerk: Option<&Clerk>) -> Option<String> {
     if let Some(p) = pins.iter().find(|p| p.key == key) {
@@ -321,6 +324,9 @@ pub fn address(key: &str, pins: &[Pin], clerk: Option<&Clerk>) -> Option<String>
     }
     if let Some(s) = SETTINGS.iter().find(|s| s.2 == key) {
         return Some(s.2.into());
+    }
+    if PANEL_PAGES.contains(&key) {
+        return Some(key.into());
     }
     if let Some(p) = PLACES.iter().find(|p| p.0 == key) {
         return Some(p.2.into());

@@ -144,8 +144,24 @@ fn set_power(id: &str) -> bool {
 
 // ---- pictures from Windows
 
+/// The square around what is drawn: left, top and size.
+fn filled(p: &image::RgbaImage) -> Option<(u32, u32, u32)> {
+    let (w, h) = p.dimensions();
+    let (mut l, mut t, mut r, mut b) = (w, h, 0, 0);
+    for (x, y, c) in p.enumerate_pixels().filter(|p| p.2[3] > 16) {
+        (l, t, r, b) = (l.min(x), t.min(y), r.max(x + 1), b.max(y + 1));
+        let _ = c;
+    }
+    if r <= l || b <= t {
+        return None;
+    }
+    let n = (r - l).max(b - t).min(w).min(h);
+    let at = |a: u32, z: u32, all: u32| ((a + z) / 2).saturating_sub(n / 2).min(all - n);
+    Some((at(l, r, w), at(t, b, h), n))
+}
+
 /// A picture that Windows hands out as a stream, small enough for the page.
-pub(super) fn picture(r: &IRandomAccessStreamReference) -> Option<String> {
+pub(super) fn picture(r: &IRandomAccessStreamReference, logo: bool) -> Option<String> {
     let s = r.OpenReadAsync().ok()?.join().ok()?;
     let n = s.Size().ok()?.min(8 << 20) as u32;
     if n == 0 {
@@ -155,6 +171,11 @@ pub(super) fn picture(r: &IRandomAccessStreamReference) -> Option<String> {
     let mut bytes = vec![0u8; b.Length().ok()? as usize];
     DataReader::FromBuffer(&b).ok()?.ReadBytes(&mut bytes).ok()?;
     let img = image::load_from_memory(&bytes).ok()?;
+    // Logos often have a wide empty rim, which makes them tiny.
+    let img = match logo.then(|| filled(&img.to_rgba8())).flatten() {
+        Some((x, y, n)) => img.crop_imm(x, y, n, n),
+        None => img,
+    };
     let img = if img.width().max(img.height()) > 176 { img.thumbnail(176, 176) } else { img };
     let mut out = std::io::Cursor::new(vec![]);
     img.write_to(&mut out, image::ImageFormat::Png).ok()?;
@@ -337,7 +358,7 @@ impl Quick {
             let cover = format!("{app}\n{title}\n{artist}");
             // The picture often comes a moment after the title.
             if !self.covers.contains(&cover) && self.missed.get(&cover).is_none_or(|n| *n < 8) {
-                match p.Thumbnail().ok().and_then(|t| picture(&t)) {
+                match p.Thumbnail().ok().and_then(|t| picture(&t, false)) {
                     Some(pic) => {
                         (self.tell)(json!({ "cover": [cover, pic] }));
                         self.covers.insert(cover.clone());
@@ -476,6 +497,16 @@ mod tests {
         let all: Arc<std::sync::Mutex<Vec<Value>>> = Default::default();
         let a = all.clone();
         (Arc::new(move |v| a.lock().unwrap().push(v)), all)
+    }
+
+    #[test]
+    fn a_logo_loses_its_empty_rim() {
+        let mut p = image::RgbaImage::new(64, 64);
+        assert_eq!(filled(&p), None);
+        (20..40).for_each(|x| (25..35).for_each(|y| p.put_pixel(x, y, image::Rgba([1, 2, 3, 255]))));
+        assert_eq!(filled(&p), Some((20, 20, 20)));
+        p.put_pixel(63, 0, image::Rgba([1, 2, 3, 255]));
+        assert_eq!(filled(&p).map(|f| f.2), Some(44));
     }
 
     /// Everything the panel shows, read from this PC. What is switched is only set to what it is.

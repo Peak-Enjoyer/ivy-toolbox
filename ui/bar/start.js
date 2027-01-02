@@ -11,6 +11,8 @@ const ICO = {
 };
 const ico = n => `<svg viewBox="0 0 48 48" aria-hidden="true">${ICO[n]}</svg>`;
 const begin = () => S.cfg.start;
+// What is switched on gets the liveliest color of the look, and writing that can be read on it.
+function accent(g) { const rgb = h => { const n = parseInt(h.slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; }, life = h => Math.max(...rgb(h)) - Math.min(...rgb(h)), hex = g.neon > 10 ? g.neon_color : life(g.tint2) > life(g.tint) ? g.tint2 : g.tint, [r, v, b] = rgb(hex); return life(hex) > 40 && Math.max(r, v, b) > 110 ? [hex, r * .3 + v * .59 + b * .11 > 150 ? "#12141b" : "#fff"] : ["var(--mark)", "var(--inv)"]; }
 
 // Small portions, and only what can be seen.
 function want(key) { if (asked.has(key) || S.pics[key] !== undefined) return; asked.add(key); if (!wanted.length) setTimeout(() => { for (let i = 0; i < wanted.length; i += 12) say({ cmd: "pics", keys: wanted.slice(i, i + 12) }); wanted = []; }, 0); wanted.push(key); }
@@ -127,6 +129,7 @@ function sizeStart() {
 }
 function openStart() {
   if (!begin().on) return say({ cmd: "start" }); if (pops.begin.open) return shutStart();
+  shutPanel(true);
   hidePeek(); close_(pops.menu); close_(pops.looks); close_(pops.tip); text = ""; listing = false; sel = 0; armed = ""; S.files = null; shutCtx(); if ($("#seek")) $("#seek").value = ""; pops.begin.fill = begin().fill / 100;
   sizeStart(); pops.begin.open = true; drawStart(); pops.begin.open = false; open_(pops.begin, pops.begin.at); $("#start").classList.add("sure"); say({ cmd: "focus", v: true }); setTimeout(() => $("#seek").focus(), 30);
 }
@@ -158,7 +161,7 @@ window.chrome.webview.addEventListener("message", e => {
   if (m.offers) drawMenu(m.offers); if (m.removed) removed(m.removed); if (m.files && m.files.q === text.trim()) { S.files = m.files; draw = true; }
   if (m.pics) { Object.assign(S.pics, m.pics); for (const t of document.querySelectorAll("#begin .tile")) if (m.pics[t.dataset.key]) t.querySelector(".face").replaceChildren(face(t.dataset.key, t.dataset.name)); }
   if (m.away && pops.begin.open) shutStart(true); if (draw && pops.begin.open && !(held && held.moved)) drawStart(true);
-  if (m.cfg) { const g = S.cfg.glass, hex = g.neon > 10 ? g.neon_color : g.tint, n = parseInt(hex.slice(1), 16), hi = Math.max(n >> 16, n >> 8 & 255, n & 255), lo = Math.min(n >> 16, n >> 8 & 255, n & 255); document.documentElement.style.setProperty("--hue", hi - lo > 24 ? glassColor(hex, .5) : "var(--press)"); pops.begin.fill = begin().fill / 100; if (pops.begin.open) { sizeStart(); drawStart(true); } wake(); }
+  if (m.cfg) { const g = S.cfg.glass, hex = g.neon > 10 ? g.neon_color : g.tint, n = parseInt(hex.slice(1), 16), hi = Math.max(n >> 16, n >> 8 & 255, n & 255), lo = Math.min(n >> 16, n >> 8 & 255, n & 255); document.documentElement.style.setProperty("--hue", hi - lo > 24 ? glassColor(hex, .5) : "var(--press)"); const [on, onInk] = accent(g); document.body.style.setProperty("--on", on); document.body.style.setProperty("--onink", onInk); pops.begin.fill = begin().fill / 100; if (pops.begin.open) { sizeStart(); drawStart(true); } wake(); }
   if (m.call) openStart();
   if (m.test === "start") openStart(); if (m.test && m.test.startsWith("type ") && pops.begin.open) { $("#seek").value = text = m.test.slice(5); sel = 0; seekFiles(); drawStart(true); } if (m.test && m.test.startsWith("right ") && pops.begin.open) { const t = [...document.querySelectorAll("#begin .tile")].find(t => t.dataset.name === m.test.slice(6)); if (t) { const r = t.getBoundingClientRect(); t.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 })); } } if (m.test === "sure") { const b = $("#begin .ctx .bad"); if (b) b.click(); } if (m.test === "all") { listing = true; drawStart(); } if (m.test === "looks start") openLooks("start"); if (m.test === "looks place") openLooks("place"); if (m.test === "looks icons") openLooks("icons"); if (m.test === "looks color") openLooks("color"); if (m.test === "looks glass") openLooks("glass");
 });

@@ -10,7 +10,9 @@
 use ivy::bar::apps::{self, Click, Known, Win};
 use ivy::bar::glass::{seen_light, Piece};
 use ivy::bar::key::{press, WinKey, GHOST};
+use ivy::bar::quick::{Panel, Tell};
 use ivy::bar::start::{self, Clerk, Job, Used};
+use ivy::bar::tray;
 use ivy::bar::view::{self, Place, Stage, View};
 use ivy::bar::{self, BarCfg};
 use ivy::sys;
@@ -157,6 +159,15 @@ struct App {
     ears: Ears,
     /// for the Start menu: who looks things up, what was found, what is used most
     clerk: Clerk,
+    /// behind the glass panels: what they said since the last time
+    quick: Panel,
+    notes: Panel,
+    heard: Arc<Mutex<Vec<Value>>>,
+    /// a page that is new has to hear these two: something new at the clock, and the focus timer
+    dot: Value,
+    focus: Value,
+    /// we stand next to Explorer and hear of the icons at the clock
+    tray: bool,
     all: Value,
     all_at: Option<Instant>,
     used: Used,
@@ -252,6 +263,15 @@ impl App {
             }
             self.tell_all(&d);
         }
+        let heard = std::mem::take(&mut *self.heard.lock().unwrap());
+        for v in heard {
+            for (k, at) in [("dot", &mut self.dot), ("focus", &mut self.focus)] {
+                if let Some(n) = v.get(k) {
+                    *at = n.clone();
+                }
+            }
+            self.tell_all(&v);
+        }
     }
 
     fn slow(&self) -> f32 {
@@ -327,7 +347,7 @@ impl App {
                     b.ready = true;
                     eprintln!("{}: ready after {} ms", b.v.place.name, b.born.elapsed().as_millis());
                     b.icons.clear();
-                    b.v.tell(&json!({ "cfg": set, "presets": main, "sense": sense, "ink": b.ink, "begin": begin, "all": all, "pages": pages, "places": places }));
+                    b.v.tell(&json!({ "cfg": set, "presets": main, "sense": sense, "ink": b.ink, "begin": begin, "all": all, "pages": pages, "places": places, "dot": self.dot, "focus": self.focus }));
                 }
                 self.refresh();
             }
@@ -509,11 +529,25 @@ impl App {
                 }
             }
             "search" => chord(&[VK_LWIN, VK_S]),
-            "quick" => chord(&[VK_LWIN, VK_A]),
-            "notes" => chord(&[VK_LWIN, VK_N]),
+            // A glass panel opened, shows another part of itself, or closed.
+            "panel" => {
+                let (which, part) = (m["which"].as_str().unwrap_or(""), m["part"].as_str().unwrap_or("main"));
+                self.quick.look((which == "quick").then_some(part));
+                if which == "notes" || m["was"] == "notes" {
+                    self.notes.look((which == "notes").then_some(part));
+                }
+                tray::look(which == "tray");
+            }
+            "quick" if m["do"] == "captions" => chord(&[VK_LWIN, VK_LCONTROL, VK_L]),
+            "quick" => self.quick.order(m),
+            "notes" => self.notes.order(m),
+            "tray_report" => {
+                let _ = std::fs::write(bar::dir().join("tray.json"), tray::report().to_string());
+            }
+            "tray_press" => tray::press(m["id"].as_u64().unwrap_or(0) as u32, m["what"].as_str().unwrap_or("")),
             "volume" => {
                 let now = self.ears.now.lock().unwrap().clone();
-                let v = (now.volume + m["by"].as_f64().unwrap_or(0.0) as f32).clamp(0.0, 100.0);
+                let v = (m["to"].as_f64().map_or(now.volume, |t| t as f32) + m["by"].as_f64().unwrap_or(0.0) as f32).clamp(0.0, 100.0);
                 let mute = if m["mute"].as_bool() == Some(true) { !now.mute } else { now.mute && v <= now.volume };
                 (self.ears.now.lock().unwrap().volume, self.ears.now.lock().unwrap().mute) = (v, mute);
                 self.ears.set(v / 100.0, mute);
@@ -727,6 +761,13 @@ impl App {
     /// Four times a second: what can wait.
     fn turn(&mut self) {
         self.turns = self.turns.wrapping_add(1);
+        // Only while the taskbar of Windows is away, and never for a test: that would take the icons
+        // from the bar in use.
+        let tray = self.cfg.alone && !self.quit && std::env::var_os("IVY_BAR_TEST").is_none();
+        if tray != self.tray {
+            self.tray = tray;
+            if tray { tray::start(teller(&self.heard, self.desk)) } else { tray::stop() }
+        }
         self.stand_in();
         // Not in a game, and not in a test: there it would be taken from the bar in use.
         let f = unsafe { GetForegroundWindow() };
@@ -774,6 +815,15 @@ impl App {
             }
         }
     }
+}
+
+/// For the threads behind the panels: what they say is kept, and the window is woken for it.
+fn teller(heard: &Arc<Mutex<Vec<Value>>>, desk: HWND) -> Tell {
+    let (h, d) = (heard.clone(), desk.0 as isize);
+    Arc::new(move |v| {
+        h.lock().unwrap().push(v);
+        let _ = unsafe { PostMessageW(Some(HWND(d as *mut _)), LOOKED_UP, WPARAM(0), LPARAM(0)) };
+    })
 }
 
 unsafe extern "system" fn desk(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -864,7 +914,9 @@ fn main() -> windows::core::Result<()> {
             SetWinEventHook(a, z, None, Some(event), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         }
         let stage = Stage::new()?;
-        let mut app = App { desk: h, cfg, stage, bars: vec![], known: Known::default(), wins: vec![], front: 0, last: HashMap::new(), ears: Ears::start(h.0 as isize), clerk: Clerk::start(h.0 as isize, LOOKED_UP), all: Value::Null, all_at: Some(Instant::now()), used: Used::load(), before: 0, seen, save: None, fast: false, places: None, curtain: None, guard: None, key: WinKey::start(), key_ok: false, stay_key: String::new(), turns: 0, anew: false, quit: false };
+        let heard: Arc<Mutex<Vec<Value>>> = Default::default();
+        let tell = teller(&heard, h);
+        let mut app = App { desk: h, quick: Panel::quick(tell.clone()), notes: Panel::notes(tell), heard, dot: Value::Null, focus: Value::Null, tray: false, cfg, stage, bars: vec![], known: Known::default(), wins: vec![], front: 0, last: HashMap::new(), ears: Ears::start(h.0 as isize), clerk: Clerk::start(h.0 as isize, LOOKED_UP), all: Value::Null, all_at: Some(Instant::now()), used: Used::load(), before: 0, seen, save: None, fast: false, places: None, curtain: None, guard: None, key: WinKey::start(), key_ok: false, stay_key: String::new(), turns: 0, anew: false, quit: false };
         // So the Start menu is filled when it is opened for the first time.
         app.clerk.ask(Job::All);
         app.open_bars();
@@ -914,6 +966,7 @@ fn main() -> windows::core::Result<()> {
             let _ = app.cfg.save();
         }
         app.quit = true;
+        tray::stop();
         app.stand_in();
         for b in app.bars.drain(..) {
             let (all, fresh) = b.v.drawn();

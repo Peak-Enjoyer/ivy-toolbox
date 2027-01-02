@@ -6,7 +6,7 @@
 //! It only stands there while a taskbar of Explorer does: Explorer must never find it while it starts.
 use super::quick::Tell;
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering::Relaxed};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::core::{w, BOOL, PCWSTR};
@@ -151,7 +151,8 @@ static SHELF: Mutex<Shelf> = Mutex::new(Shelf { icons: vec![], count: 0 });
 static OPEN: AtomicBool = AtomicBool::new(false);
 static DIRTY: AtomicBool = AtomicBool::new(false);
 static OURS: AtomicIsize = AtomicIsize::new(0);
-static END: AtomicBool = AtomicBool::new(false);
+/// Grows with every start and stop, so an old thread knows that it is over.
+static TURN: AtomicU32 = AtomicU32::new(0);
 
 /// The taskbar of Explorer.
 pub fn of_explorer() -> Option<HWND> {
@@ -235,14 +236,14 @@ unsafe extern "system" fn ask(h: HWND, lp: LPARAM) -> BOOL {
 
 /// Stands there with the name of the taskbar. Runs until `stop`.
 pub fn start(tell: Tell) {
-    END.store(false, Relaxed);
+    let mine = TURN.fetch_add(1, Relaxed) + 1;
     let _ = std::thread::Builder::new().name("tray".into()).spawn(move || unsafe {
         let Ok(inst) = GetModuleHandleW(None) else { return };
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst.into(), lpszClassName: NAME, ..Default::default() });
         let made = RegisterWindowMessageW(w!("TaskbarCreated"));
         let mut ours = HWND::default();
         let (mut said, mut told) = (Value::Null, Instant::now());
-        while !END.load(Relaxed) {
+        while TURN.load(Relaxed) == mine {
             // Messages are answered at once; everything else four times a second.
             MsgWaitForMultipleObjectsEx(None, 250, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             let mut m = MSG::default();
@@ -292,16 +293,15 @@ pub fn start(tell: Tell) {
                 said = Value::Null;
             }
         }
-        OURS.store(0, Relaxed);
         if !ours.is_invalid() {
+            let _ = OURS.compare_exchange(ours.0 as isize, 0, Relaxed, Relaxed);
             let _ = DestroyWindow(ours);
         }
-        SHELF.lock().unwrap().icons.clear();
     });
 }
 
 pub fn stop() {
-    END.store(true, Relaxed);
+    TURN.fetch_add(1, Relaxed);
 }
 
 /// The panel opened or closed.
@@ -322,6 +322,13 @@ fn list() -> Value {
         all.push(json!({ "id": i.no, "tip": i.tip, "pic": i.pic }));
     }
     Value::Array(all)
+}
+
+/// For tests: where we stand, and which icons there are.
+pub fn report() -> Value {
+    let first = unsafe { FindWindowW(NAME, None) }.map_or(0, |h| h.0 as isize);
+    let s = SHELF.lock().unwrap();
+    json!({ "first": first != 0 && first == OURS.load(Relaxed), "explorer": of_explorer().is_some(), "icons": s.icons.iter().map(|i| json!([i.no, i.tip, i.hidden, i.icon.0 != 0, i.version, i.call != 0, super::apps::stem(&super::apps::file_of(pid(HWND(i.win as *mut _))))])).collect::<Vec<_>>() })
 }
 
 /// The messages a program gets for a click: what goes into `wParam` and `lParam`.

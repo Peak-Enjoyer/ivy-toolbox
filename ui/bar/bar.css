@@ -1,6 +1,6 @@
-:root, .night { --ink: #fff; --ink2: rgba(255,255,255,.72); --hover: rgba(255,255,255,.16); --press: rgba(255,255,255,.26); --line: rgba(255,255,255,.16); --mark: #fff; --shade: rgba(0,0,0,.55); }
+:root, .night { --ink: #fff; --ink2: rgba(255,255,255,.72); --hover: rgba(255,255,255,.16); --press: rgba(255,255,255,.26); --line: rgba(255,255,255,.16); --mark: #fff; --inv: #12141b; --shade: rgba(0,0,0,.55); }
 :root { --tall: 58px; --pic: 38px; --ends: 8px; --dots: 3px; --clock: 1; --hue: var(--press); --soft: cubic-bezier(.2,.9,.25,1); }
-.day { --ink: #12141b; --ink2: rgba(18,20,27,.70); --hover: rgba(18,20,27,.10); --press: rgba(18,20,27,.18); --line: rgba(18,20,27,.14); --mark: #12141b; --shade: rgba(255,255,255,.95); }
+.day { --ink: #12141b; --ink2: rgba(18,20,27,.70); --hover: rgba(18,20,27,.10); --press: rgba(18,20,27,.18); --line: rgba(18,20,27,.14); --mark: #12141b; --inv: #fff; --shade: rgba(255,255,255,.95); }
 * { box-sizing: border-box; margin: 0; user-select: none; -webkit-user-drag: none; }
 html, body { height: 100%; overflow: hidden; background: transparent; font: 13px/1.35 "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--ink); cursor: default; }
 button { all: unset; box-sizing: border-box; cursor: default; }

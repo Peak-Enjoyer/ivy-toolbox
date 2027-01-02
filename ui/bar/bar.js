@@ -58,16 +58,18 @@ function drawApps() {
 
 /* ---- pieces above the bar: a name, a menu, previews, the gallery */
 const pop = (id, fill, gap = 10, stiff = 330, damp = 23) => ({ e: $(id), grow: new Spring(0, stiff, damp), open: false, fill, gap, x: 0, w: 0, h: 0 });
+// which of the panels (panels.js) is open
+let panel = "";
 const pops = { tip: pop("#tip", .55, 9, 520, 34), menu: pop("#menu", .80), peek: pop("#peek", .66), looks: pop("#looks", .84, 12, 250, 22) };
 function open_(p, x) { p.at = x; p.open = true; p.grow.to = 1; p.e.classList.add("open"); p.w = p.e.offsetWidth; p.h = p.e.offsetHeight; wake(); }
 function close_(p) { if (!p.open) return; p.open = false; p.grow.to = 0; p.e.classList.remove("open"); wake(); }
 
-function tipFor(t, words, x) { if (pops.menu.open || pops.looks.open || pops.begin.open || peek.open) return; $("#tip span").textContent = words; tip = t; open_(pops.tip, x); }
+function tipFor(t, words, x) { if (pops.menu.open || pops.looks.open || pops.begin.open || panel || peek.open) return; $("#tip span").textContent = words; tip = t; open_(pops.tip, x); }
 let tip = null;
 const middle = e => { const r = e.getBoundingClientRect(); return r.left + r.width / 2; };
 
 const line = (words, act, sure) => { const b = el("button", { role: "menuitem", className: sure ? "sure" : "", onclick: () => { close_(pops.menu); act(); } }, el("span", {}, words)); return b; };
-function showMenu(x, ...kids) { shutStart(); hidePeek(); close_(pops.tip); close_(pops.looks); $("#menu").replaceChildren(...kids); open_(pops.menu, x); }
+function showMenu(x, ...kids) { shutStart(); shutPanel(); hidePeek(); close_(pops.tip); close_(pops.looks); $("#menu").replaceChildren(...kids); open_(pops.menu, x); }
 function appMenu(it) {
   const a = it.data, k = [el("h4", {}, a.name)];
   for (const [win, title] of a.wins.slice(0, 8)) k.push(line(title, () => say({ cmd: "show", win })));
@@ -99,7 +101,7 @@ function fillPeek(a) {
   }));
   if (peek.open) open_(pops.peek, middle(peek.it.e));
 }
-function showPeek(it) { if (pops.menu.open || pops.looks.open || pops.begin.open || !it.data.wins.length) return; peek.it = it; peek.sig = ""; fillPeek(it.data); close_(pops.tip); peek.open = true; open_(pops.peek, middle(it.e)); }
+function showPeek(it) { if (pops.menu.open || pops.looks.open || pops.begin.open || panel || !it.data.wins.length) return; peek.it = it; peek.sig = ""; fillPeek(it.data); close_(pops.tip); peek.open = true; open_(pops.peek, middle(it.e)); }
 function hidePeek() { clearTimeout(peek.timer); if (!peek.open) return; peek.open = false; peek.it = null; close_(pops.peek); }
 let thumbsSaid = "[]";
 function thumbs() {
@@ -144,7 +146,7 @@ function drawLooks() {
   }
   if (pops.looks.open) { pops.looks.w = $("#looks").offsetWidth; pops.looks.h = $("#looks").offsetHeight; }
 }
-function openLooks(which) { if (typeof which === "string") tab = which; shutStart(); close_(pops.menu); hidePeek(); close_(pops.tip); drawLooks(); open_(pops.looks, innerWidth / 2); }
+function openLooks(which) { if (typeof which === "string") tab = which; shutStart(); shutPanel(); close_(pops.menu); hidePeek(); close_(pops.tip); drawLooks(); open_(pops.looks, innerWidth / 2); }
 
 /* ---- clock, volume, network */
 const time = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }), date = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
@@ -189,7 +191,8 @@ function frame(t) {
   for (const p of Object.values(pops)) {
     moves = p.grow.step(dt) || moves; const k = p.grow.x; p.e.style.opacity = Math.max(0, Math.min(1, (k - .35) * 1.9)); if (k <= .01 && !p.open) { p.e.style.transform = "translateY(-9999px)"; continue; }
     // It comes out of the bar like a drop and stays above the button it belongs to.
-    const w = p.w, h = p.h, x = Math.max(10, Math.min(innerWidth - w - 10, p.flush ? bar.left : p.at - w / 2)), lift = p === pops.tip ? pic * grow * .62 : 0, y = bar.top - p.gap - lift - h, ox = Math.min(Math.max(p.at - x, 24), w - 24);
+    if (p.tall) { moves = p.tall.step(dt) || moves; p.e.style.height = p.tall.x + "px"; }
+    const w = p.w, h = p.tall ? p.tall.x : p.h, x = Math.max(10, Math.min(innerWidth - w - 10, p.flush ? bar.left : p.tall ? Math.min(p.at - w / 2, Math.max(bar.right, p.at + 60) - w) : p.at - w / 2)), lift = p === pops.tip ? pic * grow * .62 : 0, y = bar.top - p.gap - lift - h, ox = Math.min(Math.max(p.at - x, 24), w - 24);
     p.e.style.transformOrigin = `${ox}px 100%`; const sx = .25 + .75 * k, sy = Math.max(.05, k), sink = (1 - k) * (p.gap + lift + 6);
     p.e.style.transform = `translate(${x}px,${y + sink}px) scale(${sx},${sy})`;
     pieces.push({ x: x + ox * (1 - sx), y: y + sink + h * (1 - sy), w: w * sx, h: h * sy, r: p === pops.tip ? h / 2 : 12 + 18 * Math.max(0, roundness.x) / 100, a: Math.max(0, Math.min(1, k * 2.2)), bar: false, fill: p.fill * Math.max(0, Math.min(1, k)) });
@@ -216,7 +219,7 @@ addEventListener("pointermove", e => {
   if (key !== over) { over = key; clearTimeout(peek.timer);
     if (it && !drag) { const go = () => { if (over !== it) return; it.data.wins.length ? showPeek(it) : (hidePeek(), tipFor(it, it.data.name, middle(it.e))); };
       if (peek.open) go(); else { tipFor(it, it.data.name, middle(it.e)); if (it.data.wins.length) peek.timer = setTimeout(go, 420); } }
-    else if (t) { hidePeek(); const w = { start: "Start", search: "Search", tray: "Icons next to the Windows clock", quick: S.sense ? volumeWords() : "", stay: (S.cfg.stay ? "Let the bar hide again" : "Keep the bar on the screen") + (S.cfg.stay_key ? "  (" + S.cfg.stay_key.split("+").join(" + ") + ")" : ""), clock: new Intl.DateTimeFormat(undefined, { dateStyle: "full" }).format(new Date()) }[t.id]; if (w) { tipFor(t, w, middle(t)); if (t.id === "quick") tip = "volume"; } }
+    else if (t) { hidePeek(); const w = { start: "Start", search: "Search", tray: "Icons of running programs", quick: S.sense ? volumeWords() : "", stay: (S.cfg.stay ? "Let the bar hide again" : "Keep the bar on the screen") + (S.cfg.stay_key ? "  (" + S.cfg.stay_key.split("+").join(" + ") + ")" : ""), clock: new Intl.DateTimeFormat(undefined, { dateStyle: "full" }).format(new Date()) }[t.id]; if (w) { tipFor(t, w, middle(t)); if (t.id === "quick") tip = "volume"; } }
     else { close_(pops.tip); tip = null; peek.timer = setTimeout(() => { if (!over) hidePeek(); }, 220); } }
 });
 addEventListener("pointerup", () => { if (!drag) return; const d = drag; setTimeout(() => { drag = null; wake(); }, 0); if (d.moved) { d.it.slide.to = 0; d.it.e.classList.remove("drag"); say({ cmd: "order", keys: [...$("#apps").children].map(e => e.dataset.key) }); } });
@@ -228,7 +231,6 @@ addEventListener("wheel", e => { if (e.target.closest("#bar")) { say({ cmd: "vol
 const stayWords = on => on ? "Stays on the screen" : S.cfg.hide === "overlap" ? "Hides again when a window covers it" : "Hides by itself again";
 $("#stay").onclick = () => say({ cmd: "stay" });
 function stays(on) { const b = $("#stay"); if (!b.offsetWidth) return; tipFor("stays", stayWords(on), middle(b)); setTimeout(() => { if (tip === "stays") close_(pops.tip); }, 2400); }
-$("#quick").onclick = () => say({ cmd: "quick" }); $("#tray").onclick = () => say({ cmd: "tray" }); $("#clock").onclick = () => say({ cmd: "notes" });
 $("#quick").onauxclick = e => { if (e.button === 1) say({ cmd: "volume", mute: true }); };
 addEventListener("resize", wake);
 
@@ -245,7 +247,7 @@ window.chrome.webview.addEventListener("message", e => {
   if (m.cannot) cannotEnd(m.cannot);
   if (m.cfg) { const b = $("#stay"); b.setAttribute("aria-pressed", !!m.cfg.stay); b.hidden = m.cfg.hide === "never"; }
   if ("stays" in m) stays(m.stays);
-  if (m.test) { close_(pops.menu); close_(pops.looks); hidePeek(); }
+  if (m.test && !/^(press|demo) /.test(m.test)) { shutPanel(); close_(pops.menu); close_(pops.looks); hidePeek(); }
   if (m.test === "where") say({ cmd: "wrong", what: JSON.stringify({ open: Object.entries(pops).filter(([, p]) => p.open).map(([k]) => k).join(), drag: !!drag, sel: ($("#begin .tile.sel") || {}).innerText || "", w: innerWidth, h: innerHeight, start: Math.round(middle($("#start"))), y: $("#bar").getBoundingClientRect().top + 24, apps: Object.fromEntries([...items.values()].map(i => [i.key, Math.round(middle(i.e))])) }) });
   if (m.test === "looks") openLooks(); if (m.test === "menu") appMenu([...items.values()].find(i => i.data.wins.length) || [...items.values()][0]); if (m.test === "peek") { const i = [...items.values()].find(i => i.data.wins.some(w => !w[2])); if (i) showPeek(i); } if (m.test === "mouse") { mouse = { x: middle($("#apps")), y: $("#bar").getBoundingClientRect().top + 20 }; wake(); }
 });

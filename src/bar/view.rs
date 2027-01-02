@@ -38,8 +38,8 @@ const HOME: &str = "https://ivy.bar/";
 pub const ROOM: f32 = 780.0;
 
 const FRAME: &str = include_str!("../../ui/bar/bar.html");
-const STYLE: &str = concat!(include_str!("../../ui/bar/bar.css"), include_str!("../../ui/bar/start.css"));
-const SCRIPT: &str = concat!(include_str!("../../ui/bar/bar.js"), include_str!("../../ui/bar/start.js"));
+const STYLE: &str = concat!(include_str!("../../ui/bar/bar.css"), include_str!("../../ui/bar/start.css"), include_str!("../../ui/bar/panels.css"));
+const SCRIPT: &str = concat!(include_str!("../../ui/bar/bar.js"), include_str!("../../ui/bar/start.js"), include_str!("../../ui/bar/panels.js"));
 /// The pictures of the looks, shared with the page in IVY Toolbox
 pub const LOOKS: &str = include_str!("../../ui/bar/looks.js");
 pub const LOOKS_STYLE: &str = include_str!("../../ui/bar/looks.css");
@@ -49,7 +49,7 @@ pub fn html() -> String {
     #[cfg(debug_assertions)]
     {
         let read = |n: &str| std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/ui/bar/").to_string() + n);
-        if let (Ok(f), Ok(s), Ok(j)) = (read("bar.html"), read("looks.css").and_then(|a| Ok(a + &read("bar.css")? + &read("start.css")?)), read("looks.js").and_then(|a| Ok(a + &read("bar.js")? + &read("start.js")?))) {
+        if let (Ok(f), Ok(s), Ok(j)) = (read("bar.html"), read("looks.css").and_then(|a| Ok(a + &read("bar.css")? + &read("start.css")? + &read("panels.css")?)), read("looks.js").and_then(|a| Ok(a + &read("bar.js")? + &read("start.js")? + &read("panels.js")?))) {
             return f.replacen("/*STYLE*/", &s, 1).replacen("/*SCRIPT*/", &format!("\"use strict\";\n{j}"), 1);
         }
     }
