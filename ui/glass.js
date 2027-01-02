@@ -92,7 +92,9 @@ class Water {
 /* ---- 2. the panes */
 const PANES = "#menu, #hero, #levels, #finder, #alert, .who, .level, .power, #adjust, .aside, .box, .tile, .app, .preset, .theme, .pick, .tabs, .group, .room:not(.see), #tkeys, .mlist button, .stages > div, .steps > div, .recbox, .mark > div, .adder";
 // Big ones split the light into its colors at the edge, as real glass does.
-const RICH = "#menu, #hero, #levels, #finder, .aside, .box, .tile";
+const RICH = "#menu, #hero, #levels, #finder, .aside, .box";
+// The many small ones get by with two colors instead of three: a third less work, and hardly to be told apart.
+const FAIR = ".tile";
 /* A picture that says for every dot how far to look to the side. Near its edge glass is steep, so light that comes
    through there was bent the most (Snell's law, glass 1.5); in the middle it goes straight through.
    Only the four corners and one line out of each straight edge are pictures, a few hundred dots each, and the graphics card
@@ -117,9 +119,9 @@ function bendFor(w, h, r, rich) {
   const at = (sx, sy, x, y, W, H, n) => `<feImage href="${bendPiece(q, rim, sx, sy)}" x="${x}" y="${y}" width="${W}" height="${H}" preserveAspectRatio="none" result="${n}"/>`;
   const parts = at(0, 1, 0, 0, w, q, "t") + at(0, -1, 0, h - q, w, q, "b0") + (h > q * 2 ? at(1, 0, 0, q, q, h - q * 2, "l") + at(-1, 0, w - q, q, q, h - q * 2, "r0") : "") + at(1, 1, 0, 0, q, q, "tl") + at(-1, 1, w - q, 0, q, q, "tr") + at(1, -1, 0, h - q, q, q, "bl") + at(-1, -1, w - q, h - q, q, q, "br");
   const map = `<feFlood flood-color="rgb(128,128,128)" result="n"/>${parts}<feMerge result="m">${["n", "t", "b0", ...(h > q * 2 ? ["l", "r0"] : []), "tl", "tr", "bl", "br"].map(k => `<feMergeNode in="${k}"/>`).join("")}</feMerge>`;
-  const move = (s, out) => `<feDisplacementMap in="SourceGraphic" in2="m" scale="${(far * s).toFixed(1)}" xChannelSelector="R" yChannelSelector="G" result="${out}"/>`, only = (i, from, out) => `<feColorMatrix in="${from}" values="${[0, 1, 2].map(j => i === j ? [0, 1, 2].map(n => n === j ? 1 : 0).join(" ") + " 0 0" : "0 0 0 0 0").join(" ")} 0 0 0 1 0" result="${out}"/>`;
+  const move = (s, out) => `<feDisplacementMap in="SourceGraphic" in2="m" scale="${(far * s).toFixed(1)}" xChannelSelector="R" yChannelSelector="G" result="${out}"/>`, only = (i, from, out) => `<feColorMatrix in="${from}" values="${[0, 1, 2].map(j => i.includes(j) ? [0, 1, 2].map(n => n === j ? 1 : 0).join(" ") + " 0 0" : "0 0 0 0 0").join(" ")} 0 0 0 1 0" result="${out}"/>`;
   const f = document.createElementNS("http://www.w3.org/2000/svg", "filter"); for (const [k, v] of Object.entries({ id, x: 0, y: 0, width: w, height: h, filterUnits: "userSpaceOnUse", primitiveUnits: "userSpaceOnUse", "color-interpolation-filters": "sRGB" })) f.setAttribute(k, v);
-  f.innerHTML = map + (rich ? move(1.1, "a") + only(0, "a", "r") + move(1, "b") + only(1, "b", "g") + move(.88, "c") + only(2, "c", "u") + `<feBlend in="r" in2="g" mode="screen" result="x"/><feBlend in="x" in2="u" mode="screen"/>` : move(1, "a"));
+  f.innerHTML = map + (rich === 1 ? move(1.07, "a") + only([0], "a", "r") + move(.93, "b") + only([1, 2], "b", "g") + `<feBlend in="r" in2="g" mode="screen"/>` : rich ? move(1.1, "a") + only([0], "a", "r") + move(1, "b") + only([1], "b", "g") + move(.88, "c") + only([2], "c", "u") + `<feBlend in="r" in2="g" mode="screen" result="x"/><feBlend in="x" in2="u" mode="screen"/>` : move(1, "a"));
   let box = $("#bends"); if (!box) { box = document.createElementNS("http://www.w3.org/2000/svg", "svg"); box.id = "bends"; box.setAttribute("aria-hidden", "true"); document.body.append(box); } box.append(f); bends.set(key, { id, f });
   while (bends.size > 90) { const [k, old] = bends.entries().next().value; old.f.remove(); bends.delete(k); }
   return id;
@@ -128,9 +130,9 @@ const panes = new Set(), waiting = new Set(); let bendT = 0;
 const paneSize = new ResizeObserver(list => { for (const e of list) { const s = e.borderBoxSize[0]; e.target.pane = [s.inlineSize, s.blockSize]; waiting.add(e.target); } clearTimeout(bendT); bendT = setTimeout(shape, document.body.classList.contains("pulling") ? 220 : 24); });
 function shape() {
   for (const e of waiting) {
-    if (!e.isConnected || !glaze.on) continue; const [w, h] = (e.pane || [0, 0]).map(Math.round), rich = e.matches(RICH);
+    if (!e.isConnected || !glaze.on) continue; const [w, h] = (e.pane || [0, 0]).map(Math.round), rich = e.matches(RICH) ? 2 : e.matches(FAIR) ? 1 : 0;
     if (w < 24 || h < 24 || !glaze.thick || tier > 2 || tier > 1 && !rich || e.parentElement && e.parentElement.closest(PANES)) { e.style.removeProperty("--bend"); continue; }
-    e.style.setProperty("--bend", `url(#${bendFor(w, h, Math.round(parseFloat(getComputedStyle(e).borderTopLeftRadius)) || 0, rich && !tier)})`);
+    e.style.setProperty("--bend", `url(#${bendFor(w, h, Math.round(parseFloat(getComputedStyle(e).borderTopLeftRadius)) || 0, tier ? 0 : rich)})`);
   }
   waiting.clear();
 }

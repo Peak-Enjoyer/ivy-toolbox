@@ -375,9 +375,8 @@ fn main() {
         }
         app.frame();
         // Nothing to draw while the window is closed: sleep until something happens.
-        // Behind other windows its pictures may move less often.
         *flow = match &app.win {
-            Some(w) => ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(if w.is_minimized() { 250 } else if w.is_focused() { 33 } else { 80 })),
+            Some(w) => ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(if w.is_minimized() { 250 } else { 33 })),
             None => ControlFlow::Wait,
         };
     });

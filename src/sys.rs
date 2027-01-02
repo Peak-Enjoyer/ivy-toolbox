@@ -568,7 +568,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
     LRESULT(0)
 }
 
-/// Nothing of this window can be seen: at twenty-five places spread over it another window lies on top.
+/// Nothing of this window can be seen: at every place of a grid over it, up to its edges, another window lies on top.
 /// Windows one can see through do not count.
 pub fn covered(win: isize) -> bool {
     unsafe {
@@ -576,8 +576,10 @@ pub fn covered(win: isize) -> bool {
         if GetWindowRect(me, &mut r).is_err() {
             return false;
         }
-        (0..25).all(|i| {
-            let p = POINT { x: r.left + (r.right - r.left) * (2 * (i % 5) + 1) / 10, y: r.top + (r.bottom - r.top) * (2 * (i / 5) + 1) / 10 };
+        (0..144).all(|i| {
+            // The outermost places lie just inside, so a strip that looks out at the side counts as seen.
+            let at = |from: i32, to: i32, k: i32| from + 12 + (to - from - 24).max(0) * k / 11;
+            let p = POINT { x: at(r.left, r.right, i % 12), y: at(r.top, r.bottom, i / 12) };
             // Outside of every monitor there is nothing to see either.
             let over = GetAncestor(WindowFromPoint(p), GA_ROOT);
             over.is_invalid() || over != me && GetWindowLongW(over, GWL_EXSTYLE) as u32 & WS_EX_LAYERED.0 == 0

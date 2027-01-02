@@ -148,8 +148,8 @@ function sizeDeco() {
   deco.set(quiet, UI.day, decoEdge()); if (view === "home") { heroDeco.set(quiet, UI.day, 1e5); heroDeco.edge = 0; heroDeco.pageColors = heroDeco.menuColors; }
   drawArt(); fresh = 1;
 }
-// The drawings move thirty times a second, however fast the monitor is, and twelve times while you work in another
-// program. The program says when other windows cover this one completely: then they rest.
+// The drawings move thirty times a second, however fast the monitor is, also while you work in another program: fewer
+// looked like stuttering on the next monitor. The program says when other windows cover this one completely: then they rest.
 const moving = () => !more().still && !document.hidden && !covered && (glaze.on || !more().plain && deco && deco.motif !== "none");
 let decoAt = 0, decoTime = 20;
 // Everything that moves goes along with the same picture: each picture of the window costs the same, whatever is new in it.
@@ -174,15 +174,16 @@ function tick() {
   if (!moving() && !fresh) { tick.on = false; return; }
   const now = performance.now(); decoTime += moving() ? Math.min(.1, (now - decoAt) / 1000) : 0; decoAt = now; fresh = 0;
   if (glaze.on) return tickGlass(now);
-  const calm = !document.hasFocus();
   deco.draw(decoTime); if (view === "home") heroDeco.draw(decoTime + 9);
-  setTimeout(nextTick, Math.max(4, (calm ? 83 : 33) - (performance.now() - now)));
+  setTimeout(nextTick, Math.max(4, 33 - (performance.now() - now)));
 }
 // Water wants sixty pictures a second while you touch it, and half of that when left alone. The drawings keep to thirty.
 function tickGlass(now) {
-  const was = tick.at || now, ms = now - was; tick.at = now; tick.turn = !tick.turn; const calm = !document.hasFocus(), quick = !calm && now - (lamp.at || 0) < 2600; if (lamp.new) lamp.at = now;
+  const was = tick.at || now, ms = now - was; tick.at = now; tick.turn = !tick.turn; const away = !document.hasFocus(), quick = now - (lamp.at || 0) < 2600; if (lamp.new) lamp.at = now;
   water.draw(Math.min(.09, ms / 1000)); sway(now); catchLight(); if (!quick || tick.turn) { deco.draw(decoTime); if (view === "home") heroDeco.draw(decoTime + 9); }
-  const want = calm ? 83 : quick ? 15 : 31; if (ms < 400 && !calm && !tick.calm) pace(ms, want + 2); tick.calm = calm;
+  const want = quick ? 15 : 31;
+  // A game in front may take the graphics card for itself: that says nothing about how good the glass may look.
+  if (ms < 400 && !away && !tick.away) pace(ms, want + 2); tick.away = away;
   // It sleeps until shortly before the next picture is due, instead of asking at every turn of the monitor.
   setTimeout(() => requestAnimationFrame(nextTick), Math.max(0, want - 12 - (performance.now() - now)));
 }
