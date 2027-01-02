@@ -83,7 +83,8 @@ fn put(c: &mut Config, l: &Look) {
     (c.mode, c.on, c.brightness, c.modes, c.paint) = (l.mode.clone(), l.on, l.brightness, l.modes.clone(), l.paint.clone());
     let key = std::mem::take(&mut c.side.key);
     // How bright they are is one choice for everything.
-    c.side = SideCfg { key, brightness: c.side.brightness, ..l.side.clone() };
+    // So is whether they are on: no preset switches them on.
+    c.side = SideCfg { key, brightness: c.side.brightness, when: std::mem::take(&mut c.side.when), ..l.side.clone() };
     let (mount, favs) = (c.frost.mount, std::mem::take(&mut c.frost.favs));
     c.frost = FrostCfg { mount, favs, ..l.frost.clone() };
     let mut glow = l.glow.clone();
@@ -140,15 +141,6 @@ pub fn back_to(c: &mut Config, i: usize) {
     }
 }
 
-/// What is on now, side monitors that were called up included.
-fn now(sh: &Shared, c: &Config) -> Look {
-    let mut l = snapshot(c);
-    if sh.side_called.load(Relaxed) && l.side.when == "off" {
-        l.side.when = "on".into();
-    }
-    l
-}
-
 /// The ambience shortcut and a ready-made preset give back what they took.
 fn clear_the_way(sh: &Shared) {
     if sh.cfg.lock().unwrap().glow.before.is_some() {
@@ -168,7 +160,7 @@ pub fn load(sh: &Shared, i: usize) {
     crate::outfit::begin(sh, i);
     let start = {
         let c = sh.cfg.lock().unwrap();
-        c.mine.places.get(i).is_some_and(|p| p.look.is_none()).then(|| now(sh, &c))
+        c.mine.places.get(i).is_some_and(|p| p.look.is_none()).then(|| snapshot(&c))
     };
     clear_the_way(sh);
     sh.change(|c| {
@@ -182,9 +174,7 @@ pub fn load(sh: &Shared, i: usize) {
         (c.sync.preset, c.sync.before) = (String::new(), None);
         back_to(c, i);
     });
-    // The side monitors go by what the place says.
-    sh.side_called.store(false, Relaxed);
-    sh.side_dismissed.store(false, Relaxed);
+    crate::presets::side(sh, false);
 }
 
 /// The next place that has something in it, round and round. Empty ones are skipped: a press
@@ -208,7 +198,7 @@ pub fn next(sh: &Shared) {
 /// One setting of a place, changed on its page. It is put on first if it is not; the rest is what
 /// happens to every change while a place is on. False: this is nothing a place may change.
 pub fn edit(sh: &Shared, i: usize, key: &str, v: &Value) -> bool {
-    const MORE: [&str; 5] = ["/mode", "/on", "/side/when", "/glow/together", "/glow/mode"];
+    const MORE: [&str; 4] = ["/mode", "/on", "/glow/together", "/glow/mode"];
     let may = crate::presets::allowed(key) || MORE.contains(&key) || key.strip_prefix("/glow/modes/").is_some_and(|m| crate::modes::def(m).is_some());
     if !may || i >= PLACES {
         return false;
@@ -227,7 +217,8 @@ pub fn save(sh: &Shared, i: usize) {
     if i >= PLACES {
         return;
     }
-    let look = now(sh, &sh.cfg.lock().unwrap());
+    let look = snapshot(&sh.cfg.lock().unwrap());
+    let side = (sh.side_called.load(Relaxed), sh.side_dismissed.load(Relaxed));
     sh.change(|c| {
         c.mine.tidy();
         // Otherwise the look that is leaving would be written over the one just taken.
@@ -237,6 +228,9 @@ pub fn save(sh: &Shared, i: usize) {
         c.mine.places[i].look = Some(look);
     });
     load(sh, i);
+    // Nothing was switched, it is only kept.
+    sh.side_called.store(side.0, Relaxed);
+    sh.side_dismissed.store(side.1, Relaxed);
 }
 
 /// Stays as it looks, and changes are no longer saved.
@@ -256,8 +250,7 @@ pub fn back(sh: &Shared) {
             put(c, &l);
         }
     });
-    sh.side_called.store(false, Relaxed);
-    sh.side_dismissed.store(false, Relaxed);
+    crate::presets::side(sh, false);
 }
 
 pub fn rename(sh: &Shared, i: usize, name: &str) {

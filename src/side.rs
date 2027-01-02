@@ -261,24 +261,11 @@ fn lamp_spots(sh: &Shared, aspect: f32) -> Vec<(f32, f32)> {
     crate::engine::layout(&c).0.pts.iter().map(|p| (p.x * aspect, p.y)).collect()
 }
 
-/// The shortcut: away with it if it shows, up with it if it does not. While a sync preset
-/// runs, it is that preset's own "Glow with this preset" switch and is remembered with it.
-/// Otherwise the setting itself stays as it is.
+/// The shortcut: away with it if it shows, up with it if it does not. For now only: it is not
+/// remembered, and another sync preset switches them off again (or on, for Screen Ambience).
 pub fn toggle(sh: &Shared) {
     let on = sh.side_showing.load(Relaxed);
-    let (preset, place) = {
-        let c = sh.cfg.lock().unwrap();
-        // The ambience shortcut is only for a while, so nothing is remembered then.
-        let free = c.glow.before.is_none();
-        (crate::presets::active(&c).filter(|_| free).map(|p| p.id), free && c.mine.at.is_some() && c.side.when != "auto")
-    };
-    if let Some(id) = preset {
-        crate::presets::edit(sh, id, "/side_on", serde_json::json!(!on));
-    } else if place {
-        sh.change(|c| c.side.when = if on { "off" } else { "on" }.into());
-    }
-    sh.side_called.store(!on, Relaxed);
-    sh.side_dismissed.store(on, Relaxed);
+    crate::presets::side(sh, !on);
 }
 
 struct Win {
@@ -813,18 +800,16 @@ mod tests {
         assert!(l.dance(&src, 0.0, 1.0, &near, &right, BLACK).iter().all(|c| c.peak() < 0.05));
     }
     #[test]
-    fn the_shortcut_is_the_presets_own_switch() {
+    fn the_shortcut_is_not_remembered() {
         let sh = Shared::default();
         crate::presets::apply(&sh, "lava");
         let kept = |id: &str| sh.cfg.lock().unwrap().sync.tweaks.get(id).and_then(|t| t.get("/side_on").cloned());
         toggle(&sh);
-        assert!(sh.side_called.load(Relaxed) && kept("lava") == Some(true.into()));
-        // It comes back with the preset.
+        assert!(sh.side_called.load(Relaxed) && kept("lava").is_none());
         crate::presets::apply(&sh, "snow");
-        assert!(!sh.side_called.load(Relaxed) && kept("snow").is_none());
+        assert!(!sh.side_called.load(Relaxed));
         crate::presets::apply(&sh, "lava");
-        assert!(sh.side_called.load(Relaxed));
-        // While the ambience shortcut has taken over, nothing is remembered.
+        assert!(!sh.side_called.load(Relaxed));
         crate::glow::toggle_ambience(&sh);
         sh.side_showing.store(true, Relaxed);
         toggle(&sh);

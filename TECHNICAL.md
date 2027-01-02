@@ -19,7 +19,8 @@ One program with these parts:
 - `src/modes.rs` holds every light mode: the list at the top, the behavior below.
 - `ui` is the window, see below. `src/page.rs` puts it together.
 
-- `src/side.rs` draws the glow on the other monitors ("Side Monitors").
+- `src/side.rs` draws the glow on the other monitors ("Side Monitors"). The user's rule (2027-01-02): every switch of a preset leaves them off, only Screen Ambience has them on
+  (`presets::side_along`, `/side_auto` is its switch). Alt+W is for the moment and never written down; `side.when` belongs to the page of the side monitors, no personal preset carries it. Test: `only_screen_ambience_brings_the_side_monitors`.
 - `src/gpu.rs` reads the graphics card (AMD driver, and Windows' own counter for VRAM).
 - `src/heat.rs` and `src/bin/ivy_heat.rs` read the CPU temperature, see below.
 
@@ -445,7 +446,7 @@ programs offer one (code.claude.com/docs/en/legal-and-compliance).
 - `IVY_EDGE=<empty folder> cargo test --lib -- --ignored --nocapture lies_in_ours` plays everything with a window of Edge, which is built like Claude's.
   `the_real_one` does it with the real Claude for about three seconds. Tell the user before: it moves their window.
 
-**Claude in the theme ("My theme").** Claude Code lets add-ons ("mods") set a session's theme: colors, a scene behind the whole window, and how its panels frost it.
+**Claude in the theme ("Sync theme").** Claude Code lets add-ons ("mods") set a session's theme: colors, a scene behind the whole window, and how its panels frost it.
 That is the official way; the app itself is never changed and nothing is put into it from outside.
 
 - `assets/claude-mod` is the add-on. `src/wear.rs` lays it into `~/.claude/skills/ivy-look` when the switch is turned on for the first time (with `where.json`, which says where our files are).

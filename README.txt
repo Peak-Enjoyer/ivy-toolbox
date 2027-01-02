@@ -47,7 +47,11 @@ NEW SINCE 4.2 (not in a download yet)
     moves in. Pull it out again at any time.
   - Claude can wear your theme and your glass while it lies in there: the
     same colors, the same landscape right behind it, the same water. Switch on
-    "My theme" at the top of IVY AI.
+    "Sync theme" at the top of IVY AI, or under Themes.
+  - Side monitors: sync presets, ready-made or your own, no longer switch them
+    on. They are off after every switch until you press Alt+W. Only Screen
+    Ambience has them on by itself, out of your screen; switch that off in its
+    settings if you like. What Alt+W did is no longer remembered.
   - Claude snaps in like a magnet: take its window at the top and drop it on
     IVY Toolbox, as with the phone.
   - Liquid glass: the whole window out of glass, over every theme. Switch it
@@ -351,7 +355,9 @@ HOW TO USE IT
   double-click on it brings its usual size back. In a small window the panel
   on the right opens with the button at the top right.
 
-  Alt+W   switches the side monitors on and off (you can change the key).
+  Alt+W   switches the side monitors on and off (you can change the key), until
+          you pick another sync preset. Then they are off again; only Screen
+          Ambience switches them on by itself.
   Alt+C   puts the screen's colors on the strip, the PC, the cooler and
           the side monitors. Press it again and everything is as before.
   Alt+X   lays the side monitors' glow over the main monitor. Press it
@@ -635,7 +641,7 @@ HOW TO USE IT
   Toolbox, Claude gets its own window back as well. If Claude was hidden just
   then, it waits in the taskbar.
 
-  "My theme" at the top of the page: Claude takes on the colors of your theme
+  "Sync theme" at the top of the page, also under Themes: Claude takes on the colors of your theme
   and your liquid glass, only while it lies in IVY Toolbox. It follows when you
   change the theme, day and night or the sliders of the glass. This is for
   the chats with Claude Code; the other pages of the Claude app may keep their
@@ -700,8 +706,8 @@ HOW TO USE IT
   before, but the colors come from your main monitor, as they are set in
   Screen Ambience: on the PC lights, the strip, the cooler and the side
   monitors. Dark places, like most of a music player's window, take the main
-  color of the screen, so the lights do not go out there. The side monitors
-  come on with it; "Side monitors glow too" switches them off again. The
+  color of the screen, so the lights do not go out there. Alt+W
+  brings the side monitors along. The
   Equalizer has the same switch in IVY Light and IVY Glow.
 
   How Sound Mountains move: the buttons beside its card go from calm to wild.

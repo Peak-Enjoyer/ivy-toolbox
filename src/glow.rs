@@ -850,8 +850,8 @@ pub fn toggle_ambience(sh: &Shared) {
                 c.side.style = crate::presets::screen_style(c);
             });
         }
-        sh.side_called.store(true, Relaxed);
-        sh.side_dismissed.store(false, Relaxed);
+        let along = crate::presets::screen_side(&sh.cfg.lock().unwrap());
+        crate::presets::side(sh, along);
         return;
     };
     if !b.preset.is_empty() {

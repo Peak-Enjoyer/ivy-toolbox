@@ -71,10 +71,7 @@ pub struct Before {
     pub together: bool,
     pub cooler_on: bool,
     pub cooler_item: String,
-    pub side_called: bool,
     pub side_dismissed: bool,
-    /// the preset called the side monitors up or sent them away
-    pub side_touched: bool,
     /// what the preset's own settings replaced
     pub extra: Tweaks,
 
@@ -83,7 +80,7 @@ pub struct Before {
 }
 
 /// Settings a preset brings along, each named by where it sits in the settings file
-/// ("/side/style"), plus "/side_on" for whether the side monitors glow with it.
+/// ("/side/style"). Whether the side monitors are on is not among them, see `side_along`.
 pub type Tweaks = BTreeMap<String, Value>;
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -143,11 +140,18 @@ pub fn dyes_cooler(c: &Config) -> bool {
     active(c).is_some_and(|p| p.cooler == c.frost.item && p.cooler.starts_with("ivy:") && mixes(c, p, None))
 }
 
-/// Whether the side monitors glow with the running preset; `None` = it leaves them alone.
+/// Whether the running preset has the side monitors on; `None` = no preset runs. Only Screen Ambience
+/// does. With every other one they are off until their shortcut is pressed, and that is not remembered.
 pub fn side_along(c: &Config) -> Option<bool> {
-    let p = active(c)?;
-    let own = c.sync.tweaks.get(p.id).and_then(|t| t.get("/side_on")).and_then(Value::as_bool);
-    own.or((p.side || mixes(c, p, None)).then_some(true))
+    active(c).map(|p| p.side && screen_side(c))
+}
+
+/// A setting of Screen Ambience alone: the side monitors come on with it. On unless it was switched off
+/// in its settings. ("/side_on" of older versions was written by the shortcut, too, and counts no more.)
+pub const SIDE_AUTO: &str = "/side_auto";
+
+pub fn screen_side(c: &Config) -> bool {
+    c.sync.tweaks.get("screen").and_then(|t| t.get(SIDE_AUTO)).and_then(Value::as_bool).unwrap_or(true)
 }
 
 /// What Screen Ambience lends to a preset that mixes with it, so both show the same colors.
@@ -163,7 +167,7 @@ pub const MIC: &str = "/sound/mic";
 /// What a preset may bring along: how things look, nothing about the hardware.
 pub fn allowed(key: &str) -> bool {
     const KEYS: &[&str] = &[
-        "/brightness", "/side_on", "/side/style", "/side/vivid", "/side/smooth", "/side/spread",
+        "/brightness", "/side/style", "/side/vivid", "/side/smooth", "/side/spread",
         "/frost/on", "/frost/item", "/frost/brightness", "/frost/screen_look", "/frost/calm",
         "/glow/on", "/glow/bright", "/glow/flip", "/glow/ambience/look", "/glow/ambience/spread", "/glow/ambience/vivid", "/glow/ambience/smooth",
         "/glow/load/look", "/glow/load/all", "/glow/load/shows", "/glow/gauge/vals", "/glow/gauge/colors",
@@ -223,23 +227,20 @@ pub fn side(sh: &Shared, on: bool) {
     sh.side_dismissed.store(!on, Relaxed);
 }
 
-fn side_as_before(sh: &Shared, b: &Before) {
-    sh.side_called.store(b.side_called, Relaxed);
-    sh.side_dismissed.store(b.side_dismissed, Relaxed);
-}
-
 pub fn apply(sh: &Shared, id: &str) {
     let Some(p) = PRESETS.iter().find(|p| p.id == id) else { return };
-    let (side_called, side_dismissed) = (sh.side_called.load(Relaxed), sh.side_dismissed.load(Relaxed));
+    let side_dismissed = sh.side_dismissed.load(Relaxed);
     sh.change(|c| {
         let running = active(c).is_some();
+        // Put on once more after one of its settings changed: nothing was switched.
+        let again = active(c).is_some_and(|r| r.id == p.id);
         // The last preset's settings go first, so they do not carry over.
         release(c);
         // A personal preset in use keeps its look and is picked up again afterwards.
         let mine = crate::mine::leave(c);
         // Going from one preset to the next keeps what was there before the first.
         if !running || c.sync.before.is_none() {
-            c.sync.before = Some(Before { mode: c.mode.clone(), on: c.on, glow_on: c.glow.on, together: c.glow.together, cooler_on: c.frost.on, cooler_item: c.frost.item.clone(), side_called, side_dismissed, mine, ..Default::default() });
+            c.sync.before = Some(Before { mode: c.mode.clone(), on: c.on, glow_on: c.glow.on, together: c.glow.together, cooler_on: c.frost.on, cooler_item: c.frost.item.clone(), side_dismissed, mine, ..Default::default() });
         }
         c.sync.preset = p.id.into();
         c.mode = p.mode.into();
@@ -255,7 +256,6 @@ pub fn apply(sh: &Shared, id: &str) {
             own.insert(MIC.into(), json!(true));
         }
         let mixed = mixes(c, p, Some(&own));
-        let mut glow_along = (p.side || mixed).then_some(true);
         if mixed {
             let screen = c.sync.tweaks.get("screen");
             for key in LENT {
@@ -277,23 +277,13 @@ pub fn apply(sh: &Shared, id: &str) {
             one_reading(c, &mut own);
         }
         for (key, v) in own {
-            if key == "/side_on" {
-                glow_along = v.as_bool();
-                continue;
-            }
-
             let old = write(c, &key, &v);
             if let Some(b) = &mut c.sync.before {
                 b.extra.insert(key, old);
             }
         }
-        if let Some(b) = &mut c.sync.before {
-            match glow_along {
-                Some(on) => side(sh, on),
-                None if b.side_touched => side_as_before(sh, b),
-                None => {}
-            }
-            b.side_touched = glow_along.is_some();
+        if p.side || !again {
+            side(sh, p.side && screen_side(c));
         }
     });
 }
@@ -302,6 +292,15 @@ pub fn apply(sh: &Shared, id: &str) {
 /// An empty value goes back to the usual one. True when other settings changed with it.
 pub fn edit(sh: &Shared, id: &str, key: &str, v: Value) -> bool {
     let Some(p) = PRESETS.iter().find(|p| p.id == id) else { return false };
+    if key == SIDE_AUTO && p.side {
+        sh.change(|c| {
+            c.sync.tweaks.entry(p.id.into()).or_default().insert(key.into(), json!(v != false));
+            if active(c).is_some_and(|r| r.id == p.id) {
+                side(sh, screen_side(c));
+            }
+        });
+        return false;
+    }
     if !allowed(key) {
         return false;
     }
@@ -316,10 +315,10 @@ pub fn edit(sh: &Shared, id: &str, key: &str, v: Value) -> bool {
         if whole {
             let own = c.sync.tweaks.entry(p.id.into()).or_default();
             own.insert(key.into(), v.clone());
-            // With the screen's colors the side monitors are to glow, too, and out of the screen.
+            // With the screen's colors the side monitors take theirs out of the screen, too.
             // What is forgotten here is how they are without them anyway.
             if now && !was {
-                own.retain(|k, v| !(k == "/side/style" && v == "strip" || k == "/side_on" && v == false && !p.side));
+                own.retain(|k, v| !(k == "/side/style" && v == "strip"));
             }
         }
         whole.then(|| active(&c).is_some_and(|r| r.id == p.id))
@@ -342,12 +341,7 @@ pub fn edit(sh: &Shared, id: &str, key: &str, v: Value) -> bool {
         if active(c).is_none_or(|r| r.id != p.id) || c.sync.before.is_none() {
             return;
         }
-        if key == "/side_on" {
-            side(sh, v.as_bool().unwrap_or(p.side));
-            if let Some(b) = &mut c.sync.before {
-                b.side_touched = true;
-            }
-        } else if !v.is_null() {
+        if !v.is_null() {
             let old = write(c, key, &v);
             if let Some(b) = &mut c.sync.before {
                 b.extra.entry(key.into()).or_insert(old);
@@ -379,11 +373,10 @@ pub fn reset(sh: &Shared, id: &str) {
 pub fn stop(sh: &Shared) {
     sh.change(|c| {
         release(c);
-        let brings_side = PRESETS.iter().any(|p| p.side && p.id == c.sync.preset);
         if let Some(b) = c.sync.before.take() {
-            if b.side_touched || brings_side {
-                side_as_before(sh, &b);
-            }
+            // Off, or as their own setting says. They do not come on by themselves.
+            sh.side_called.store(false, Relaxed);
+            sh.side_dismissed.store(b.side_dismissed, Relaxed);
             c.mode = b.mode;
             c.on = b.on;
             c.glow.on = b.glow_on;
@@ -409,6 +402,86 @@ mod tests {
             assert!(crate::modes::def(p.mode).is_some_and(|d| !crate::modes::on_chip(d.id)), "{}: effect", p.id);
             assert!(p.cooler == crate::frost::SCREEN_ITEM || p.cooler == crate::frost::LOAD_ITEM || p.cooler == crate::frost::SPIN_ITEM || crate::loops::LOOPS.iter().any(|l| p.cooler == format!("ivy:{}", l.id)), "{}: cooler", p.id);
         }
+    }
+
+    /// The user's rule: switching a preset never leaves the side monitors on. Only Screen Ambience has them on.
+    #[test]
+    fn only_screen_ambience_brings_the_side_monitors() {
+        let sh = Shared::default();
+        let on = || { let c = sh.cfg.lock().unwrap(); !sh.side_dismissed.load(Relaxed) && (sh.side_called.load(Relaxed) || c.side.when == "on") };
+        let press = || { sh.side_showing.store(on(), Relaxed); crate::side::toggle(&sh) };
+        // What older versions remembered counts no more, neither for nor against.
+        sh.change(|c| {
+            for p in PRESETS {
+                c.sync.tweaks.entry(p.id.into()).or_default().insert("/side_on".into(), json!(p.id != "screen"));
+            }
+            c.mine.tidy();
+            for (i, when) in ["on", "off"].into_iter().enumerate() {
+                let mut l: crate::mine::Look = serde_json::from_value(json!({})).unwrap();
+                l.side.when = when.into();
+                c.mine.places[i].look = Some(l);
+            }
+        });
+        for p in PRESETS {
+            for press_first in [false, true] {
+                if press_first && !on() {
+                    press();
+                }
+                apply(&sh, p.id);
+                assert_eq!(on(), p.id == "screen", "{} after the shortcut: {press_first}", p.id);
+                // The shortcut works with every one, both ways, and the next preset knows nothing of it.
+                let was = on();
+                press();
+                assert_eq!(on(), !was, "{}", p.id);
+                apply(&sh, if p.id == "fire" { "snow" } else { "fire" });
+                assert!(!on(), "after {}", p.id);
+                // The shortcut for the screen has them on, too, and gives back what was.
+                crate::glow::toggle_ambience(&sh);
+                assert!(on(), "{}", p.id);
+                crate::glow::toggle_ambience(&sh);
+                assert!(!on(), "{}", p.id);
+            }
+        }
+        // Switched off in the settings of Screen Ambience, they stay off with it; the shortcut still works.
+        apply(&sh, "screen");
+        edit(&sh, "screen", SIDE_AUTO, json!(false));
+        assert!(!on());
+        apply(&sh, "fire");
+        apply(&sh, "screen");
+        assert!(!on() && side_along(&sh.cfg.lock().unwrap()) == Some(false));
+        press();
+        assert!(on());
+        let kept = serde_json::to_string(&*sh.cfg.lock().unwrap()).unwrap();
+        assert!(!screen_side(&serde_json::from_str::<Config>(&kept).unwrap().tidy()), "also after a restart");
+        edit(&sh, "screen", SIDE_AUTO, json!(true));
+        apply(&sh, "fire");
+        apply(&sh, "screen");
+        assert!(on());
+        // Another setting of the one that runs is no switching.
+        apply(&sh, "load");
+        press();
+        edit(&sh, "load", "/glow/load/all", json!("gpu_temp"));
+        assert!(on());
+        // Personal presets: the same, whatever is noted in them.
+        for i in [0, 1, 0] {
+            press();
+            crate::mine::load(&sh, i);
+            assert!(!on(), "place {i}");
+            press();
+            assert!(on());
+        }
+        crate::mine::next(&sh);
+        assert!(!on());
+        apply(&sh, "screen");
+        assert!(on());
+        stop(&sh);
+        assert!(!on(), "back in the personal preset");
+        apply(&sh, "screen");
+        crate::mine::load(&sh, 0);
+        assert!(!on());
+        press();
+        crate::mine::back(&sh);
+        assert!(!on());
     }
 
     #[test]
@@ -445,7 +518,6 @@ mod tests {
         };
         let start = settings(&sh);
         edit(&sh, "fire", "/brightness", json!(40));
-        edit(&sh, "fire", "/side_on", json!(true));
         edit(&sh, "fire", "/side/style", json!("strip"));
         edit(&sh, "fire", "/modes/fire", json!({ "vals": { "speed": 20 }, "colors": ["#ff0000"] }));
         edit(&sh, "fire", "/old_start", json!("not a setting of a preset"));
@@ -455,7 +527,7 @@ mod tests {
             let c = sh.cfg.lock().unwrap();
             assert!(c.brightness == 40.0 && c.side.style == "strip" && c.modes["fire"].vals["speed"] == 20.0 && c.old_start.is_none());
         }
-        assert!(sh.side_called.load(Relaxed));
+        assert!(!sh.side_called.load(Relaxed));
         // While it runs, a change shows at once, and another preset does not inherit it.
         edit(&sh, "fire", "/glow/on", json!(false));
         assert!(!sh.cfg.lock().unwrap().glow.on && active(&sh.cfg.lock().unwrap()).is_some());
@@ -490,7 +562,6 @@ mod tests {
                 apply(&sh, p.id);
                 same(p.id);
                 edit(&sh, p.id, "/side/brightness", json!(100));
-                edit(&sh, p.id, "/side_on", json!(true));
                 same("its settings");
                 crate::side::toggle(&sh);
                 same("Alt+W");
@@ -577,7 +648,6 @@ mod tests {
         edit(&sh, "screen", "/modes/sync", json!({ "vals": { "depth": 65 }, "colors": [] }));
         edit(&sh, "screen", "/brightness", json!(30));
         edit(&sh, "sound", "/side/style", json!("strip"));
-        edit(&sh, "sound", "/side_on", json!(false));
         apply(&sh, "sound");
         assert!(!sh.side_called.load(Relaxed) && !dyes_cooler(&sh.cfg.lock().unwrap()));
         let mut plain = settings(&sh);
@@ -588,15 +658,11 @@ mod tests {
             let c = sh.cfg.lock().unwrap();
             assert!(active(&c).is_some_and(|p| p.id == "sound") && c.frost.item == "ivy:ridges" && dyes_cooler(&c));
             assert!(c.glow.ambience.look == "right" && c.modes["sync"].vals["depth"] == 65.0 && c.brightness == 100.0);
-            assert!(c.side.style == "flow" && side_along(&c) == Some(true));
+            assert!(c.side.style == "flow" && side_along(&c) == Some(false));
         }
-        assert!(sh.side_called.load(Relaxed));
+        assert!(!sh.side_called.load(Relaxed));
         // Another slider is only that.
         assert!(!edit(&sh, "sound", "/modes/eq", json!({ "vals": { "screen": 1, "base": 30 }, "colors": [] })));
-        // Switched off for this preset, the side monitors stay off.
-        edit(&sh, "sound", "/side_on", json!(false));
-        apply(&sh, "sound");
-        assert!(!sh.side_called.load(Relaxed) && side_along(&sh.cfg.lock().unwrap()) == Some(false));
         // Another picture on the cooler keeps its own colors.
         edit(&sh, "sound", "/frost/item", json!("ivy:fire"));
         assert!(!dyes_cooler(&sh.cfg.lock().unwrap()));

@@ -295,7 +295,7 @@ impl Config {
         self.mine.tidy();
         self.sync.looks.values_mut().for_each(|k| k.tidy());
         // Settings a preset may no longer bring along.
-        self.sync.tweaks.values_mut().for_each(|t| t.retain(|k, _| crate::presets::allowed(k)));
+        self.sync.tweaks.values_mut().for_each(|t| t.retain(|k, _| crate::presets::allowed(k) || k == crate::presets::SIDE_AUTO));
         // What the running preset has to give back: also the microphone, which no setting of a
         // preset can switch on.
         if let Some(b) = &mut self.sync.before {
