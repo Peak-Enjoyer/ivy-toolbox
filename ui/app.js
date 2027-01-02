@@ -1222,7 +1222,7 @@ function drawPreset(p) {
   const set = (key, value) => {
     if (isMine) { putCfg(key, value); return send("mine_set", { i: at, key, value }); }
     own[key] = value;
-    if (key !== "/side_on") putCfg(key, value);
+    putCfg(key, value);
     send("preset_set", { id: p.id, key, value });
   };
   const s = (label, key, now, min = 0, max = 100) => slider(label, min, max, Math.round(now), pc, v => set(key, v));
@@ -1244,12 +1244,8 @@ function drawPreset(p) {
   // Sound Mountains in the colors of the screen: the looks of Screen Ambience count then.
   const mix = mixed(m), canMix = m.params.some(q => q.key === "screen");
 
-  // ---- Side Monitors: on or off, wanted at the top as well
-  const along = isMine ? sd.when !== "off" : own["/side_on"] ?? (p.side || mix);
-  const sideSwitch = label => flip(label, along, v => {
-    isMine ? set("/side/when", v ? "on" : "off") : set("/side_on", v);
-    drawSync();
-  });
+  // ---- Side Monitors: on or off right now, wanted at the top as well. Only Screen Ambience keeps that.
+  const sideSwitch = () => { if (p.id === "screen") return flip("Side monitors come on with this preset", own["/side_auto"] ?? true, v => { own["/side_auto"] = v; send("preset_set", { id: p.id, key: "/side_auto", value: v }); drawSync(); }, `${sd.key || "The shortcut"} switches them on and off in between.`); const f = flip("Side monitors on right now", !!(S.strip || {}).side, v => send("side_now", { v }), `Same as ${sd.key || "the shortcut"}. Only Screen Ambience switches them on by itself; with every other preset they start switched off.`); f.querySelector("input").classList.add("sidenow"); return f; };
 
 
   // ---- everything at once
@@ -1287,7 +1283,7 @@ function drawPreset(p) {
     if (speed) all.push(slider("Speed", 0, 100, val(m, speed), pc, v => put("speed", v)));
     if (m.colors.length && !mix) { const [min, max] = HOW_MANY[m.id] || [1, 8]; all.push(colorEditor([...colors(m)], min, max, list => { fx().colors = [...list]; saveFx(); })); }
   }
-  all.push(sideSwitch("Side monitors glow too"));
+  all.push(sideSwitch());
 
 
   // ---- IVY Light
@@ -1309,8 +1305,8 @@ function drawPreset(p) {
   }
 
   // ---- Side Monitors
-  const side = [sideSwitch("Glow with this preset")];
-  if (along) {
+  const side = [];
+  {
     // Beside a light effect the monitors do what the strip does, unless told otherwise.
     const style = isMine ? sd.style : own["/side/style"] ?? (mix ? sd.style : p.mode === "sync" ? "flow" : "strip");
     side.push(pick("Colors", "/side/style", [["flow", "Flow out of the screen"], ["strip", "Same as the light strip"], ["picture", "Blurred picture"], ["one", "One color"]], style), sideLevel());
@@ -1758,6 +1754,7 @@ function drawThemes() {
     glassBox(), el("div", { className: "stack" }, pictureBox(), setBox("Day or night", el("div", { className: "two", role: "tablist", style: "margin:4px 0 6px" }, ...[[true, "Day"], [false, "Night"]].map(([d, n]) => el("button", { role: "tab", "aria-selected": !!UI.day === d, onclick: () => setTheme(UI.theme, d) }, n))), el("p", { className: "hint" }, "Every theme has both. Click the left half of a picture for its day, the right half for its night."))),
     setBox("Sizes", size, slider("Size of cards and pictures", 70, 160, Math.round((m.card || 1) * 100), v => v + "%", v => put("card", v / 100)), slider("Round corners", 0, 180, Math.round((m.round ?? 1) * 100), v => v + "%", v => put("round", v / 100)),
       el("p", { className: "hint" }, "Ctrl + mouse wheel works everywhere. Pull the edges between the parts of the window to give each one more room."), el("div", { className: "tools" }, button("Usual sizes", () => { delete m.card; delete m.round; delete m.sizes; applySizes(); setZoom(1); sizeDeco(); wake(); saveUi(); drawThemes(); }))),
+    setBox("Claude", syncSwitch()),
     setBox("Movement", flip("Drawings in the background", !m.plain, v => { put("plain", v ? undefined : true); sizeDeco(); wake(); }, "Stars, petals, bubbles: whatever belongs to the theme."), flip("Landscapes and pictures", !m.noart, v => { put("noart", v ? undefined : true); sizeDeco(); wake(); drawThemes(); }, "On the home page and at the top of every page."), flip("Let everything move", !m.still, v => { put("still", v ? undefined : true); fresh = 1; wake(); }, "It rests by itself while you use another program.")))];
   for (const t of THEMES) if (Array.isArray(t)) kids.push(el("h2", { className: "group" }, t[1]), el("div", { className: "themes" })); else kids[kids.length - 1].append(card(t));
   kids.push(el("h2", { className: "group" }, "My own"), el("div", { className: "themes" }, card(ownTheme()), el("section", { className: "box" }, el("div", { className: "sides", style: "margin-top:0" }, ownColor("base", "Mood"), ownColor("first", "Buttons"), ownColor("second", "Sparkle")),
@@ -2187,7 +2184,7 @@ window.ivy = {
   coolState(c) { if (!S) return; const was = S.cool || {}; S.cool = c; dots(); if (view === "frost") drawCool();
     if (view === "frost" && shelf === "My Files" && JSON.stringify([was.busy, was.wrong]) !== JSON.stringify([c.busy, c.wrong])) drawItems(); if (view === "frost" && was.heat !== c.heat) drawKnobs(); },
   coolItem(id) { if (!S) return; F().item = id; dots(); if (view === "frost") { drawItems(); drawKnobs(); } },
-  strip(s) { if (!S) return; const was = S.strip || {}; S.strip = s; dots();
+  strip(s) { if (!S) return; const was = S.strip || {}; S.strip = s; dots(); for (const i of document.querySelectorAll(".sidenow")) i.checked = !!s.side;
     if (view === "glow") { const a = was.pc || {}, b = s.pc || {}; pcNote(); if (a.ambience !== b.ambience || a.ram_helper !== b.ram_helper || a.pawnio !== b.pawnio || a.key_ok !== b.key_ok || JSON.stringify((a.ram || {}).leds) !== JSON.stringify((b.ram || {}).leds)) drawPcSide(); return; }
     if (view === "light") { drawTop(); drawDeg(); if (["temp", "load"].includes(S.cfg.mode) && was.heat !== s.heat) drawSide(); } if (view === "side") { keyNote(); if (was.side !== s.side || was.away !== s.away) drawDesk(); } },
   side(o) { for (const n in o) { const cv = maps[n]; if (!cv) continue; const [w, h, hx] = o[n], p = bytes(hx); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }

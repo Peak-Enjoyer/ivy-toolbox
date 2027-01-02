@@ -127,7 +127,7 @@ fn main() {
     sh.other_app.store(!sys::find_processes("SyncLight.exe").is_empty(), Relaxed);
     // The ambience shortcut or a preset was on when the program closed: the side monitors are
     // part of those, unless they were switched off for that preset.
-    let along = { let c = sh.cfg.lock().unwrap(); if c.glow.before.is_some() { Some(true) } else { presets::side_along(&c) } };
+    let along = { let c = sh.cfg.lock().unwrap(); if c.glow.before.is_some() { Some(presets::screen_side(&c)) } else { presets::side_along(&c) } };
     if let Some(on) = along {
         presets::side(&sh, on);
     }
@@ -1719,6 +1719,8 @@ impl App {
                     sh.change(|c| c.side.brightness = (v as f32).clamp(0.0, 100.0));
                 }
             }
+            // The switch on the page of a preset: for now, like the shortcut.
+            "side_now" => presets::side(&sh, m["v"].as_bool().unwrap_or(false)),
             "side_when" => {
                 let v = text("v");
                 if ["off", "auto", "on"].contains(&v.as_str()) {

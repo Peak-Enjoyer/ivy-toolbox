@@ -16,7 +16,7 @@ Windows program (Rust) with twelve apps: IVY Light, Side Monitors, IVY Frost, IV
 - This is the main copy. After every change run `tools/sync-apps.ps1`. It copies the source to `ivy_light_app`, `ivy_side_monitors` and `ivy_frost` next to this folder. Then commit and push all four, and release a new version in all four.
 - Never upload `app/data/touch` (scrcpy, which phone is paired, and the encrypted code of its lock screen), never use or write down that code, and never put anything about the phone into `config.json`.
 - Never upload `app/data/bar` (which programs are pinned to the floating taskbar and opened how often, and its browser cache). Never put any of it into `config.json`. Test the bar with `IVY_BAR_TEST=1` only, or the orders go to the one the user has open.
-- IVY AI only moves Claude's window. Never read what is in it, never touch Claude's sign-in or files (only our own folder `~/.claude/skills/ivy-look`, and only by the user's switch "My theme"), and never build a Claude sign-in of our own.
+- IVY AI only moves Claude's window. Never read what is in it, never touch Claude's sign-in or files (only our own folder `~/.claude/skills/ivy-look`, and only by the user's switch "Sync theme"), and never build a Claude sign-in of our own.
 - Never upload `app/media/trcc` (artwork by Thermalright) or `app/data/web` (browser cache with login databases). `.gitignore` keeps them out.
 - Never send the mouse or keyboard a command that is not in `TECHNICAL.md`, and never a firmware command. Never write to them for animations.
 - Release zips hold the programs (`IVY Bar.exe` included), `media/ivy` and `README.txt`, never `data`.

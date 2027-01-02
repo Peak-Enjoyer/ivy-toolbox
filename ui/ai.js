@@ -31,14 +31,16 @@ function dressClaude() {
 }
 // Said in the bar at the top: Claude would lie over a message at the foot of the window.
 let aiNote = "", aiNoteT = 0; const aiMod = () => !!S.claude_mod;
-const dressing = v => { const had = aiMod(); AIC().dress = v; aiLook = ""; aiDo("dress", { v }); dressClaude(); aiNote = !v ? "Claude has its own look again" : had ? "Claude wears your theme" : "On. Chats that are open already join in once Claude was restarted"; clearTimeout(aiNoteT); aiNoteT = setTimeout(() => { aiNote = ""; if (view === "ai") drawAi(); }, 12000); drawAi(); };
+const dressing = v => { const had = aiMod(); AIC().dress = v; aiLook = ""; aiDo("dress", { v }); dressClaude(); aiNote = !v ? "Claude has its own look again" : had ? "Claude wears your theme in every chat" : "On. Restart Claude once, and every chat joins in"; clearTimeout(aiNoteT); aiNoteT = setTimeout(() => { aiNote = ""; if (view === "ai") drawAi(); }, 12000); if (view === "ai") drawAi(); else toast(aiNote); };
+// The same switch on the page of the themes.
+const syncSwitch = () => flip("Sync the theme with Claude", !!AIC().dress, dressing, "While the Claude app is in IVY AI, all its Claude Code chats wear this theme and its glass, and follow every change.");
 function drawAi() {
   const page = $("#pai"), s = AIS(), step = s.step || "", over = !!s.over, inside = (AIC().inside || over) && step !== "missing", key = JSON.stringify([step, s.need, inside, over, aiMod(), AIC().start, AIC().dress, aiNote]);
   page.classList.toggle("inside", inside); page.classList.toggle("target", over); document.body.classList.toggle("aiin", inside);
   if (key !== aiKey || !page.children.length) {
     aiKey = key; const w = aiWords(), need = (s.need || []).map(n => Math.ceil(n / devicePixelRatio));
     const say = over ? ["Let go, and Claude snaps in", "Like a magnet. Carry it out of this window to let it float."] : s.need ? ["Claude needs a little more room", `Make this window bigger: the place for Claude has to be at least ${need[0]} × ${need[1]}. Ctrl + B makes the menu smaller.`] : step === "closed" ? ["Claude is closed", "Your chats are safe. Open it and go on where you were."] : step === "starting" ? ["Opening Claude…", "This takes a few seconds."] : ["", ""];
-    const bar = el("div", { id: "aibar" }, icon("ai"), el("b", {}, "IVY AI"), el("span", { className: "state", role: "status" }, el("i", { className: "dot" + (w && w[0] ? " ok" : "") }), el("span", {}, aiNote || (w ? w[1] : ""))), el("button", { className: "btn", "aria-pressed": !!AIC().dress, title: "Claude takes on the colors and the glass of this window while it is in here", onclick: () => dressing(!AIC().dress) }, "My theme"), button("Pull it out", () => aiDo("out")));
+    const bar = el("div", { id: "aibar" }, icon("ai"), el("b", {}, "IVY AI"), el("span", { className: "state", role: "status" }, el("i", { className: "dot" + (w && w[0] ? " ok" : "") }), el("span", {}, aiNote || (w ? w[1] : ""))), Object.assign(flip("Sync theme", !!AIC().dress, dressing), { title: "Claude wears the theme and the glass of IVY Toolbox while it is in here, in every Claude Code chat" }), button("Pull it out", () => aiDo("out")));
     bar.lastChild.style.display = step === "closed" || step === "starting" ? "none" : ""; bar.lastChild.title = "Claude gets its own window back, where it was before. Or drag it out at its top, and drop it on this window to bring it back.";
     const place = $("#aiplace") || el("div", { id: "aiplace" });
     place.replaceChildren(...(say[0] ? [icon("ai"), el("h2", {}, say[0]), el("p", {}, say[1]), ...(step === "closed" ? [button("Open Claude", () => aiDo("open"), "btn main"), aiStart()] : [])] : []));
@@ -46,7 +48,7 @@ function drawAi() {
     const card = el("div", { className: "tool", id: "aicard" }, step === "missing"
       ? setBox("Claude is not installed on this PC", el("p", {}, "Install the Claude app and sign in there. Then this page can hold it, with your chats and Claude Code."), el("div", { className: "tools" }, button("Get Claude", () => aiDo("get"), "btn main")))
       : setBox("Claude, right here in IVY Toolbox", el("p", {}, "This page can hold the real Claude app: the same chats, Claude Code, sign-in and settings as always. Only its window moves in here."),
-        el("div", { className: "tools" }, button(there ? "Bring Claude in here" : "Open Claude in here", () => { AIC().inside = true; aiDo("in"); drawAi(); }, "btn main")), aiStart(), flip("Claude wears my theme and glass in here", !!AIC().dress, v => dressing(v), "For chats with Claude Code. Adds a small mod to Claude Code."), ...(aiMod() && !AIC().dress ? [button("Remove the mod from Claude Code", () => aiDo("undress"))] : []),
+        el("div", { className: "tools" }, button(there ? "Bring Claude in here" : "Open Claude in here", () => { AIC().inside = true; aiDo("in"); drawAi(); }, "btn main")), aiStart(), syncSwitch(), ...(aiMod() && !AIC().dress ? [button("Remove the mod from Claude Code", () => aiDo("undress"))] : []),
         el("p", { className: "hint" }, "Or take Claude's window at its top and drop it on this one: it snaps in like a magnet. You can pull it out again at any time. On other pages it hides and keeps working. IVY Toolbox only moves the window: it never reads your chats.")));
     page.replaceChildren(bar, place, card);
   }
